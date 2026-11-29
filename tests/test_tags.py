@@ -14,7 +14,7 @@ from problems import (
     parameter_validation_problem,
     without_error_details,
 )
-from records import World, add_tag
+from records import World, add_item, add_item_category, add_tag, tag_item
 from responses import response_parts
 from sql import count, one
 from sqlalchemy import Connection
@@ -60,6 +60,14 @@ def tags_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
         connection,
         "SELECT count(*) FROM tags WHERE user_id = :user",
         user=user,
+    )
+
+
+def item_tags_count(connection: Connection, item_id: UUID) -> int:
+    return count(
+        connection,
+        "SELECT count(*) FROM item_tags WHERE item_id = :item_id",
+        item_id=item_id,
     )
 
 
@@ -298,3 +306,49 @@ def test_update_documents_its_name_conflict_problem(client: TestClient) -> None:
             "schema": {"$ref": "#/components/schemas/TagNameConflictProblem"}
         }
     }
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_the_tag(client: TestClient, connection: Connection) -> None:
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    response = client.delete(f"{PATH}/{tag_id}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert tags_count(connection) == 0
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_the_tag_from_its_items(
+    client: TestClient, connection: Connection
+) -> None:
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    item_category_id = add_item_category(connection, DUMMY_USER_ID, "Food & Drink")
+    item_id = add_item(connection, DUMMY_USER_ID, item_category_id, "Milk")
+    tag_item(connection, item_id, tag_id)
+    response = client.delete(f"{PATH}/{tag_id}")
+    assert response.status_code == 204
+    assert item_tags_count(connection, item_id) == 0
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_another_users_tag(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    response = client.delete(f"{PATH}/{alice.tag}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+    assert tags_count(connection, alice.user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.delete(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM

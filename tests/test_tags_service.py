@@ -12,6 +12,7 @@ from app.repositories.tags import Tag
 from app.services.tags import (
     TagNameConflictError,
     create_tag,
+    delete_tag,
     get_tag,
     list_tags,
     update_tag,
@@ -124,3 +125,23 @@ def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
     with pytest.raises(TagNameConflictError) as raised:
         update_tag(fake_tag_repo, USER_ID, tag.id, "organic")
     assert raised.value.existing == existing
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_tag_removes_the_users_tag(fake_tag_repo: FakeTagRepository) -> None:
+    tag = fake_tag_repo.create(USER_ID, "Dairy")
+    delete_tag(fake_tag_repo, USER_ID, tag.id)
+    assert fake_tag_repo.tags == {}
+
+
+def test_delete_tag_raises_not_found_for_another_users_tag(
+    fake_tag_repo: FakeTagRepository,
+) -> None:
+    tag = fake_tag_repo.create(OTHER_USER_ID, "Dairy")
+    with pytest.raises(NotFoundError):
+        delete_tag(fake_tag_repo, USER_ID, tag.id)
+    assert fake_tag_repo.tags == {tag.id: (OTHER_USER_ID, tag)}

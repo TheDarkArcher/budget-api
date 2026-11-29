@@ -108,6 +108,22 @@ def update_tag(tag_repo: TagRepository, user_id: UUID, tag_id: UUID, name: str) 
     return updated
 
 
+def delete_tag(tag_repo: TagRepository, user_id: UUID, tag_id: UUID) -> None:
+    """Delete one of a user's tags, removing it from its items.
+
+    Args:
+        tag_repo: The repository the tag is stored in.
+        user_id: The id of the user who owns the tag.
+        tag_id: The id of the tag to delete.
+
+    Raises:
+        NotFoundError: If the user has no tag with that id, which includes
+            another user's tag.
+    """
+    if not tag_repo.delete(user_id, tag_id):
+        raise NotFoundError
+
+
 def name_conflict(
     tag_repo: TagRepository,
     user_id: UUID,

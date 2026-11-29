@@ -141,6 +141,12 @@ class FakeTagRepository(TagRepository):
         self.tags[tag_id] = (user_id, updated)
         return updated
 
+    def delete(self, user_id: UUID, tag_id: UUID) -> bool:
+        if self.get(user_id, tag_id) is None:
+            return False
+        del self.tags[tag_id]
+        return True
+
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Tag]:
