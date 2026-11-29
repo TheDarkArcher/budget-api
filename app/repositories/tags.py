@@ -6,7 +6,10 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Row, tstring
 
+from app.core.list_options import NameSort
+from app.repositories.lists import LookupResourceCriteria, RecordPage
 from app.repositories.sql_errors import translate_sql_constraint_errors
+from app.repositories.sql_lists import SQL_NAME_SORTS, SQLLookupResourceLists
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,20 @@ class TagRepository(ABC):
 
         Returns:
             The tag, or ``None`` if the user has no tag with that id.
+        """
+
+    @abstractmethod
+    def list(
+        self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
+    ) -> RecordPage[Tag]:
+        """List one page of a user's tags.
+
+        Args:
+            user_id: The id of the user who owns the tags.
+            criteria: Which of the tags to list, and which page of them.
+
+        Returns:
+            The tags on the page, and how many match in all.
         """
 
     @abstractmethod
@@ -139,6 +156,29 @@ class SQLTagRepository(TagRepository):
             """)
         ).first()
         return None if row is None else self._tag(row)
+
+    def list(
+        self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
+    ) -> RecordPage[Tag]:
+        """List one page of a user's tags.
+
+        Args:
+            user_id: The id of the user who owns the tags.
+            criteria: Which of the tags to list, and which page of them.
+
+        Returns:
+            The tags on the page, and how many match in all.
+        """
+        # Tags are never archived, but the shared lists filter on archived_at.
+        tags = tstring(t"""
+            SELECT id, name, NULL AS archived_at
+            FROM tags
+            WHERE user_id = {user_id}
+        """)
+        page = SQLLookupResourceLists(self._connection, SQL_NAME_SORTS).fetch_page(
+            tags, criteria
+        )
+        return RecordPage([self._tag(row) for row in page.records], page.total_items)
 
     def _tag(self, row: Row[tuple[UUID, str]]) -> Tag:
         """Build a tag from a row of the ``tags`` table.

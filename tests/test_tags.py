@@ -10,6 +10,8 @@ from problems import (
     NOT_FOUND_PROBLEM,
     assert_problem,
     expected_name_conflict_problem,
+    parameter_validation_problem,
+    without_error_details,
 )
 from records import World, add_tag
 from responses import response_parts
@@ -144,3 +146,70 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
     response = client.get(f"{PATH}/not-an-id")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
+
+
+# ============
+# |   List   |
+# ============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_the_users_tags_by_name(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    add_tag(connection, alice.user, "Bulk")
+    organic = add_tag(connection, DUMMY_USER_ID, "Organic")
+    bulk = add_tag(connection, DUMMY_USER_ID, "bulk")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [expected_tag(bulk, "bulk"), expected_tag(organic, "Organic")],
+        "page": 1,
+        "pageSize": 25,
+        "totalItems": 2,
+        "totalPages": 1,
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_ignores_an_archived_parameter(
+    client: TestClient, connection: Connection
+) -> None:
+    dairy = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    response = client.get(PATH, params={"archived": "true"})
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [expected_tag(dairy, "Dairy")],
+        "page": 1,
+        "pageSize": 25,
+        "totalItems": 1,
+        "totalPages": 1,
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_the_page_of_matching_tags_asked_for(
+    client: TestClient, connection: Connection
+) -> None:
+    add_tag(connection, DUMMY_USER_ID, "Bulk")
+    add_tag(connection, DUMMY_USER_ID, "Dairy Free")
+    add_tag(connection, DUMMY_USER_ID, "Sugar Free")
+    gluten_free = add_tag(connection, DUMMY_USER_ID, "Gluten Free")
+    response = client.get(PATH, params={"q": "free", "page": 2, "pageSize": 1})
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [expected_tag(gluten_free, "Gluten Free")],
+        "page": 2,
+        "pageSize": 1,
+        "totalItems": 3,
+        "totalPages": 3,
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_sort_other_than_name(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params={"sort": "itemCategory"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == parameter_validation_problem("sort")

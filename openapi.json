@@ -558,6 +558,110 @@
       }
     },
     "/api/v1/tags": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "List tags",
+        "description": "Return one page of the current user's tags, sorted by name.",
+        "operationId": "listTags",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The page number, starting at 1.",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "The page number, starting at 1."
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "The most records a page can hold.",
+              "default": 25,
+              "title": "Pagesize"
+            },
+            "description": "The most records a page can hold."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NameSort",
+              "description": "What to sort the list by.",
+              "default": "name"
+            },
+            "description": "What to sort the list by."
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction.",
+              "default": "asc"
+            },
+            "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page of tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "tags"
@@ -1158,6 +1262,48 @@
         ],
         "title": "TagNameConflictProblem",
         "description": "A `/problems/name-conflict` problem for a tag's name."
+      },
+      "TagPage": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/TagResponse"
+            },
+            "type": "array",
+            "title": "Data",
+            "description": "The records on this page."
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "description": "The page number, starting at 1."
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "description": "The most records a page can hold."
+          },
+          "totalItems": {
+            "type": "integer",
+            "title": "Totalitems",
+            "description": "The number of records across all pages."
+          },
+          "totalPages": {
+            "type": "integer",
+            "title": "Totalpages",
+            "description": "The number of pages, or 0 when there are no records."
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "title": "TagPage",
+        "description": "One page of a list of tags."
       },
       "TagReference": {
         "properties": {

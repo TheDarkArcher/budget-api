@@ -6,8 +6,10 @@ import pytest
 from fakes import FakeTagRepository
 
 from app.core.errors import NotFoundError
+from app.core.list_options import ArchivedFilter, NameSort, SortOrder
+from app.repositories.lists import LookupResourceCriteria, RecordPage
 from app.repositories.tags import Tag
-from app.services.tags import TagNameConflictError, create_tag, get_tag
+from app.services.tags import TagNameConflictError, create_tag, get_tag, list_tags
 
 # ============================
 # |   Helpers and fixtures   |
@@ -17,6 +19,14 @@ from app.services.tags import TagNameConflictError, create_tag, get_tag
 USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
 OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
 UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
+CRITERIA = LookupResourceCriteria(
+    q="free",
+    archived=ArchivedFilter.ALL,
+    sort=NameSort.NAME,
+    order=SortOrder.DESC,
+    page=2,
+    page_size=10,
+)
 
 
 # ==============
@@ -63,3 +73,17 @@ def test_get_tag_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         get_tag(fake_tag_repo, USER_ID, UNKNOWN_ID)
+
+
+# ============
+# |   List   |
+# ============
+
+
+def test_list_tags_returns_the_repositorys_page_for_the_users_criteria(
+    fake_tag_repo: FakeTagRepository,
+) -> None:
+    tag = fake_tag_repo.create(USER_ID, "Dairy")
+    fake_tag_repo.create(OTHER_USER_ID, "Organic")
+    assert list_tags(fake_tag_repo, USER_ID, CRITERIA) == RecordPage([tag], 1)
+    assert fake_tag_repo.list_criteria == CRITERIA
