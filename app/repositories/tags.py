@@ -75,6 +75,19 @@ class TagRepository(ABC):
         """
 
     @abstractmethod
+    def delete(self, user_id: UUID, tag_id: UUID) -> bool:
+        """Delete one of a user's tags, removing it from its items.
+
+        Args:
+            user_id: The id of the user who owns the tag.
+            tag_id: The id of the tag to delete.
+
+        Returns:
+            Whether the tag was deleted, which it isn't if the user has no
+            tag with that id.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Tag]:
@@ -197,6 +210,26 @@ class SQLTagRepository(TagRepository):
                 """)
             ).first()
         return None if row is None else self._tag(row)
+
+    def delete(self, user_id: UUID, tag_id: UUID) -> bool:
+        """Delete one of a user's tags, removing it from its items.
+
+        Args:
+            user_id: The id of the user who owns the tag.
+            tag_id: The id of the tag to delete.
+
+        Returns:
+            Whether the tag was deleted, which it isn't if the user has no
+            tag with that id.
+        """
+        row = self._connection.execute(
+            tstring(t"""
+                DELETE FROM tags
+                WHERE user_id = {user_id} AND id = {tag_id}
+                RETURNING id
+            """)
+        ).first()
+        return row is not None
 
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]

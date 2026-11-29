@@ -186,6 +186,29 @@ def update_tag(
     return TagResponse.from_tag(tag)
 
 
+@router.delete(
+    "/{tagId}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="deleteTag",
+    summary="Delete a tag",
+    description="Delete one of the current user's tags, which removes it from"
+    " the items it's on.",
+    response_description="The tag was deleted",
+    responses={404: TAG_NOT_FOUND},
+)
+def delete_tag(
+    tag_id: TagIdPath, tag_repo: TagRepositoryDep, user: CurrentUserDep
+) -> None:
+    """Delete one of the current user's tags, removing it from its items.
+
+    Args:
+        tag_id: The id of the tag to delete.
+        tag_repo: The repository the tag is stored in.
+        user: The current user.
+    """
+    tags.delete_tag(tag_repo, user.id, tag_id)
+
+
 def name_conflict_problem(error: tags.TagNameConflictError) -> ProblemError:
     """Build the name conflict problem for a tag's name.
 
