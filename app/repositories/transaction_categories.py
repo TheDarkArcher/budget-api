@@ -106,6 +106,26 @@ class TransactionCategoryRepository(ABC):
         """
 
     @abstractmethod
+    def update(
+        self, user_id: UUID, category_id: UUID, name: str
+    ) -> TransactionCategory | None:
+        """Rename one of a user's transaction categories.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to rename.
+            name: The category's new name.
+
+        Returns:
+            The renamed category, or ``None`` if the user has no category with
+            that id.
+
+        Raises:
+            NameConflictError: If the user has another category with the name.
+            ArchivedError: If the category is archived.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: TransactionCategoryCriteria
     ) -> RecordPage[TransactionCategory]:
@@ -210,6 +230,35 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
                 WHERE user_id = {user_id} AND lower(name) = lower({name})
             """)
         ).first()
+        return None if row is None else self._transaction_category(row)
+
+    def update(
+        self, user_id: UUID, category_id: UUID, name: str
+    ) -> TransactionCategory | None:
+        """Rename one of a user's transaction categories.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to rename.
+            name: The category's new name.
+
+        Returns:
+            The renamed category, or ``None`` if the user has no category with
+            that id.
+
+        Raises:
+            NameConflictError: If the user has another category with the name.
+            ArchivedError: If the category is archived.
+        """
+        with translate_sql_constraint_errors(self._connection):
+            row = self._connection.execute(
+                tstring(t"""
+                    UPDATE transaction_categories
+                    SET name = {name}
+                    WHERE user_id = {user_id} AND id = {category_id}
+                    RETURNING id, name, type, archived_at
+                """)
+            ).first()
         return None if row is None else self._transaction_category(row)
 
     def list(

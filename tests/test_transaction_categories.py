@@ -8,6 +8,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from problems import (
+    ARCHIVED_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
     body_validation_problem,
@@ -36,6 +37,12 @@ def post_category(
 ) -> httpx2.Response:
     headers = {} if key is None else {"Idempotency-Key": key}
     return client.post(PATH, json=body, headers=headers)
+
+
+def put_category(
+    client: TestClient, category_id: UUID | str, body: dict[str, str]
+) -> httpx2.Response:
+    return client.put(f"{PATH}/{category_id}", json=body)
 
 
 def archive_time(connection: Connection, category_id: UUID) -> datetime:
@@ -342,3 +349,116 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
     response = client.get(PATH, params={"sort": "itemCategory"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == parameter_validation_problem("sort")
+
+
+# ==============
+# |   Update   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_the_renamed_category_with_its_type_unchanged(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts", "income")
+    response = put_category(client, category_id, {"name": "Presents"})
+    assert response.status_code == 200
+    assert response.json() == expected_category(category_id, "Presents", "income")
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("name", ["Gifts", "GIFTS"])
+def test_update_accepts_the_categorys_own_name_in_any_case(
+    client: TestClient, connection: Connection, name: str
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    response = put_category(client, category_id, {"name": name})
+    assert response.status_code == 200
+    assert response.json() == expected_category(category_id, name, "expense")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_validation_problem_for_archived_at_in_the_body(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    body = {"name": "Presents", "archivedAt": "2026-11-01T00:00:00Z"}
+    response = put_category(client, category_id, body)
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("category_type", ["income", "expense"])
+def test_update_returns_validation_problem_for_type_in_the_body(
+    client: TestClient, connection: Connection, category_type: str
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    body = {"name": "Presents", "type": category_type}
+    response = put_category(client, category_id, body)
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/type")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_name_conflict_problem_for_another_categorys_name(
+    client: TestClient, connection: Connection
+) -> None:
+    salary_id = add_transaction_category(connection, DUMMY_USER_ID, "Salary", "income")
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    response = put_category(client, category_id, {"name": "salary"})
+    problem_body = assert_problem(response, 409)
+    assert problem_body == expected_name_conflict_problem(
+        "transaction category", expected_category(salary_id, "Salary", "income")
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_archived_problem_even_if_the_name_is_in_use(
+    client: TestClient, connection: Connection
+) -> None:
+    add_transaction_category(connection, DUMMY_USER_ID, "Salary", "income")
+    category_id = add_transaction_category(
+        connection, DUMMY_USER_ID, "Gifts", archived=True
+    )
+    response = put_category(client, category_id, {"name": "Salary"})
+    problem_body = assert_problem(response, 409)
+    assert problem_body == ARCHIVED_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_validation_problem_even_if_the_category_is_archived(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(
+        connection, DUMMY_USER_ID, "Gifts", archived=True
+    )
+    response = put_category(client, category_id, {"name": " "})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/name")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_not_found_problem_for_another_users_category(
+    client: TestClient, alice: World
+) -> None:
+    response = put_category(client, alice.category, {"name": "Presents"})
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = put_category(client, "not-an-id", {"name": "Presents"})
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_update_documents_its_conflict_problems(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    conflict = paths[f"{PATH}/{{transactionCategoryId}}"]["put"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }
