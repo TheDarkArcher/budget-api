@@ -79,6 +79,22 @@ Breaking changes are listed under their own **Breaking** heading.
   names are unique per user, ignoring case; a clashing name returns a
   `/problems/name-conflict` problem whose `existing` member names the tag
   that has it. Deleting a tag removes it from the items it's on.
+- Transaction category endpoints under `/api/v1/transaction-categories`:
+  list, create, get, update (`PUT`), delete, archive and unarchive, each
+  scoped to the current user, so another user's category returns 404. Each
+  category is `income` or `expense`; its `type` is set on create and can't
+  be changed, so an update's body doesn't take it, and the list takes a
+  `type` filter. Category names are unique per user, ignoring case and
+  including archived categories; a clashing name returns a
+  `/problems/name-conflict` problem whose `existing` member names the
+  category that has it. Updating an archived category returns
+  `/problems/archived`. Deleting a category a transaction uses returns
+  `/problems/in-use/transaction`; otherwise, deleting an active category
+  linked to an active item category returns `/problems/in-use/item-category`.
+  Deleting a category removes its links to item categories. Archiving or
+  unarchiving a category leaves its links in place, and archiving an
+  archived category, or unarchiving an active one, changes nothing, so
+  either request is safe to repeat.
 - Paged lists: list endpoints take `page` and `pageSize` (1 to 200, default
   25) and return `data` with `page`, `pageSize`, `totalItems` and
   `totalPages`. Lookup lists also take `q` to search names, `sort` and
