@@ -81,7 +81,7 @@ Each rule ends with where it is enforced, using the layers in [Architecture](#5-
 
 ### 4.4 Categories
 - Transaction categories are user-editable and are either income or expense. *Enforced in: Database. Checked first in: HTTP handlers.*
-- Whether a transaction category is income or expense can't be changed after it is created. *Enforced in: Database. Checked first in: Services.*
+- Whether a transaction category is income or expense can't be changed after it is created. *Enforced in: Database. Checked first in: HTTP handlers.*
 - Item categories are a separate, user-editable list. *Enforced in: Database.*
 - Item categories are **linked to transaction categories**, many-to-many: one item category can be linked to several transaction categories, and users can edit the links. *Enforced in: Database.*
 - An item category is created and saved with at least one linked transaction category. It can be left with no active links when its linked transaction categories are archived, or with none when they are deleted. *Enforced in: Services. Checked first in: HTTP handlers.*
@@ -299,7 +299,7 @@ Except for the [Health](#84-health) endpoints and the [OpenAPI](#810-openapi) do
   - `?sort=` and `?order=asc|desc`. Lists are ordered case-insensitively by name, ascending, by default, with ties broken by `id` in the same order.
 - **Archive time:** every record except a tag has an `archivedAt` field, `null` while the record is active, holding its archive time as [Archiving and Deleting](#46-archiving-and-deleting) describes.
 - **Transaction categories:**
-  - `type` is set on create and can't be changed by a PUT.
+  - `type` is set on create and isn't taken by a PUT.
   - Filter `?type=`.
 - **Item categories:**
   - Take `transactionCategoryIds`, at least one.
@@ -486,10 +486,9 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   3. On a create sent with an `Idempotency-Key`, a stored response (replayed, or 422 on a mismatch).
   4. Finding the record (404).
   5. Editing an archived record, or unarchiving an item whose item category is archived (409).
-  6. A different `type` on a transaction category's PUT (422).
-  7. References (422).
-  8. The item category link rule (422).
-  9. Name and in-use conflicts (409).
+  6. References (422).
+  7. The item category link rule (422).
+  8. Name and in-use conflicts (409).
 - **Problem types:** when a status code has more than one meaning (409 and 422), `type` is one of the problem types below; otherwise it is `about:blank`.
 
   | Type | Status | Used for |
@@ -500,7 +499,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   | `/problems/in-use/transaction` | 409 | Deleting a transaction category, payee or item that a transaction uses, even when a transaction category is also linked to an active item category |
   | `/problems/in-use/item-category` | 409 | Deleting an active transaction category linked to an active item category |
   | `/problems/in-use/item` | 409 | Deleting an item category that items use, archived items included |
-  | `/problems/validation` | 422 | A request that is malformed or breaks a rule, including any rule in [Conventions](#87-conventions) without a type of its own, a different `type` on an active transaction category's PUT, a repeated id or size in a lookup body, or a line `id` repeated in a PUT or sent on POST |
+  | `/problems/validation` | 422 | A request that is malformed or breaks a rule, including any rule in [Conventions](#87-conventions) without a type of its own, a repeated id or size in a lookup body, or a line `id` repeated in a PUT or sent on POST |
   | `/problems/invalid-reference` | 422 | An unknown or archived id in a request body, including a line `id` that isn't one of the transaction's lines, or an archived item size kept on a line after the transaction category changes |
   | `/problems/item-category-not-linked` | 422 | A transaction line whose item category isn't linked to the transaction category |
   | `/problems/idempotency-key-mismatch` | 422 | An `Idempotency-Key` reused with a different request |
