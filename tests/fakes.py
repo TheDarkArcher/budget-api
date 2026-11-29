@@ -171,15 +171,17 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     """Keeps transaction categories in memory, by id, with each owner's id.
 
     Refuses a name the user already has, ignoring case, and any change to an
-    archived category, as the database does. Lists every one of the user's
-    categories on one page, recording the criteria it was given rather than
-    applying them. Records the item category links written.
+    archived category, as the database does. Archives categories at ``now``.
+    Lists every one of the user's categories on one page, recording the
+    criteria it was given rather than applying them. Records the item category
+    links written.
     """
 
     def __init__(self) -> None:
         self.transaction_categories: dict[UUID, tuple[UUID, TransactionCategory]] = {}
         self.links: list[tuple[UUID, UUID]] = []
         self.list_criteria: TransactionCategoryCriteria | None = None
+        self.now = datetime(2026, 11, 2, tzinfo=UTC)
 
     def create(
         self, user_id: UUID, name: str, category_type: CategoryType
@@ -191,6 +193,22 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         )
         self.transaction_categories[category.id] = (user_id, category)
         return category
+
+    def archive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
+        category = self.get(user_id, category_id)
+        if category is None or category.archived_at is not None:
+            return None
+        archived = replace(category, archived_at=self.now)
+        self.transaction_categories[category_id] = (user_id, archived)
+        return archived
+
+    def unarchive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
+        category = self.get(user_id, category_id)
+        if category is None or category.archived_at is None:
+            return None
+        unarchived = replace(category, archived_at=None)
+        self.transaction_categories[category_id] = (user_id, unarchived)
+        return unarchived
 
     def list(
         self, user_id: UUID, criteria: TransactionCategoryCriteria

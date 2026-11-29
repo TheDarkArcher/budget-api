@@ -135,6 +135,56 @@ def update_transaction_category(
     return updated
 
 
+def archive_transaction_category(
+    category_repo: TransactionCategoryRepository, user_id: UUID, category_id: UUID
+) -> TransactionCategory:
+    """Archive a user's transaction category, leaving an archived one unchanged.
+
+    Its item category links are left in place, and apply again once it's
+    unarchived.
+
+    Args:
+        category_repo: The repository the category is stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to archive.
+
+    Returns:
+        The archived category.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+    """
+    archived = category_repo.archive(user_id, category_id)
+    # The repository archives only an active category, so any other is looked up.
+    return archived or get_transaction_category(category_repo, user_id, category_id)
+
+
+def unarchive_transaction_category(
+    category_repo: TransactionCategoryRepository, user_id: UUID, category_id: UUID
+) -> TransactionCategory:
+    """Unarchive a user's transaction category, leaving an active one unchanged.
+
+    Its item category links are left in place.
+
+    Args:
+        category_repo: The repository the category is stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to unarchive.
+
+    Returns:
+        The active category.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+    """
+    unarchived = category_repo.unarchive(user_id, category_id)
+    # The repository unarchives only an archived category, so any other is
+    # looked up.
+    return unarchived or get_transaction_category(category_repo, user_id, category_id)
+
+
 def name_conflict(
     category_repo: TransactionCategoryRepository,
     user_id: UUID,

@@ -1271,6 +1271,114 @@
         }
       }
     },
+    "/api/v1/transaction-categories/{transactionCategoryId}/archive": {
+      "post": {
+        "tags": [
+          "transaction-categories"
+        ],
+        "summary": "Archive a transaction category",
+        "description": "Archive one of the current user's transaction categories, which hides it from lists by default. Its links to item categories stay in place, and apply again once both categories are active. Archiving an archived category changes nothing, so its `archivedAt` keeps its first value and the request is safe to repeat.",
+        "operationId": "archiveTransactionCategory",
+        "parameters": [
+          {
+            "name": "transactionCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transactioncategoryid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The archived transaction category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCategoryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no transaction category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transaction-categories/{transactionCategoryId}/unarchive": {
+      "post": {
+        "tags": [
+          "transaction-categories"
+        ],
+        "summary": "Unarchive a transaction category",
+        "description": "Unarchive one of the current user's transaction categories. Unarchiving an active category changes nothing, so the request is safe to repeat.",
+        "operationId": "unarchiveTransactionCategory",
+        "parameters": [
+          {
+            "name": "transactionCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transactioncategoryid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The active transaction category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCategoryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no transaction category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
