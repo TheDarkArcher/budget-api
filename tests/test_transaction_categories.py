@@ -1,0 +1,229 @@
+"""Tests for the ``/api/v1/transaction-categories`` endpoints."""
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from problems import (
+    NOT_FOUND_PROBLEM,
+    assert_problem,
+    body_validation_problem,
+    expected_name_conflict_problem,
+    without_error_details,
+)
+from records import World, add_transaction_category
+from responses import response_parts, with_parsed_archive_time
+from sql import count, one
+from sqlalchemy import Connection
+
+from app.core.dummy_user import DUMMY_USER_ID
+
+# ============================
+# |   Helpers and fixtures   |
+# ============================
+
+
+PATH = "/api/v1/transaction-categories"
+KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
+
+
+def post_category(
+    client: TestClient, body: dict[str, Any], key: str | None = None
+) -> httpx2.Response:
+    headers = {} if key is None else {"Idempotency-Key": key}
+    return client.post(PATH, json=body, headers=headers)
+
+
+def archive_time(connection: Connection, category_id: UUID) -> datetime:
+    archived_at: datetime = one(
+        connection,
+        "SELECT archived_at FROM transaction_categories WHERE id = :category_id",
+        category_id=category_id,
+    )
+    return archived_at
+
+
+def category_id_named(connection: Connection, name: str) -> UUID:
+    category_id: UUID = one(
+        connection,
+        "SELECT id FROM transaction_categories WHERE user_id = :user AND name = :name",
+        user=DUMMY_USER_ID,
+        name=name,
+    )
+    return category_id
+
+
+def expected_category(
+    category_id: UUID,
+    name: str,
+    category_type: str,
+    archived_at: datetime | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": str(category_id),
+        "name": name,
+        "type": category_type,
+        "archivedAt": archived_at,
+    }
+
+
+def categories_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
+    return count(
+        connection,
+        "SELECT count(*) FROM transaction_categories WHERE user_id = :user",
+        user=user,
+    )
+
+
+# ==============
+# |   Create   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("category_type", ["income", "expense"])
+def test_create_returns_the_new_category_with_its_type_and_location(
+    client: TestClient, connection: Connection, category_type: str
+) -> None:
+    response = post_category(client, {"name": "Gifts", "type": category_type})
+    category_id = category_id_named(connection, "Gifts")
+    assert response.status_code == 201
+    assert response.headers["location"] == f"{PATH}/{category_id}"
+    assert response.json() == expected_category(category_id, "Gifts", category_type)
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_repeated_with_the_same_idempotency_key_replays_it(
+    client: TestClient, connection: Connection
+) -> None:
+    body = {"name": "Gifts", "type": "expense"}
+    first = post_category(client, body, KEY)
+    repeat = post_category(client, body, KEY)
+    assert response_parts(repeat) == response_parts(first)
+    assert categories_count(connection) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_returns_validation_problem_for_a_type_other_than_income_or_expense(
+    client: TestClient, connection: Connection
+) -> None:
+    response = post_category(client, {"name": "Gifts", "type": "transfer"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/type")
+    assert categories_count(connection) == 0
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_returns_validation_problem_without_a_type(
+    client: TestClient, connection: Connection
+) -> None:
+    response = post_category(client, {"name": "Gifts"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/type")
+    assert categories_count(connection) == 0
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    response = post_category(client, {"name": "GIFTS", "type": "income"})
+    problem_body = assert_problem(response, 409)
+    assert problem_body == expected_name_conflict_problem(
+        "transaction category", expected_category(category_id, "Gifts", "expense")
+    )
+    assert categories_count(connection) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(
+        connection, DUMMY_USER_ID, "Gifts", archived=True
+    )
+    archived_at = archive_time(connection, category_id)
+    response = post_category(client, {"name": "Gifts", "type": "expense"})
+    problem_body = assert_problem(response, 409)
+    existing = with_parsed_archive_time(problem_body["existing"])
+    assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
+        "transaction category",
+        expected_category(category_id, "Gifts", "expense", archived_at),
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_accepts_a_name_another_user_has(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    add_transaction_category(connection, alice.user, "Gifts")
+    response = post_category(client, {"name": "Gifts", "type": "expense"})
+    category_id = category_id_named(connection, "Gifts")
+    assert response.status_code == 201
+    assert response.json() == expected_category(category_id, "Gifts", "expense")
+
+
+def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
+    document = client.get("/openapi.json").json()
+    operation = document["paths"][PATH]["post"]
+    schemas = document["components"]["schemas"]
+    conflict = operation["responses"]["409"]["content"]["application/problem+json"]
+    assert conflict["schema"] == {
+        "$ref": "#/components/schemas/TransactionCategoryNameConflictProblem"
+    }
+    properties = schemas["TransactionCategoryNameConflictProblem"]["properties"]
+    assert properties["type"]["const"] == "/problems/name-conflict"
+    assert (
+        properties["existing"]["$ref"]
+        == "#/components/schemas/TransactionCategoryReference"
+    )
+
+
+# ===========
+# |   Get   |
+# ===========
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_get_returns_the_category(client: TestClient, connection: Connection) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    response = client.get(f"{PATH}/{category_id}")
+    assert response.status_code == 200
+    assert response.json() == expected_category(category_id, "Gifts", "expense")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_get_returns_an_archived_category_with_its_archive_time(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(
+        connection, DUMMY_USER_ID, "Gifts", "income", archived=True
+    )
+    archived_at = archive_time(connection, category_id)
+    response = client.get(f"{PATH}/{category_id}")
+    assert response.status_code == 200
+    assert with_parsed_archive_time(response.json()) == expected_category(
+        category_id, "Gifts", "income", archived_at
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_get_returns_not_found_problem_for_another_users_category(
+    client: TestClient, alice: World
+) -> None:
+    response = client.get(f"{PATH}/{alice.category}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_get_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.get(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM

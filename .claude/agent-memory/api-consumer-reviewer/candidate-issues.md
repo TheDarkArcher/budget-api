@@ -10,13 +10,14 @@ run on its own merits; this list is not a checklist.
 
 Open:
 
-- `PayeeRequest.name` (and later request name fields) declares `minLength: 1`,
-  but the server trims first, so a whitespace-only name passes the schema and
-  is refused with a 422. The description says so and there is no `pattern`.
-  Suggestion. Seen in 2 reviews (2026-11-26 payee create/get; 2026-11-29 tag
-  create/get, where `TagRequest.name` has the same shape). The maintainer
-  has planned a fix, so don't raise it again unless the planned fix isn't in
-  the contract.
+- `PayeeRequest.name`, `TagRequest.name` and
+  `TransactionCategoryCreateRequest.name` (and later request name fields)
+  declare `minLength: 1`, but the server trims first, so a whitespace-only
+  name passes the schema and is refused with a 422. The description says so
+  and there is no `pattern`. Suggestion. Seen in 3 reviews (2026-11-26 payee,
+  2026-11-29 tag, 2026-11-29 transaction category; same shape each time). The
+  maintainer has planned a fix, so don't raise it again unless the planned fix
+  isn't in the contract.
 
 Accepted (don't raise again), from reviews of the 8.7 "Request bodies" and
 "Query parameters" rules:
