@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
     FORBIDDEN_PROBLEM,
+    IN_USE_ITEM_CATEGORY_PROBLEM,
     IN_USE_TRANSACTION_PROBLEM,
     INTERNAL_ERROR_PROBLEM,
     NOT_FOUND_PROBLEM,
@@ -371,13 +372,7 @@ def test_named_problem_carries_its_errors_entries(probe_client: TestClient) -> N
         ),
         pytest.param(
             "in-use-item-category",
-            {
-                "type": "/problems/in-use/item-category",
-                "title": "Linked to an active item category",
-                "status": 409,
-                "detail": "The record is linked to an active item category, so it"
-                " can't be deleted.",
-            },
+            IN_USE_ITEM_CATEGORY_PROBLEM,
             id="linked to an active item category",
         ),
         pytest.param(

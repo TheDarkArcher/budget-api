@@ -90,7 +90,8 @@ IN_USE_PROBLEMS: Mapping[Blocker, tuple[ProblemType, str]] = {
     ),
     Blocker.ITEM_CATEGORY: (
         IN_USE_ITEM_CATEGORY,
-        "The record is linked to an active item category, so it can't be deleted.",
+        "The record is linked to an active item category, so it can't be deleted;"
+        " unlink it from its item categories first.",
     ),
 }
 VALIDATION_DETAIL = "The request isn't valid; see errors for each problem."

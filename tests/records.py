@@ -1,10 +1,14 @@
-"""Helpers that insert one record each, for tests that set up rows directly."""
+"""Helpers that insert or archive one record each, for tests that set up rows directly.
+
+Also reads back a transaction category's links, as `link` and `archive_link` set them.
+"""
 
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sql import one, run
+from sql import one, rows, run
 from sqlalchemy import Connection
 
 
@@ -93,6 +97,49 @@ def link(connection: Connection, category: UUID, item_category: UUID) -> None:
         " VALUES (:category, :item_category)",
         category=category,
         item_category=item_category,
+    )
+
+
+def archive_transaction_category(connection: Connection, category: UUID) -> None:
+    """Archive a transaction category, leaving its links as they are."""
+    run(
+        connection,
+        "UPDATE transaction_categories SET archived_at = now() WHERE id = :category",
+        category=category,
+    )
+
+
+def archive_item_category(connection: Connection, item_category: UUID) -> None:
+    """Archive an item category, leaving its links as they are."""
+    run(
+        connection,
+        "UPDATE item_categories SET archived_at = now() WHERE id = :item_category",
+        item_category=item_category,
+    )
+
+
+def archive_link(connection: Connection, category: UUID, item_category: UUID) -> None:
+    """Archive the link between a transaction category and an item category."""
+    run(
+        connection,
+        "UPDATE transaction_category_item_categories SET archived_at = now()"
+        " WHERE transaction_category_id = :category"
+        " AND item_category_id = :item_category",
+        category=category,
+        item_category=item_category,
+    )
+
+
+def transaction_category_link_rows(
+    connection: Connection, category: UUID
+) -> set[tuple[Any, ...]]:
+    """Return a transaction category's links as (item category, archive time) pairs."""
+    return rows(
+        connection,
+        "SELECT item_category_id, archived_at"
+        " FROM transaction_category_item_categories"
+        " WHERE transaction_category_id = :category",
+        category=category,
     )
 
 

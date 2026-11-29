@@ -214,6 +214,46 @@ def update_transaction_category(
     return TransactionCategoryResponse.from_transaction_category(category)
 
 
+@router.delete(
+    "/{transactionCategoryId}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="deleteTransactionCategory",
+    summary="Delete a transaction category",
+    description="Delete one of the current user's transaction categories,"
+    " archived or not, along with its links to item categories. A category that"
+    " a transaction uses can't be deleted; archive it instead. An active category"
+    " linked to an active item category can't be deleted either; unlink it from"
+    " its item categories first.",
+    response_description="The transaction category was deleted",
+    responses={
+        404: TRANSACTION_CATEGORY_NOT_FOUND,
+        409: documented_problem(
+            "A transaction uses the category (`/problems/in-use/transaction`), so"
+            " it can't be deleted; archive it instead. Otherwise, the category is"
+            " active and linked to an active item category"
+            " (`/problems/in-use/item-category`); find those item categories among"
+            " the ones `GET /item-categories?transactionCategoryId=` returns. A"
+            " category blocked for both reasons reports the transaction."
+        ),
+    },
+)
+def delete_transaction_category(
+    category_id: TransactionCategoryIdPath,
+    category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> None:
+    """Delete one of the current user's transaction categories, archived or not.
+
+    Args:
+        category_id: The id of the transaction category to delete.
+        category_repo: The repository the category is stored in.
+        user: The current user.
+    """
+    transaction_categories.delete_transaction_category(
+        category_repo, user.id, category_id
+    )
+
+
 @router.post(
     "/{transactionCategoryId}/archive",
     operation_id="archiveTransactionCategory",

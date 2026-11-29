@@ -210,6 +210,12 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         self.transaction_categories[category_id] = (user_id, unarchived)
         return unarchived
 
+    def delete(self, user_id: UUID, category_id: UUID) -> bool:
+        if self.get(user_id, category_id) is None:
+            return False
+        del self.transaction_categories[category_id]
+        return True
+
     def list(
         self, user_id: UUID, criteria: TransactionCategoryCriteria
     ) -> RecordPage[TransactionCategory]:

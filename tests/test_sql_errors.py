@@ -10,6 +10,7 @@ from records import (
     add_payee,
     add_transaction,
     add_transaction_category,
+    archive_transaction_category,
     link,
 )
 from sql import one, run
@@ -122,11 +123,7 @@ def refusals(connection: Connection, alice: World) -> Refusals:
     for category in (linked_category, archived_category):
         link(connection, category, alice.item_category)
     # Archived after linking, as a link can't be added to an archived category.
-    run(
-        connection,
-        "UPDATE transaction_categories SET archived_at = now() WHERE id = :id",
-        id=archived_category,
-    )
+    archive_transaction_category(connection, archived_category)
     archived_payee = add_payee(connection, alice.user, "Market", archived=True)
     # Uses the category, the payee and, through its line, the item's size.
     transaction = add_transaction(connection, alice.user, alice.category, alice.payee)

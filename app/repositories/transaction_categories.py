@@ -156,6 +156,26 @@ class TransactionCategoryRepository(ABC):
         """
 
     @abstractmethod
+    def delete(self, user_id: UUID, category_id: UUID) -> bool:
+        """Delete one of a user's transaction categories, archived or not.
+
+        Its item category links are deleted with it.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to delete.
+
+        Returns:
+            Whether the category was deleted, which it isn't if the user has no
+            category with that id.
+
+        Raises:
+            InUseError: If a transaction uses the category, or, when nothing
+                does, the category is active and has an active link to an
+                active item category.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: TransactionCategoryCriteria
     ) -> RecordPage[TransactionCategory]:
@@ -340,6 +360,34 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
             """)
         ).first()
         return None if row is None else self._transaction_category(row)
+
+    def delete(self, user_id: UUID, category_id: UUID) -> bool:
+        """Delete one of a user's transaction categories, archived or not.
+
+        Its item category links are deleted with it.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to delete.
+
+        Returns:
+            Whether the category was deleted, which it isn't if the user has no
+            category with that id.
+
+        Raises:
+            InUseError: If a transaction uses the category, or, when nothing
+                does, the category is active and has an active link to an
+                active item category.
+        """
+        with translate_sql_constraint_errors(self._connection):
+            row = self._connection.execute(
+                tstring(t"""
+                    DELETE FROM transaction_categories
+                    WHERE user_id = {user_id} AND id = {category_id}
+                    RETURNING id
+                """)
+            ).first()
+        return row is not None
 
     def list(
         self, user_id: UUID, criteria: TransactionCategoryCriteria
