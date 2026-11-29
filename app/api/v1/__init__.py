@@ -8,7 +8,7 @@ from fastapi import APIRouter
 
 from app.api.openapi import documented_problem
 from app.api.routing import SingleValueRoute
-from app.api.v1 import payees, users
+from app.api.v1 import payees, tags, users
 
 router = APIRouter(
     prefix="/api/v1",
@@ -16,4 +16,5 @@ router = APIRouter(
     responses={403: documented_problem("The current user is not authorised")},
 )
 router.include_router(payees.router)
+router.include_router(tags.router)
 router.include_router(users.router)

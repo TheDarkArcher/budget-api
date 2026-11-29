@@ -10,6 +10,7 @@ from app.api.idempotency import IdempotencyKeyHeader, IdempotentCreate
 from app.database.engine import ConnectionOpener
 from app.repositories.idempotency_keys import SQLIdempotencyKeyRepository
 from app.repositories.payees import PayeeRepository, SQLPayeeRepository
+from app.repositories.tags import SQLTagRepository, TagRepository
 from app.repositories.users import SQLUserRepository, User, UserRepository
 
 
@@ -62,6 +63,21 @@ def get_payee_repository(connection: ConnectionDep) -> PayeeRepository:
 
 
 PayeeRepositoryDep = Annotated[PayeeRepository, Depends(get_payee_repository)]
+
+
+def get_tag_repository(connection: ConnectionDep) -> TagRepository:
+    """Provide the tag repository for one request.
+
+    Args:
+        connection: The request's database connection.
+
+    Returns:
+        A tag repository on that connection.
+    """
+    return SQLTagRepository(connection)
+
+
+TagRepositoryDep = Annotated[TagRepository, Depends(get_tag_repository)]
 
 
 def get_current_user(request: Request) -> User:

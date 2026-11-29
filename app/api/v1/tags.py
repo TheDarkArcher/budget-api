@@ -1,0 +1,130 @@
+"""Tag endpoints."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Path, Request, Response, status
+
+from app.api.dependencies import (
+    CurrentUserDep,
+    IdempotentCreateDep,
+    TagRepositoryDep,
+)
+from app.api.idempotency import NewRecord
+from app.api.openapi import documented_problem
+from app.api.problems import NAME_CONFLICT, ProblemError
+from app.api.routing import SingleValueRoute
+from app.schemas.tags import (
+    TagNameConflictProblem,
+    TagReference,
+    TagRequest,
+    TagResponse,
+)
+from app.services import tags
+
+router = APIRouter(prefix="/tags", tags=["tags"], route_class=SingleValueRoute)
+
+# camelCase on the wire, as the rest of the API is.
+TagIdPath = Annotated[UUID, Path(alias="tagId")]
+TAG_NOT_FOUND = documented_problem(
+    "The current user has no tag with this id, or the id is malformed"
+)
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    operation_id="createTag",
+    summary="Create a tag",
+    description="Create a tag for the current user.",
+    responses={
+        201: {
+            "model": TagResponse,
+            "description": "The new tag",
+            "headers": {
+                "Location": {
+                    "description": "The new tag's path.",
+                    "schema": {"type": "string"},
+                }
+            },
+        },
+        409: documented_problem(
+            "The current user already has a tag with this name, ignoring case;"
+            " `existing` names it",
+            TagNameConflictProblem,
+        ),
+    },
+)
+def create_tag(
+    body: TagRequest,
+    request: Request,
+    creation: IdempotentCreateDep,
+    tag_repo: TagRepositoryDep,
+    user: CurrentUserDep,
+) -> Response:
+    """Create a tag for the current user.
+
+    Args:
+        body: The tag to create.
+        request: The request, to build the new tag's path.
+        creation: The create request, replayed if it repeats an earlier one.
+        tag_repo: The repository to store the tag in.
+        user: The current user.
+
+    Returns:
+        The 201 response holding the new tag.
+
+    Raises:
+        ProblemError: A name conflict, if the user already has a tag with the
+            name.
+    """
+
+    def create() -> NewRecord:
+        try:
+            tag = tags.create_tag(tag_repo, user.id, body.name)
+        except tags.TagNameConflictError as error:
+            raise name_conflict_problem(error) from error
+        location = request.app.url_path_for("get_tag", tagId=str(tag.id))
+        return NewRecord(TagResponse.from_tag(tag), location)
+
+    return creation.run(body, create)
+
+
+@router.get(
+    "/{tagId}",
+    operation_id="getTag",
+    summary="Get a tag",
+    description="Return one of the current user's tags.",
+    response_description="The tag",
+    responses={404: TAG_NOT_FOUND},
+)
+def get_tag(
+    tag_id: TagIdPath, tag_repo: TagRepositoryDep, user: CurrentUserDep
+) -> TagResponse:
+    """Return one of the current user's tags.
+
+    Args:
+        tag_id: The id of the tag to return.
+        tag_repo: The repository to look the tag up in.
+        user: The current user.
+
+    Returns:
+        The tag.
+    """
+    return TagResponse.from_tag(tags.get_tag(tag_repo, user.id, tag_id))
+
+
+def name_conflict_problem(error: tags.TagNameConflictError) -> ProblemError:
+    """Build the name conflict problem for a tag's name.
+
+    Args:
+        error: The conflict, naming the tag that already has the name.
+
+    Returns:
+        The problem, with ``existing`` naming that tag.
+    """
+    return ProblemError(
+        NAME_CONFLICT,
+        f"A tag named '{error.existing.name}' already exists.",
+        existing=TagReference.from_tag(error.existing),
+    )
