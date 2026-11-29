@@ -557,6 +557,144 @@
         }
       }
     },
+    "/api/v1/tags": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Create a tag",
+        "description": "Create a tag for the current user.",
+        "operationId": "createTag",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Idempotency-Key"
+            },
+            "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The new tag's path.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The current user already has a tag with this name, ignoring case; `existing` names it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagNameConflictProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{tagId}": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Get a tag",
+        "description": "Return one of the current user's tags.",
+        "operationId": "getTag",
+        "parameters": [
+          {
+            "name": "tagId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Tagid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no tag with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -973,6 +1111,115 @@
         ],
         "title": "SortOrder",
         "description": "Which way a list is sorted."
+      },
+      "TagNameConflictProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/name-conflict",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemErrorEntry"
+            },
+            "type": "array",
+            "title": "Errors",
+            "description": "The problems with individual fields or parameters. Present only when the request had any."
+          },
+          "existing": {
+            "$ref": "#/components/schemas/TagReference",
+            "description": "The tag that already has the name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "existing"
+        ],
+        "title": "TagNameConflictProblem",
+        "description": "A `/problems/name-conflict` problem for a tag's name."
+      },
+      "TagReference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The tag's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The tag's name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TagReference",
+        "description": "A tag, nested in another record or a problem."
+      },
+      "TagRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "The tag's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TagRequest",
+        "description": "A tag, as a request to create or update one sends it."
+      },
+      "TagResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The tag's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The tag's name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TagResponse",
+        "description": "A tag, as the API returns it."
       },
       "UserResponse": {
         "properties": {

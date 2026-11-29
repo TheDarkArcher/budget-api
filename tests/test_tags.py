@@ -1,0 +1,146 @@
+"""Tests for the ``/api/v1/tags`` endpoints."""
+
+from typing import Any
+from uuid import UUID
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from problems import (
+    NOT_FOUND_PROBLEM,
+    assert_problem,
+    expected_name_conflict_problem,
+)
+from records import World, add_tag
+from responses import response_parts
+from sql import count, one
+from sqlalchemy import Connection
+
+from app.core.dummy_user import DUMMY_USER_ID
+
+# ============================
+# |   Helpers and fixtures   |
+# ============================
+
+
+PATH = "/api/v1/tags"
+KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
+
+
+def post_tag(client: TestClient, name: str, key: str | None = None) -> httpx2.Response:
+    headers = {} if key is None else {"Idempotency-Key": key}
+    return client.post(PATH, json={"name": name}, headers=headers)
+
+
+def tag_id_named(connection: Connection, name: str) -> UUID:
+    tag_id: UUID = one(
+        connection,
+        "SELECT id FROM tags WHERE user_id = :user AND name = :name",
+        user=DUMMY_USER_ID,
+        name=name,
+    )
+    return tag_id
+
+
+def expected_tag(tag_id: UUID, name: str) -> dict[str, Any]:
+    return {"id": str(tag_id), "name": name}
+
+
+def tags_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
+    return count(
+        connection,
+        "SELECT count(*) FROM tags WHERE user_id = :user",
+        user=user,
+    )
+
+
+# ==============
+# |   Create   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_returns_the_new_tag_with_its_location(
+    client: TestClient, connection: Connection
+) -> None:
+    response = post_tag(client, "Dairy")
+    tag_id = tag_id_named(connection, "Dairy")
+    assert response.status_code == 201
+    assert response.headers["location"] == f"{PATH}/{tag_id}"
+    assert response.json() == expected_tag(tag_id, "Dairy")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_repeated_with_the_same_idempotency_key_replays_it(
+    client: TestClient, connection: Connection
+) -> None:
+    first = post_tag(client, "Dairy", KEY)
+    repeat = post_tag(client, "Dairy", KEY)
+    assert response_parts(repeat) == response_parts(first)
+    assert tags_count(connection) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
+    client: TestClient, connection: Connection
+) -> None:
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    response = post_tag(client, "DAIRY")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == expected_name_conflict_problem(
+        "tag", expected_tag(tag_id, "Dairy")
+    )
+    assert tags_count(connection) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_create_accepts_a_name_another_user_has(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    add_tag(connection, alice.user, "Organic")
+    response = post_tag(client, "Organic")
+    tag_id = tag_id_named(connection, "Organic")
+    assert response.status_code == 201
+    assert response.json() == expected_tag(tag_id, "Organic")
+
+
+def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
+    document = client.get("/openapi.json").json()
+    operation = document["paths"][PATH]["post"]
+    schemas = document["components"]["schemas"]
+    conflict = operation["responses"]["409"]["content"]["application/problem+json"]
+    assert conflict["schema"] == {"$ref": "#/components/schemas/TagNameConflictProblem"}
+    properties = schemas["TagNameConflictProblem"]["properties"]
+    assert properties["type"]["const"] == "/problems/name-conflict"
+    assert properties["existing"]["$ref"] == "#/components/schemas/TagReference"
+
+
+# ===========
+# |   Get   |
+# ===========
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_get_returns_the_tag(client: TestClient, connection: Connection) -> None:
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    response = client.get(f"{PATH}/{tag_id}")
+    assert response.status_code == 200
+    assert response.json() == expected_tag(tag_id, "Dairy")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_get_returns_not_found_problem_for_another_users_tag(
+    client: TestClient, alice: World
+) -> None:
+    response = client.get(f"{PATH}/{alice.tag}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_get_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.get(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM

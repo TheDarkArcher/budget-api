@@ -9,6 +9,7 @@ from app.core.list_options import NameSort
 from app.repositories.item_categories import ItemCategoryRepository
 from app.repositories.lists import LookupResourceCriteria, RecordPage
 from app.repositories.payees import Payee, PayeeRepository
+from app.repositories.tags import Tag, TagRepository
 from app.repositories.transaction_categories import (
     CategoryType,
     TransactionCategoryRepository,
@@ -101,6 +102,37 @@ class FakePayeeRepository(PayeeRepository):
                 payee
                 for owner, payee in self.payees.values()
                 if owner == user_id and payee.name.lower() == name.lower()
+            ),
+            None,
+        )
+
+
+class FakeTagRepository(TagRepository):
+    """Keeps tags in memory, by id, with the id of the user who owns each.
+
+    Refuses a name the user already has, ignoring case, as the database does.
+    """
+
+    def __init__(self) -> None:
+        self.tags: dict[UUID, tuple[UUID, Tag]] = {}
+
+    def create(self, user_id: UUID, name: str) -> Tag:
+        if self.get_by_name(user_id, name) is not None:
+            raise NameConflictError
+        tag = Tag(id=uuid4(), name=name)
+        self.tags[tag.id] = (user_id, tag)
+        return tag
+
+    def get(self, user_id: UUID, tag_id: UUID) -> Tag | None:
+        owner, tag = self.tags.get(tag_id, (None, None))
+        return tag if owner == user_id else None
+
+    def get_by_name(self, user_id: UUID, name: str) -> Tag | None:
+        return next(
+            (
+                tag
+                for owner, tag in self.tags.values()
+                if owner == user_id and tag.name.lower() == name.lower()
             ),
             None,
         )
