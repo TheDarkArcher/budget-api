@@ -1,14 +1,20 @@
 """Schemas for transaction categories."""
 
+from dataclasses import asdict
 from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import Field
 
-from app.repositories.transaction_categories import CategoryType, TransactionCategory
+from app.repositories.transaction_categories import (
+    CategoryType,
+    TransactionCategory,
+    TransactionCategoryCriteria,
+)
 from app.schemas.base import ApiModel, RequestBody
-from app.schemas.fields import Name, Reference
+from app.schemas.fields import Name, Reference, drop_null_branch
+from app.schemas.pagination import ArchivableLookupResourceParameters, Page
 from app.schemas.problems import Problem
 
 
@@ -52,6 +58,34 @@ class TransactionCategoryResponse(ApiModel):
             name=category.name,
             type=category.type,
             archived_at=category.archived_at,
+        )
+
+
+class TransactionCategoryPage(Page[TransactionCategoryResponse]):
+    """One page of a list of transaction categories."""
+
+
+class TransactionCategoryParameters(ArchivableLookupResourceParameters):
+    """The query parameters of the transaction category list."""
+
+    # Named `category_type` here, as in the criteria, and `type` on the wire.
+    category_type: CategoryType | None = Field(
+        default=None,
+        alias="type",
+        json_schema_extra=drop_null_branch,
+        description="Lists only categories of this type. Leave it out to list"
+        " both types.",
+    )
+
+    def criteria(self) -> TransactionCategoryCriteria:
+        """Build the criteria for the categories the request asked for.
+
+        Returns:
+            The criteria, listing the categories ``archived`` and ``type``
+            choose.
+        """
+        return TransactionCategoryCriteria(
+            **asdict(super().criteria()), category_type=self.category_type
         )
 
 

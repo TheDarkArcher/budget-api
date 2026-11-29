@@ -13,6 +13,7 @@ from app.repositories.tags import Tag, TagRepository
 from app.repositories.transaction_categories import (
     CategoryType,
     TransactionCategory,
+    TransactionCategoryCriteria,
     TransactionCategoryRepository,
 )
 from app.repositories.users import User, UserRepository
@@ -170,12 +171,15 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     """Keeps transaction categories in memory, by id, with each owner's id.
 
     Refuses a name the user already has, ignoring case, as the database does.
-    Records the item category links written.
+    Lists every one of the user's categories on one page, recording the
+    criteria it was given rather than applying them. Records the item
+    category links written.
     """
 
     def __init__(self) -> None:
         self.transaction_categories: dict[UUID, tuple[UUID, TransactionCategory]] = {}
         self.links: list[tuple[UUID, UUID]] = []
+        self.list_criteria: TransactionCategoryCriteria | None = None
 
     def create(
         self, user_id: UUID, name: str, category_type: CategoryType
@@ -187,6 +191,17 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         )
         self.transaction_categories[category.id] = (user_id, category)
         return category
+
+    def list(
+        self, user_id: UUID, criteria: TransactionCategoryCriteria
+    ) -> RecordPage[TransactionCategory]:
+        self.list_criteria = criteria
+        categories = [
+            category
+            for owner, category in self.transaction_categories.values()
+            if owner == user_id
+        ]
+        return RecordPage(categories, len(categories))
 
     def get(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
         owner, category = self.transaction_categories.get(category_id, (None, None))

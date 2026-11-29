@@ -3,9 +3,11 @@
 from uuid import UUID
 
 from app.core.errors import NameConflictError, NotFoundError
+from app.repositories.lists import RecordPage
 from app.repositories.transaction_categories import (
     CategoryType,
     TransactionCategory,
+    TransactionCategoryCriteria,
     TransactionCategoryRepository,
 )
 
@@ -74,6 +76,24 @@ def get_transaction_category(
     if category is None:
         raise NotFoundError
     return category
+
+
+def list_transaction_categories(
+    category_repo: TransactionCategoryRepository,
+    user_id: UUID,
+    criteria: TransactionCategoryCriteria,
+) -> RecordPage[TransactionCategory]:
+    """List one page of a user's transaction categories.
+
+    Args:
+        category_repo: The repository to list the categories from.
+        user_id: The id of the user who owns the categories.
+        criteria: Which of the categories to list, and which page of them.
+
+    Returns:
+        The categories on the page, and how many match in all.
+    """
+    return category_repo.list(user_id, criteria)
 
 
 def name_conflict(

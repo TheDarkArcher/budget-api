@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request, Response, status
+from fastapi import APIRouter, Path, Query, Request, Response, status
 
 from app.api.dependencies import (
     CurrentUserDep,
@@ -17,6 +17,8 @@ from app.api.routing import SingleValueRoute
 from app.schemas.transaction_categories import (
     TransactionCategoryCreateRequest,
     TransactionCategoryNameConflictProblem,
+    TransactionCategoryPage,
+    TransactionCategoryParameters,
     TransactionCategoryReference,
     TransactionCategoryResponse,
 )
@@ -33,6 +35,39 @@ TransactionCategoryIdPath = Annotated[UUID, Path(alias="transactionCategoryId")]
 TRANSACTION_CATEGORY_NOT_FOUND = documented_problem(
     "The current user has no transaction category with this id, or the id is malformed"
 )
+
+
+@router.get(
+    "",
+    operation_id="listTransactionCategories",
+    summary="List transaction categories",
+    description="Return one page of the current user's transaction categories,"
+    " active ones of both types by default, sorted by name.",
+    response_description="The page of transaction categories",
+)
+def list_transaction_categories(
+    parameters: Annotated[TransactionCategoryParameters, Query()],
+    category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> TransactionCategoryPage:
+    """Return one page of the current user's transaction categories.
+
+    Args:
+        parameters: Which categories to list, and which page of them.
+        category_repo: The repository to list the categories from.
+        user: The current user.
+
+    Returns:
+        The page of transaction categories.
+    """
+    page = transaction_categories.list_transaction_categories(
+        category_repo, user.id, parameters.criteria()
+    )
+    records = [
+        TransactionCategoryResponse.from_transaction_category(category)
+        for category in page.records
+    ]
+    return TransactionCategoryPage.build(records, parameters, page.total_items)
 
 
 @router.post(
