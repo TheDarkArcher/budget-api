@@ -8,6 +8,7 @@ from pydantic import Field
 from app.repositories.tags import Tag
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import Name
+from app.schemas.pagination import Page
 from app.schemas.problems import Problem
 
 
@@ -37,6 +38,10 @@ class TagResponse(ApiModel):
             The tag as the API returns it.
         """
         return cls(id=tag.id, name=tag.name)
+
+
+class TagPage(Page[TagResponse]):
+    """One page of a list of tags."""
 
 
 # Tags are never archived, so unlike the other references this one doesn't

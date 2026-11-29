@@ -111,10 +111,13 @@ class FakeTagRepository(TagRepository):
     """Keeps tags in memory, by id, with the id of the user who owns each.
 
     Refuses a name the user already has, ignoring case, as the database does.
+    Lists every one of the user's tags on one page, recording the criteria it
+    was given rather than applying them.
     """
 
     def __init__(self) -> None:
         self.tags: dict[UUID, tuple[UUID, Tag]] = {}
+        self.list_criteria: LookupResourceCriteria[NameSort] | None = None
 
     def create(self, user_id: UUID, name: str) -> Tag:
         if self.get_by_name(user_id, name) is not None:
@@ -126,6 +129,13 @@ class FakeTagRepository(TagRepository):
     def get(self, user_id: UUID, tag_id: UUID) -> Tag | None:
         owner, tag = self.tags.get(tag_id, (None, None))
         return tag if owner == user_id else None
+
+    def list(
+        self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
+    ) -> RecordPage[Tag]:
+        self.list_criteria = criteria
+        tags = [tag for owner, tag in self.tags.values() if owner == user_id]
+        return RecordPage(tags, len(tags))
 
     def get_by_name(self, user_id: UUID, name: str) -> Tag | None:
         return next(

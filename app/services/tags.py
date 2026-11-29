@@ -3,6 +3,8 @@
 from uuid import UUID
 
 from app.core.errors import NameConflictError, NotFoundError
+from app.core.list_options import NameSort
+from app.repositories.lists import LookupResourceCriteria, RecordPage
 from app.repositories.tags import Tag, TagRepository
 
 
@@ -59,6 +61,24 @@ def get_tag(tag_repo: TagRepository, user_id: UUID, tag_id: UUID) -> Tag:
     if tag is None:
         raise NotFoundError
     return tag
+
+
+def list_tags(
+    tag_repo: TagRepository,
+    user_id: UUID,
+    criteria: LookupResourceCriteria[NameSort],
+) -> RecordPage[Tag]:
+    """List one page of a user's tags.
+
+    Args:
+        tag_repo: The repository to list the tags from.
+        user_id: The id of the user who owns the tags.
+        criteria: Which of the tags to list, and which page of them.
+
+    Returns:
+        The tags on the page, and how many match in all.
+    """
+    return tag_repo.list(user_id, criteria)
 
 
 def name_conflict(

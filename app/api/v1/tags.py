@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request, Response, status
+from fastapi import APIRouter, Path, Query, Request, Response, status
 
 from app.api.dependencies import (
     CurrentUserDep,
@@ -14,8 +14,10 @@ from app.api.idempotency import NewRecord
 from app.api.openapi import documented_problem
 from app.api.problems import NAME_CONFLICT, ProblemError
 from app.api.routing import SingleValueRoute
+from app.schemas.pagination import LookupResourceParameters
 from app.schemas.tags import (
     TagNameConflictProblem,
+    TagPage,
     TagReference,
     TagRequest,
     TagResponse,
@@ -29,6 +31,33 @@ TagIdPath = Annotated[UUID, Path(alias="tagId")]
 TAG_NOT_FOUND = documented_problem(
     "The current user has no tag with this id, or the id is malformed"
 )
+
+
+@router.get(
+    "",
+    operation_id="listTags",
+    summary="List tags",
+    description="Return one page of the current user's tags, sorted by name.",
+    response_description="The page of tags",
+)
+def list_tags(
+    parameters: Annotated[LookupResourceParameters, Query()],
+    tag_repo: TagRepositoryDep,
+    user: CurrentUserDep,
+) -> TagPage:
+    """Return one page of the current user's tags.
+
+    Args:
+        parameters: Which tags to list, and which page of them.
+        tag_repo: The repository to list the tags from.
+        user: The current user.
+
+    Returns:
+        The page of tags.
+    """
+    page = tags.list_tags(tag_repo, user.id, parameters.criteria())
+    records = [TagResponse.from_tag(tag) for tag in page.records]
+    return TagPage.build(records, parameters, page.total_items)
 
 
 @router.post(
