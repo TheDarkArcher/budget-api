@@ -12,6 +12,7 @@ from problems import (
     assert_problem,
     body_validation_problem,
     expected_name_conflict_problem,
+    parameter_validation_problem,
     without_error_details,
 )
 from records import World, add_transaction_category
@@ -227,3 +228,117 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
     response = client.get(f"{PATH}/not-an-id")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
+
+
+# ============
+# |   List   |
+# ============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_the_users_active_categories_by_name(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    add_transaction_category(connection, alice.user, "Gifts")
+    salary = add_transaction_category(connection, DUMMY_USER_ID, "Salary", "income")
+    gifts = add_transaction_category(connection, DUMMY_USER_ID, "gifts")
+    add_transaction_category(connection, DUMMY_USER_ID, "Bills", archived=True)
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [
+            expected_category(gifts, "gifts", "expense"),
+            expected_category(salary, "Salary", "income"),
+        ],
+        "page": 1,
+        "pageSize": 25,
+        "totalItems": 2,
+        "totalPages": 1,
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_only_archived_categories_when_asked_for(
+    client: TestClient, connection: Connection
+) -> None:
+    add_transaction_category(connection, DUMMY_USER_ID, "Salary", "income")
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills", archived=True)
+    archived_at = archive_time(connection, bills)
+    response = client.get(PATH, params={"archived": "true"})
+    assert response.status_code == 200
+    body = response.json()
+    data = [with_parsed_archive_time(category) for category in body["data"]]
+    assert {**body, "data": data} == {
+        "data": [expected_category(bills, "Bills", "expense", archived_at)],
+        "page": 1,
+        "pageSize": 25,
+        "totalItems": 1,
+        "totalPages": 1,
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_the_page_of_matching_categories_asked_for(
+    client: TestClient, connection: Connection
+) -> None:
+    add_transaction_category(connection, DUMMY_USER_ID, "Rent")
+    add_transaction_category(connection, DUMMY_USER_ID, "Car Costs")
+    add_transaction_category(connection, DUMMY_USER_ID, "Pet Costs")
+    home_costs = add_transaction_category(connection, DUMMY_USER_ID, "Home Costs")
+    response = client.get(PATH, params={"q": "costs", "page": 2, "pageSize": 1})
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [expected_category(home_costs, "Home Costs", "expense")],
+        "page": 2,
+        "pageSize": 1,
+        "totalItems": 3,
+        "totalPages": 3,
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("category_type", ["income", "expense"])
+def test_list_returns_only_categories_of_the_type_asked_for(
+    client: TestClient, connection: Connection, category_type: str
+) -> None:
+    salary = add_transaction_category(connection, DUMMY_USER_ID, "Salary", "income")
+    rent = add_transaction_category(connection, DUMMY_USER_ID, "Rent", "expense")
+    name, category_id = (
+        ("Salary", salary) if category_type == "income" else ("Rent", rent)
+    )
+    response = client.get(PATH, params={"type": category_type})
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [expected_category(category_id, name, category_type)],
+        "page": 1,
+        "pageSize": 25,
+        "totalItems": 1,
+        "totalPages": 1,
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_type_other_than_income_or_expense(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params={"type": "transfer"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == parameter_validation_problem("type")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_type_sent_twice(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params=[("type", "income"), ("type", "expense")])
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == parameter_validation_problem("type")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_sort_other_than_name(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params={"sort": "itemCategory"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == parameter_validation_problem("sort")

@@ -1,4 +1,4 @@
-"""Field types and the reference base shared by the API's schemas."""
+"""Field types, helpers and the reference base shared by the API's schemas."""
 
 import re
 from datetime import datetime
@@ -86,6 +86,23 @@ def format_decimal(value: Decimal) -> str:
         The decimal in fixed-point notation, such as `"500"` or `"1.35"`.
     """
     return f"{value.normalize():f}"
+
+
+def drop_null_branch(schema: dict[str, Any]) -> None:
+    """Remove the null branch from an optional query parameter's JSON schema.
+
+    A query parameter can't be sent as null, only left out, so the schema
+    offers just the value's own type. Pass it as a field's
+    ``json_schema_extra``; validation still accepts the default ``None``.
+
+    Args:
+        schema: The field's JSON schema, changed in place.
+    """
+    (value_schema,) = [
+        branch for branch in schema.pop("anyOf") if branch != {"type": "null"}
+    ]
+    # The field's own keys, such as its description, win over the branch's.
+    schema.update({**value_schema, **schema})
 
 
 # Limits, such as a size value's, are set with `Field` where the type is used.

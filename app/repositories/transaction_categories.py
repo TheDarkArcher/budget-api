@@ -8,7 +8,10 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Row, tstring
 
+from app.core.list_options import NameSort
+from app.repositories.lists import LookupResourceCriteria, RecordPage
 from app.repositories.sql_errors import translate_sql_constraint_errors
+from app.repositories.sql_lists import SQL_NAME_SORTS, SQLLookupResourceLists
 
 
 # An enum rather than plain strings, as SQLAlchemy casts a string in a t-string
@@ -36,6 +39,18 @@ class TransactionCategory:
     name: str
     type: CategoryType
     archived_at: datetime | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class TransactionCategoryCriteria(LookupResourceCriteria[NameSort]):
+    """Which of a user's transaction categories to list, and which page of them.
+
+    Attributes:
+        category_type: The type every listed category must have, or ``None``
+            to list both types.
+    """
+
+    category_type: CategoryType | None
 
 
 class TransactionCategoryRepository(ABC):
@@ -88,6 +103,20 @@ class TransactionCategoryRepository(ABC):
         Returns:
             The category, or ``None`` if the user has no category with that
             name.
+        """
+
+    @abstractmethod
+    def list(
+        self, user_id: UUID, criteria: TransactionCategoryCriteria
+    ) -> RecordPage[TransactionCategory]:
+        """List one page of a user's transaction categories.
+
+        Args:
+            user_id: The id of the user who owns the categories.
+            criteria: Which of the categories to list, and which page of them.
+
+        Returns:
+            The categories on the page, and how many match in all.
         """
 
     @abstractmethod
@@ -182,6 +211,36 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
             """)
         ).first()
         return None if row is None else self._transaction_category(row)
+
+    def list(
+        self, user_id: UUID, criteria: TransactionCategoryCriteria
+    ) -> RecordPage[TransactionCategory]:
+        """List one page of a user's transaction categories.
+
+        Args:
+            user_id: The id of the user who owns the categories.
+            criteria: Which of the categories to list, and which page of them.
+
+        Returns:
+            The categories on the page, and how many match in all.
+        """
+        type_filter = (
+            tstring(t"")
+            if criteria.category_type is None
+            else tstring(t"AND type = {criteria.category_type}")
+        )
+        categories = tstring(t"""
+            SELECT id, name, type, archived_at
+            FROM transaction_categories
+            WHERE user_id = {user_id} {type_filter}
+        """)
+        page = SQLLookupResourceLists(self._connection, SQL_NAME_SORTS).fetch_page(
+            categories, criteria
+        )
+        return RecordPage(
+            [self._transaction_category(row) for row in page.records],
+            page.total_items,
+        )
 
     def link_item_category(
         self, transaction_category_id: UUID, item_category_id: UUID
