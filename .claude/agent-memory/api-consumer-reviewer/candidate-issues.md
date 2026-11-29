@@ -17,17 +17,14 @@ Open:
   create/get, where `TagRequest.name` has the same shape). The maintainer
   has planned a fix, so don't raise it again unless the planned fix isn't in
   the contract.
-- Transaction category PUT and `type`: whether the PUT body declares `type`
-  (DESIGN.md says only that `type` can't be changed by a PUT and that a
-  different one is a 422), and whether an omitted `type` is refused or keeps
-  the stored value. The design is silent on both. The maintainer will settle
-  it when transaction categories are built. Warning. Seen in 3 reviews on
-  2026-11-27, of the 8.7 "Request bodies" and "Updates" rules. Raise it only
-  if transaction categories are built without an answer.
 
-Accepted (don't raise again), from the 2026-11-27 re-review of the 8.7
-"Request bodies" and "Query parameters" rules:
+Accepted (don't raise again), from reviews of the 8.7 "Request bodies" and
+"Query parameters" rules:
 
+- Settled: the transaction category PUT body is `{name}` only. A PUT that
+  sends `type` is refused as an undeclared field (422 `/problems/validation`).
+  8.1 stays "`type` is set on create and isn't taken by a PUT." without
+  restating the Request bodies convention; don't ask for it.
 - Declined: listing the refused read-only response fields (`id`, `archivedAt`,
   `type`, `total`, nested references) in the design; the client maps a fetched
   record to a request itself.
