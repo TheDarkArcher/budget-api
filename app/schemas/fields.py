@@ -105,7 +105,7 @@ class Reference(ApiModel):
     """A related record, nested in another record."""
 
     id: UUID = Field(description="The record's id.")
-    name: Name = Field(description="The record's name.")
+    name: str = Field(description="The record's name.")
     archived_at: datetime | None = Field(
         description="When the record was archived, or null while it's active."
     )
