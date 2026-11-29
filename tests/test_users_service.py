@@ -31,9 +31,13 @@ def test_creates_the_default_transaction_categories(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
-    assert sorted(
-        fake_transaction_category_repo.transaction_categories.values()
-    ) == sorted(
+    created = [
+        (owner, category.name, category.type)
+        for owner, category in (
+            fake_transaction_category_repo.transaction_categories.values()
+        )
+    ]
+    assert sorted(created) == sorted(
         [
             (USER_ID, "Salary", "income"),
             (USER_ID, "Groceries", "expense"),
@@ -67,7 +71,7 @@ def test_links_the_default_categories(
     repo_item_categories = fake_item_category_repo.item_categories
     links = [
         (
-            repo_transaction_categories[transaction_category][1],
+            repo_transaction_categories[transaction_category][1].name,
             repo_item_categories[item_category][1],
         )
         for transaction_category, item_category in fake_transaction_category_repo.links
@@ -108,10 +112,8 @@ def test_a_misspelt_transaction_category_link_fails_instead_of_adding_a_category
     monkeypatch.setattr(users, "DEFAULT_CATEGORY_LINKS", links)
     with pytest.raises(KeyError, match="Groceries"):
         provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
-    assert "Grocerise" not in {
-        name
-        for _, name, _ in fake_transaction_category_repo.transaction_categories.values()
-    }
+    categories = fake_transaction_category_repo.transaction_categories.values()
+    assert "Grocerise" not in {category.name for _, category in categories}
 
 
 def test_default_links_only_use_default_categories() -> None:

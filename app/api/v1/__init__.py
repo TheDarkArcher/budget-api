@@ -8,7 +8,7 @@ from fastapi import APIRouter
 
 from app.api.openapi import documented_problem
 from app.api.routing import SingleValueRoute
-from app.api.v1 import payees, tags, users
+from app.api.v1 import payees, tags, transaction_categories, users
 
 router = APIRouter(
     prefix="/api/v1",
@@ -17,4 +17,5 @@ router = APIRouter(
 )
 router.include_router(payees.router)
 router.include_router(tags.router)
+router.include_router(transaction_categories.router)
 router.include_router(users.router)

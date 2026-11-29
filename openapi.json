@@ -926,6 +926,144 @@
         }
       }
     },
+    "/api/v1/transaction-categories": {
+      "post": {
+        "tags": [
+          "transaction-categories"
+        ],
+        "summary": "Create a transaction category",
+        "description": "Create an active transaction category for the current user. Its `type` can't be changed later.",
+        "operationId": "createTransactionCategory",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Idempotency-Key"
+            },
+            "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionCategoryCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new transaction category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCategoryResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The new transaction category's path.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The current user already has a transaction category with this name, ignoring case, archived or not; `existing` names it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCategoryNameConflictProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transaction-categories/{transactionCategoryId}": {
+      "get": {
+        "tags": [
+          "transaction-categories"
+        ],
+        "summary": "Get a transaction category",
+        "description": "Return one of the current user's transaction categories, archived or not.",
+        "operationId": "getTransactionCategory",
+        "parameters": [
+          {
+            "name": "transactionCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transactioncategoryid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transaction category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCategoryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no transaction category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -970,6 +1108,15 @@
         ],
         "title": "ArchivedFilter",
         "description": "Which records a list holds: active, archived or both."
+      },
+      "CategoryType": {
+        "type": "string",
+        "enum": [
+          "income",
+          "expense"
+        ],
+        "title": "CategoryType",
+        "description": "Whether a transaction category is for income or expenses."
       },
       "CheckResult": {
         "properties": {
@@ -1493,6 +1640,158 @@
         ],
         "title": "TagResponse",
         "description": "A tag, as the API returns it."
+      },
+      "TransactionCategoryCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "The category's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
+          },
+          "type": {
+            "$ref": "#/components/schemas/CategoryType",
+            "description": "Whether the category is for income or expenses. It can't be changed once the category is created."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "TransactionCategoryCreateRequest",
+        "description": "A transaction category, as a request to create one sends it."
+      },
+      "TransactionCategoryNameConflictProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/name-conflict",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemErrorEntry"
+            },
+            "type": "array",
+            "title": "Errors",
+            "description": "The problems with individual fields or parameters. Present only when the request had any."
+          },
+          "existing": {
+            "$ref": "#/components/schemas/TransactionCategoryReference",
+            "description": "The transaction category that already has the name, archived or not."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "existing"
+        ],
+        "title": "TransactionCategoryNameConflictProblem",
+        "description": "A `/problems/name-conflict` problem for a transaction category's name."
+      },
+      "TransactionCategoryReference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The record's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The record's name."
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archivedat",
+            "description": "When the record was archived, or null while it's active."
+          },
+          "type": {
+            "$ref": "#/components/schemas/CategoryType",
+            "description": "Whether the category is for income or expenses."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "archivedAt",
+          "type"
+        ],
+        "title": "TransactionCategoryReference",
+        "description": "A transaction category, nested in another record or a problem."
+      },
+      "TransactionCategoryResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The category's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The category's name."
+          },
+          "type": {
+            "$ref": "#/components/schemas/CategoryType",
+            "description": "Whether the category is for income or expenses."
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archivedat",
+            "description": "When the category was archived, or null while it's active."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "archivedAt"
+        ],
+        "title": "TransactionCategoryResponse",
+        "description": "A transaction category, as the API returns it."
       },
       "UserResponse": {
         "properties": {

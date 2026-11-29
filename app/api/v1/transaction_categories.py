@@ -1,0 +1,148 @@
+"""Transaction category endpoints."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Path, Request, Response, status
+
+from app.api.dependencies import (
+    CurrentUserDep,
+    IdempotentCreateDep,
+    TransactionCategoryRepositoryDep,
+)
+from app.api.idempotency import NewRecord
+from app.api.openapi import documented_problem
+from app.api.problems import NAME_CONFLICT, ProblemError
+from app.api.routing import SingleValueRoute
+from app.schemas.transaction_categories import (
+    TransactionCategoryCreateRequest,
+    TransactionCategoryNameConflictProblem,
+    TransactionCategoryReference,
+    TransactionCategoryResponse,
+)
+from app.services import transaction_categories
+
+router = APIRouter(
+    prefix="/transaction-categories",
+    tags=["transaction-categories"],
+    route_class=SingleValueRoute,
+)
+
+# camelCase on the wire, as the rest of the API is.
+TransactionCategoryIdPath = Annotated[UUID, Path(alias="transactionCategoryId")]
+TRANSACTION_CATEGORY_NOT_FOUND = documented_problem(
+    "The current user has no transaction category with this id, or the id is malformed"
+)
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    operation_id="createTransactionCategory",
+    summary="Create a transaction category",
+    description="Create an active transaction category for the current user."
+    " Its `type` can't be changed later.",
+    responses={
+        201: {
+            "model": TransactionCategoryResponse,
+            "description": "The new transaction category",
+            "headers": {
+                "Location": {
+                    "description": "The new transaction category's path.",
+                    "schema": {"type": "string"},
+                }
+            },
+        },
+        409: documented_problem(
+            "The current user already has a transaction category with this name,"
+            " ignoring case, archived or not; `existing` names it",
+            TransactionCategoryNameConflictProblem,
+        ),
+    },
+)
+def create_transaction_category(
+    body: TransactionCategoryCreateRequest,
+    request: Request,
+    creation: IdempotentCreateDep,
+    category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> Response:
+    """Create an active transaction category for the current user.
+
+    Args:
+        body: The transaction category to create.
+        request: The request, to build the new category's path.
+        creation: The create request, replayed if it repeats an earlier one.
+        category_repo: The repository to store the category in.
+        user: The current user.
+
+    Returns:
+        The 201 response holding the new category.
+
+    Raises:
+        ProblemError: A name conflict, if the user already has a transaction
+            category with the name.
+    """
+
+    def create() -> NewRecord:
+        try:
+            category = transaction_categories.create_transaction_category(
+                category_repo, user.id, body.name, body.type
+            )
+        except transaction_categories.TransactionCategoryNameConflictError as error:
+            raise name_conflict_problem(error) from error
+        location = request.app.url_path_for(
+            "get_transaction_category", transactionCategoryId=str(category.id)
+        )
+        response = TransactionCategoryResponse.from_transaction_category(category)
+        return NewRecord(response, location)
+
+    return creation.run(body, create)
+
+
+@router.get(
+    "/{transactionCategoryId}",
+    operation_id="getTransactionCategory",
+    summary="Get a transaction category",
+    description="Return one of the current user's transaction categories,"
+    " archived or not.",
+    response_description="The transaction category",
+    responses={404: TRANSACTION_CATEGORY_NOT_FOUND},
+)
+def get_transaction_category(
+    category_id: TransactionCategoryIdPath,
+    category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> TransactionCategoryResponse:
+    """Return one of the current user's transaction categories, archived or not.
+
+    Args:
+        category_id: The id of the transaction category to return.
+        category_repo: The repository to look the category up in.
+        user: The current user.
+
+    Returns:
+        The transaction category.
+    """
+    category = transaction_categories.get_transaction_category(
+        category_repo, user.id, category_id
+    )
+    return TransactionCategoryResponse.from_transaction_category(category)
+
+
+def name_conflict_problem(
+    error: transaction_categories.TransactionCategoryNameConflictError,
+) -> ProblemError:
+    """Build the name conflict problem for a transaction category's name.
+
+    Args:
+        error: The conflict, naming the category that already has the name.
+
+    Returns:
+        The problem, with ``existing`` naming that category.
+    """
+    return ProblemError(
+        NAME_CONFLICT,
+        f"A transaction category named '{error.existing.name}' already exists.",
+        existing=TransactionCategoryReference.from_transaction_category(error.existing),
+    )

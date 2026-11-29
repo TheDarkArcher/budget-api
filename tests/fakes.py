@@ -12,6 +12,7 @@ from app.repositories.payees import Payee, PayeeRepository
 from app.repositories.tags import Tag, TagRepository
 from app.repositories.transaction_categories import (
     CategoryType,
+    TransactionCategory,
     TransactionCategoryRepository,
 )
 from app.repositories.users import User, UserRepository
@@ -166,19 +167,40 @@ class FakeTagRepository(TagRepository):
 
 
 class FakeTransactionCategoryRepository(TransactionCategoryRepository):
-    """Records the transaction categories and links written.
+    """Keeps transaction categories in memory, by id, with each owner's id.
 
-    Hands out a new id for each category.
+    Refuses a name the user already has, ignoring case, as the database does.
+    Records the item category links written.
     """
 
     def __init__(self) -> None:
-        self.transaction_categories: dict[UUID, tuple[UUID, str, CategoryType]] = {}
+        self.transaction_categories: dict[UUID, tuple[UUID, TransactionCategory]] = {}
         self.links: list[tuple[UUID, UUID]] = []
 
-    def create(self, user_id: UUID, name: str, category_type: CategoryType) -> UUID:
-        category_id = uuid4()
-        self.transaction_categories[category_id] = (user_id, name, category_type)
-        return category_id
+    def create(
+        self, user_id: UUID, name: str, category_type: CategoryType
+    ) -> TransactionCategory:
+        if self.get_by_name(user_id, name) is not None:
+            raise NameConflictError
+        category = TransactionCategory(
+            id=uuid4(), name=name, type=category_type, archived_at=None
+        )
+        self.transaction_categories[category.id] = (user_id, category)
+        return category
+
+    def get(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
+        owner, category = self.transaction_categories.get(category_id, (None, None))
+        return category if owner == user_id else None
+
+    def get_by_name(self, user_id: UUID, name: str) -> TransactionCategory | None:
+        return next(
+            (
+                category
+                for owner, category in self.transaction_categories.values()
+                if owner == user_id and category.name.lower() == name.lower()
+            ),
+            None,
+        )
 
     def link_item_category(
         self, transaction_category_id: UUID, item_category_id: UUID

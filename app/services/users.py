@@ -53,12 +53,12 @@ def provision_user(
         for name in DEFAULT_ITEM_CATEGORIES
     }
     for name, category_type in DEFAULT_TRANSACTION_CATEGORIES.items():
-        transaction_category_id = transaction_category_repo.create(
+        transaction_category = transaction_category_repo.create(
             user_id, name, category_type
         )
         for item_category in DEFAULT_CATEGORY_LINKS[name]:
             transaction_category_repo.link_item_category(
-                transaction_category_id, item_category_ids[item_category]
+                transaction_category.id, item_category_ids[item_category]
             )
 
 

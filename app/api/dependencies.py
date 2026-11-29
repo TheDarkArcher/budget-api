@@ -11,6 +11,10 @@ from app.database.engine import ConnectionOpener
 from app.repositories.idempotency_keys import SQLIdempotencyKeyRepository
 from app.repositories.payees import PayeeRepository, SQLPayeeRepository
 from app.repositories.tags import SQLTagRepository, TagRepository
+from app.repositories.transaction_categories import (
+    SQLTransactionCategoryRepository,
+    TransactionCategoryRepository,
+)
 from app.repositories.users import SQLUserRepository, User, UserRepository
 
 
@@ -78,6 +82,25 @@ def get_tag_repository(connection: ConnectionDep) -> TagRepository:
 
 
 TagRepositoryDep = Annotated[TagRepository, Depends(get_tag_repository)]
+
+
+def get_transaction_category_repository(
+    connection: ConnectionDep,
+) -> TransactionCategoryRepository:
+    """Provide the transaction category repository for one request.
+
+    Args:
+        connection: The request's database connection.
+
+    Returns:
+        A transaction category repository on that connection.
+    """
+    return SQLTransactionCategoryRepository(connection)
+
+
+TransactionCategoryRepositoryDep = Annotated[
+    TransactionCategoryRepository, Depends(get_transaction_category_repository)
+]
 
 
 def get_current_user(request: Request) -> User:
