@@ -170,10 +170,10 @@ class FakeTagRepository(TagRepository):
 class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     """Keeps transaction categories in memory, by id, with each owner's id.
 
-    Refuses a name the user already has, ignoring case, as the database does.
-    Lists every one of the user's categories on one page, recording the
-    criteria it was given rather than applying them. Records the item
-    category links written.
+    Refuses a name the user already has, ignoring case, and any change to an
+    archived category, as the database does. Lists every one of the user's
+    categories on one page, recording the criteria it was given rather than
+    applying them. Records the item category links written.
     """
 
     def __init__(self) -> None:
@@ -206,6 +206,21 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     def get(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
         owner, category = self.transaction_categories.get(category_id, (None, None))
         return category if owner == user_id else None
+
+    def update(
+        self, user_id: UUID, category_id: UUID, name: str
+    ) -> TransactionCategory | None:
+        category = self.get(user_id, category_id)
+        if category is None:
+            return None
+        if category.archived_at is not None:
+            raise ArchivedError
+        clash = self.get_by_name(user_id, name)
+        if clash is not None and clash.id != category_id:
+            raise NameConflictError
+        updated = replace(category, name=name)
+        self.transaction_categories[category_id] = (user_id, updated)
+        return updated
 
     def get_by_name(self, user_id: UUID, name: str) -> TransactionCategory | None:
         return next(

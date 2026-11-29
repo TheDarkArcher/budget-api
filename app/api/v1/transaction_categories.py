@@ -21,6 +21,7 @@ from app.schemas.transaction_categories import (
     TransactionCategoryParameters,
     TransactionCategoryReference,
     TransactionCategoryResponse,
+    TransactionCategoryUpdateRequest,
 )
 from app.services import transaction_categories
 
@@ -162,6 +163,54 @@ def get_transaction_category(
     category = transaction_categories.get_transaction_category(
         category_repo, user.id, category_id
     )
+    return TransactionCategoryResponse.from_transaction_category(category)
+
+
+@router.put(
+    "/{transactionCategoryId}",
+    operation_id="updateTransactionCategory",
+    summary="Update a transaction category",
+    description="Update the entire transaction category, one of the current"
+    " user's active ones. Its `type` can't be changed, so the body doesn't take"
+    " it. Archive or unarchive a category with its own endpoints.",
+    response_description="The updated transaction category",
+    responses={
+        404: TRANSACTION_CATEGORY_NOT_FOUND,
+        409: documented_problem(
+            "The transaction category is archived (`/problems/archived`), or the"
+            " current user already has another transaction category with this"
+            " name, ignoring case, archived or not (`/problems/name-conflict`,"
+            " with `existing` naming it)"
+        ),
+    },
+)
+def update_transaction_category(
+    category_id: TransactionCategoryIdPath,
+    body: TransactionCategoryUpdateRequest,
+    category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> TransactionCategoryResponse:
+    """Update the entire transaction category, one of the current user's active ones.
+
+    Args:
+        category_id: The id of the transaction category to update.
+        body: The category's new values.
+        category_repo: The repository the category is stored in.
+        user: The current user.
+
+    Returns:
+        The updated transaction category.
+
+    Raises:
+        ProblemError: A name conflict, if the user already has another
+            transaction category with the name.
+    """
+    try:
+        category = transaction_categories.update_transaction_category(
+            category_repo, user.id, category_id, body.name
+        )
+    except transaction_categories.TransactionCategoryNameConflictError as error:
+        raise name_conflict_problem(error) from error
     return TransactionCategoryResponse.from_transaction_category(category)
 
 

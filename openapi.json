@@ -1187,6 +1187,88 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "transaction-categories"
+        ],
+        "summary": "Update a transaction category",
+        "description": "Update the entire transaction category, one of the current user's active ones. Its `type` can't be changed, so the body doesn't take it. Archive or unarchive a category with its own endpoints.",
+        "operationId": "updateTransactionCategory",
+        "parameters": [
+          {
+            "name": "transactionCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transactioncategoryid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionCategoryUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated transaction category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCategoryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no transaction category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The transaction category is archived (`/problems/archived`), or the current user already has another transaction category with this name, ignoring case, archived or not (`/problems/name-conflict`, with `existing` naming it)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/me": {
@@ -1959,6 +2041,24 @@
         ],
         "title": "TransactionCategoryResponse",
         "description": "A transaction category, as the API returns it."
+      },
+      "TransactionCategoryUpdateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "The category's new name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TransactionCategoryUpdateRequest",
+        "description": "A transaction category, as a request to update one sends it.\n\nIts type can't be changed, so it isn't sent."
       },
       "UserResponse": {
         "properties": {

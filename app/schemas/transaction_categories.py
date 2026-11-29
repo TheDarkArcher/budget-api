@@ -31,6 +31,18 @@ class TransactionCategoryCreateRequest(RequestBody):
     )
 
 
+class TransactionCategoryUpdateRequest(RequestBody):
+    """A transaction category, as a request to update one sends it.
+
+    Its type can't be changed, so it isn't sent.
+    """
+
+    name: Name = Field(
+        description="The category's new name. Surrounding whitespace is trimmed,"
+        " and it must then be 1 to 100 characters long, with no NUL character."
+    )
+
+
 class TransactionCategoryResponse(ApiModel):
     """A transaction category, as the API returns it."""
 

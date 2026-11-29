@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from app.core.errors import NameConflictError, NotFoundError
+from app.core.errors import ArchivedError, NameConflictError, NotFoundError
 from app.repositories.lists import RecordPage
 from app.repositories.transaction_categories import (
     CategoryType,
@@ -94,6 +94,45 @@ def list_transaction_categories(
         The categories on the page, and how many match in all.
     """
     return category_repo.list(user_id, criteria)
+
+
+def update_transaction_category(
+    category_repo: TransactionCategoryRepository,
+    user_id: UUID,
+    category_id: UUID,
+    name: str,
+) -> TransactionCategory:
+    """Update one of a user's transaction categories entirely, which renames it.
+
+    Its type can't be changed, so a rename is the whole update.
+
+    Args:
+        category_repo: The repository the category is stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to update.
+        name: The category's new name.
+
+    Returns:
+        The updated category.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+        ArchivedError: If the category is archived, whatever the new name.
+        TransactionCategoryNameConflictError: If the user has another
+            category with the name, ignoring case, archived or not.
+    """
+    category = get_transaction_category(category_repo, user_id, category_id)
+    if category.archived_at is not None:
+        raise ArchivedError
+    try:
+        updated = category_repo.update(user_id, category_id, name)
+    except NameConflictError as error:
+        raise name_conflict(category_repo, user_id, name, error) from error
+    # A category deleted since it was found is reported as not found.
+    if updated is None:
+        raise NotFoundError
+    return updated
 
 
 def name_conflict(
