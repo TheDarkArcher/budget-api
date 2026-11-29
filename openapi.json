@@ -1269,6 +1269,61 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "transaction-categories"
+        ],
+        "summary": "Delete a transaction category",
+        "description": "Delete one of the current user's transaction categories, archived or not, along with its links to item categories. A category that a transaction uses can't be deleted; archive it instead. An active category linked to an active item category can't be deleted either; unlink it from its item categories first.",
+        "operationId": "deleteTransactionCategory",
+        "parameters": [
+          {
+            "name": "transactionCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transactioncategoryid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The transaction category was deleted"
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no transaction category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A transaction uses the category (`/problems/in-use/transaction`), so it can't be deleted; archive it instead. Otherwise, the category is active and linked to an active item category (`/problems/in-use/item-category`); find those item categories among the ones `GET /item-categories?transactionCategoryId=` returns. A category blocked for both reasons reports the transaction.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/transaction-categories/{transactionCategoryId}/archive": {

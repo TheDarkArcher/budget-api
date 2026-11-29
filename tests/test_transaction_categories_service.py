@@ -19,6 +19,7 @@ from app.services.transaction_categories import (
     TransactionCategoryNameConflictError,
     archive_transaction_category,
     create_transaction_category,
+    delete_transaction_category,
     get_transaction_category,
     list_transaction_categories,
     unarchive_transaction_category,
@@ -305,3 +306,33 @@ def test_unarchive_transaction_category_raises_not_found_for_another_users_categ
         unarchive_transaction_category(
             fake_transaction_category_repo, USER_ID, category.id
         )
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_transaction_category_removes_the_users_category(
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> None:
+    category = fake_transaction_category_repo.create(
+        USER_ID, "Gifts", CategoryType.EXPENSE
+    )
+    delete_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
+    assert fake_transaction_category_repo.transaction_categories == {}
+
+
+def test_delete_transaction_category_raises_not_found_for_another_users_category(
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> None:
+    category = fake_transaction_category_repo.create(
+        OTHER_USER_ID, "Gifts", CategoryType.EXPENSE
+    )
+    with pytest.raises(NotFoundError):
+        delete_transaction_category(
+            fake_transaction_category_repo, USER_ID, category.id
+        )
+    assert fake_transaction_category_repo.transaction_categories == {
+        category.id: (OTHER_USER_ID, category)
+    }

@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
+    IN_USE_ITEM_CATEGORY_PROBLEM,
+    IN_USE_TRANSACTION_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
     body_validation_problem,
@@ -16,9 +18,20 @@ from problems import (
     parameter_validation_problem,
     without_error_details,
 )
-from records import World, add_item_category, add_transaction_category, link
+from records import (
+    World,
+    add_item_category,
+    add_payee,
+    add_transaction,
+    add_transaction_category,
+    archive_item_category,
+    archive_link,
+    archive_transaction_category,
+    link,
+    transaction_category_link_rows,
+)
 from responses import response_parts, with_parsed_archive_time
-from sql import count, one, rows
+from sql import count, one
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -78,14 +91,11 @@ def expected_category(
     }
 
 
-def link_rows(connection: Connection, category_id: UUID) -> set[tuple[Any, ...]]:
-    return rows(
-        connection,
-        "SELECT item_category_id, archived_at"
-        " FROM transaction_category_item_categories"
-        " WHERE transaction_category_id = :category_id",
-        category_id=category_id,
-    )
+def linked_category(connection: Connection) -> tuple[UUID, UUID]:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Groceries")
+    item_category_id = add_item_category(connection, DUMMY_USER_ID, "Food & Drink")
+    link(connection, category_id, item_category_id)
+    return category_id, item_category_id
 
 
 def categories_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
@@ -540,9 +550,9 @@ def test_archive_and_unarchive_leave_the_categorys_links_unchanged(
     link(connection, category_id, household)
     expected_links = {(food, None), (household, None)}
     assert client.post(f"{PATH}/{category_id}/archive").status_code == 200
-    assert link_rows(connection, category_id) == expected_links
+    assert transaction_category_link_rows(connection, category_id) == expected_links
     assert client.post(f"{PATH}/{category_id}/unarchive").status_code == 200
-    assert link_rows(connection, category_id) == expected_links
+    assert transaction_category_link_rows(connection, category_id) == expected_links
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -563,3 +573,120 @@ def test_archive_actions_return_not_found_problem_for_a_malformed_id(
     response = client.post(f"{PATH}/not-an-id/{action}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_the_category(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    response = client.delete(f"{PATH}/{category_id}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert categories_count(connection) == 0
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_in_use_transaction_problem_for_a_category_a_transaction_uses(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Groceries")
+    payee_id = add_payee(connection, DUMMY_USER_ID, "Supermarket")
+    add_transaction(connection, DUMMY_USER_ID, category_id, payee_id)
+    response = client.delete(f"{PATH}/{category_id}")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == IN_USE_TRANSACTION_PROBLEM
+    assert categories_count(connection) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_in_use_item_category_problem_for_an_active_link(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id, item_category_id = linked_category(connection)
+    response = client.delete(f"{PATH}/{category_id}")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == IN_USE_ITEM_CATEGORY_PROBLEM
+    assert transaction_category_link_rows(connection, category_id) == {
+        (item_category_id, None)
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_in_use_transaction_problem_even_if_a_link_is_active(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id, _ = linked_category(connection)
+    payee_id = add_payee(connection, DUMMY_USER_ID, "Supermarket")
+    add_transaction(connection, DUMMY_USER_ID, category_id, payee_id)
+    response = client.delete(f"{PATH}/{category_id}")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == IN_USE_TRANSACTION_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_an_archived_category_and_its_links(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id, _ = linked_category(connection)
+    archive_transaction_category(connection, category_id)
+    response = client.delete(f"{PATH}/{category_id}")
+    assert response.status_code == 204
+    assert categories_count(connection) == 0
+    assert transaction_category_link_rows(connection, category_id) == set()
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_a_category_linked_only_to_archived_item_categories(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id, item_category_id = linked_category(connection)
+    archive_item_category(connection, item_category_id)
+    response = client.delete(f"{PATH}/{category_id}")
+    assert response.status_code == 204
+    assert categories_count(connection) == 0
+    assert transaction_category_link_rows(connection, category_id) == set()
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_a_category_whose_links_are_archived(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id, item_category_id = linked_category(connection)
+    archive_link(connection, category_id, item_category_id)
+    response = client.delete(f"{PATH}/{category_id}")
+    assert response.status_code == 204
+    assert categories_count(connection) == 0
+    assert transaction_category_link_rows(connection, category_id) == set()
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_another_users_category(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    response = client.delete(f"{PATH}/{alice.category}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+    assert categories_count(connection, alice.user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.delete(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_delete_documents_its_in_use_problems(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    conflict = paths[f"{PATH}/{{transactionCategoryId}}"]["delete"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }

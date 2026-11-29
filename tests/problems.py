@@ -42,6 +42,15 @@ IN_USE_TRANSACTION_PROBLEM = {
     "detail": "A transaction uses the record, so it can't be deleted;"
     " archive it instead.",
 }
+# The body of every 409 for deleting an active transaction category linked to an
+# active item category.
+IN_USE_ITEM_CATEGORY_PROBLEM = {
+    "type": "/problems/in-use/item-category",
+    "title": "Linked to an active item category",
+    "status": 409,
+    "detail": "The record is linked to an active item category, so it can't be"
+    " deleted; unlink it from its item categories first.",
+}
 # The body of every validation problem, apart from its errors entries.
 VALIDATION_PROBLEM = {
     "type": "/problems/validation",

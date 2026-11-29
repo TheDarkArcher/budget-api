@@ -185,6 +185,29 @@ def unarchive_transaction_category(
     return unarchived or get_transaction_category(category_repo, user_id, category_id)
 
 
+def delete_transaction_category(
+    category_repo: TransactionCategoryRepository, user_id: UUID, category_id: UUID
+) -> None:
+    """Delete one of a user's transaction categories, archived or not.
+
+    Its item category links are deleted with it.
+
+    Args:
+        category_repo: The repository the category is stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to delete.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+        InUseError: If a transaction uses the category, or, when nothing
+            does, the category is active and has an active link to an active
+            item category.
+    """
+    if not category_repo.delete(user_id, category_id):
+        raise NotFoundError
+
+
 def name_conflict(
     category_repo: TransactionCategoryRepository,
     user_id: UUID,
