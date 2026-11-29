@@ -16,9 +16,9 @@ from problems import (
     parameter_validation_problem,
     without_error_details,
 )
-from records import World, add_transaction_category
+from records import World, add_item_category, add_transaction_category, link
 from responses import response_parts, with_parsed_archive_time
-from sql import count, one
+from sql import count, one, rows
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -76,6 +76,16 @@ def expected_category(
         "type": category_type,
         "archivedAt": archived_at,
     }
+
+
+def link_rows(connection: Connection, category_id: UUID) -> set[tuple[Any, ...]]:
+    return rows(
+        connection,
+        "SELECT item_category_id, archived_at"
+        " FROM transaction_category_item_categories"
+        " WHERE transaction_category_id = :category_id",
+        category_id=category_id,
+    )
 
 
 def categories_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
@@ -462,3 +472,94 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
     assert conflict["content"] == {
         "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
+
+
+# =============================
+# |   Archive and unarchive   |
+# =============================
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_returns_the_archived_category(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts", "income")
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    assert with_parsed_archive_time(response.json()) == expected_category(
+        category_id, "Gifts", "income", archive_time(connection, category_id)
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_returns_an_archived_category_unchanged(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(
+        connection, DUMMY_USER_ID, "Gifts", archived=True
+    )
+    archived_at = archive_time(connection, category_id)
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    assert with_parsed_archive_time(response.json()) == expected_category(
+        category_id, "Gifts", "expense", archived_at
+    )
+    assert archive_time(connection, category_id) == archived_at
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_returns_the_active_category(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(
+        connection, DUMMY_USER_ID, "Gifts", "income", archived=True
+    )
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert response.json() == expected_category(category_id, "Gifts", "income")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_returns_an_active_category_unchanged(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Gifts")
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert response.json() == expected_category(category_id, "Gifts", "expense")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_and_unarchive_leave_the_categorys_links_unchanged(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Groceries")
+    food = add_item_category(connection, DUMMY_USER_ID, "Food & Drink")
+    household = add_item_category(connection, DUMMY_USER_ID, "Household")
+    link(connection, category_id, food)
+    link(connection, category_id, household)
+    expected_links = {(food, None), (household, None)}
+    assert client.post(f"{PATH}/{category_id}/archive").status_code == 200
+    assert link_rows(connection, category_id) == expected_links
+    assert client.post(f"{PATH}/{category_id}/unarchive").status_code == 200
+    assert link_rows(connection, category_id) == expected_links
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("action", ["archive", "unarchive"])
+def test_archive_actions_return_not_found_problem_for_another_users_category(
+    client: TestClient, alice: World, action: str
+) -> None:
+    response = client.post(f"{PATH}/{alice.category}/{action}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("action", ["archive", "unarchive"])
+def test_archive_actions_return_not_found_problem_for_a_malformed_id(
+    client: TestClient, action: str
+) -> None:
+    response = client.post(f"{PATH}/not-an-id/{action}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM

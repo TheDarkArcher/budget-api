@@ -214,6 +214,74 @@ def update_transaction_category(
     return TransactionCategoryResponse.from_transaction_category(category)
 
 
+@router.post(
+    "/{transactionCategoryId}/archive",
+    operation_id="archiveTransactionCategory",
+    summary="Archive a transaction category",
+    description="Archive one of the current user's transaction categories, which"
+    " hides it from lists by default. Its links to item categories stay in place,"
+    " and apply again once both categories are active. Archiving an archived"
+    " category changes nothing, so its `archivedAt` keeps its first value and the"
+    " request is safe to repeat.",
+    response_description="The archived transaction category",
+    responses={404: TRANSACTION_CATEGORY_NOT_FOUND},
+)
+def archive_transaction_category(
+    category_id: TransactionCategoryIdPath,
+    category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> TransactionCategoryResponse:
+    """Archive one of the current user's transaction categories.
+
+    An archived category is left unchanged.
+
+    Args:
+        category_id: The id of the transaction category to archive.
+        category_repo: The repository the category is stored in.
+        user: The current user.
+
+    Returns:
+        The archived transaction category.
+    """
+    category = transaction_categories.archive_transaction_category(
+        category_repo, user.id, category_id
+    )
+    return TransactionCategoryResponse.from_transaction_category(category)
+
+
+@router.post(
+    "/{transactionCategoryId}/unarchive",
+    operation_id="unarchiveTransactionCategory",
+    summary="Unarchive a transaction category",
+    description="Unarchive one of the current user's transaction categories."
+    " Unarchiving an active category changes nothing, so the request is safe to"
+    " repeat.",
+    response_description="The active transaction category",
+    responses={404: TRANSACTION_CATEGORY_NOT_FOUND},
+)
+def unarchive_transaction_category(
+    category_id: TransactionCategoryIdPath,
+    category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> TransactionCategoryResponse:
+    """Unarchive one of the current user's transaction categories.
+
+    An active category is left unchanged.
+
+    Args:
+        category_id: The id of the transaction category to unarchive.
+        category_repo: The repository the category is stored in.
+        user: The current user.
+
+    Returns:
+        The active transaction category.
+    """
+    category = transaction_categories.unarchive_transaction_category(
+        category_repo, user.id, category_id
+    )
+    return TransactionCategoryResponse.from_transaction_category(category)
+
+
 def name_conflict_problem(
     error: transaction_categories.TransactionCategoryNameConflictError,
 ) -> ProblemError:

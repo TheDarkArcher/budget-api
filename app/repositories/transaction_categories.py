@@ -126,6 +126,36 @@ class TransactionCategoryRepository(ABC):
         """
 
     @abstractmethod
+    def archive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
+        """Archive one of a user's active transaction categories.
+
+        Its item category links are left as they are.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to archive.
+
+        Returns:
+            The archived category, or ``None`` if the user has no active
+            category with that id.
+        """
+
+    @abstractmethod
+    def unarchive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
+        """Unarchive one of a user's archived transaction categories.
+
+        Its item category links are left as they are.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to unarchive.
+
+        Returns:
+            The active category, or ``None`` if the user has no archived
+            category with that id.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: TransactionCategoryCriteria
     ) -> RecordPage[TransactionCategory]:
@@ -259,6 +289,56 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
                     RETURNING id, name, type, archived_at
                 """)
             ).first()
+        return None if row is None else self._transaction_category(row)
+
+    def archive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
+        """Archive one of a user's active transaction categories.
+
+        Its item category links are left as they are.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to archive.
+
+        Returns:
+            The archived category, or ``None`` if the user has no active
+            category with that id.
+        """
+        row = self._connection.execute(
+            tstring(t"""
+                UPDATE transaction_categories
+                SET archived_at = now()
+                WHERE user_id = {user_id}
+                    AND id = {category_id}
+                    AND archived_at IS NULL
+                RETURNING id, name, type, archived_at
+            """)
+        ).first()
+        return None if row is None else self._transaction_category(row)
+
+    def unarchive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
+        """Unarchive one of a user's archived transaction categories.
+
+        Its item category links are left as they are.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            category_id: The id of the category to unarchive.
+
+        Returns:
+            The active category, or ``None`` if the user has no archived
+            category with that id.
+        """
+        row = self._connection.execute(
+            tstring(t"""
+                UPDATE transaction_categories
+                SET archived_at = NULL
+                WHERE user_id = {user_id}
+                    AND id = {category_id}
+                    AND archived_at IS NOT NULL
+                RETURNING id, name, type, archived_at
+            """)
+        ).first()
         return None if row is None else self._transaction_category(row)
 
     def list(
