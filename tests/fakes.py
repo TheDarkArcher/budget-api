@@ -130,6 +130,17 @@ class FakeTagRepository(TagRepository):
         owner, tag = self.tags.get(tag_id, (None, None))
         return tag if owner == user_id else None
 
+    def update(self, user_id: UUID, tag_id: UUID, name: str) -> Tag | None:
+        tag = self.get(user_id, tag_id)
+        if tag is None:
+            return None
+        clash = self.get_by_name(user_id, name)
+        if clash is not None and clash.id != tag_id:
+            raise NameConflictError
+        updated = replace(tag, name=name)
+        self.tags[tag_id] = (user_id, updated)
+        return updated
+
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Tag]:

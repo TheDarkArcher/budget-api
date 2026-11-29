@@ -59,6 +59,22 @@ class TagRepository(ABC):
         """
 
     @abstractmethod
+    def update(self, user_id: UUID, tag_id: UUID, name: str) -> Tag | None:
+        """Rename one of a user's tags.
+
+        Args:
+            user_id: The id of the user who owns the tag.
+            tag_id: The id of the tag to rename.
+            name: The tag's new name.
+
+        Returns:
+            The renamed tag, or ``None`` if the user has no tag with that id.
+
+        Raises:
+            NameConflictError: If the user has another tag with the name.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Tag]:
@@ -155,6 +171,31 @@ class SQLTagRepository(TagRepository):
                 WHERE user_id = {user_id} AND lower(name) = lower({name})
             """)
         ).first()
+        return None if row is None else self._tag(row)
+
+    def update(self, user_id: UUID, tag_id: UUID, name: str) -> Tag | None:
+        """Rename one of a user's tags.
+
+        Args:
+            user_id: The id of the user who owns the tag.
+            tag_id: The id of the tag to rename.
+            name: The tag's new name.
+
+        Returns:
+            The renamed tag, or ``None`` if the user has no tag with that id.
+
+        Raises:
+            NameConflictError: If the user has another tag with the name.
+        """
+        with translate_sql_constraint_errors(self._connection):
+            row = self._connection.execute(
+                tstring(t"""
+                    UPDATE tags
+                    SET name = {name}
+                    WHERE user_id = {user_id} AND id = {tag_id}
+                    RETURNING id, name
+                """)
+            ).first()
         return None if row is None else self._tag(row)
 
     def list(

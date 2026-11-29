@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from problems import (
     NOT_FOUND_PROBLEM,
     assert_problem,
+    body_validation_problem,
     expected_name_conflict_problem,
     parameter_validation_problem,
     without_error_details,
@@ -32,6 +33,12 @@ KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
 def post_tag(client: TestClient, name: str, key: str | None = None) -> httpx2.Response:
     headers = {} if key is None else {"Idempotency-Key": key}
     return client.post(PATH, json={"name": name}, headers=headers)
+
+
+def put_tag(
+    client: TestClient, tag_id: UUID | str, body: dict[str, str]
+) -> httpx2.Response:
+    return client.put(f"{PATH}/{tag_id}", json=body)
 
 
 def tag_id_named(connection: Connection, name: str) -> UUID:
@@ -213,3 +220,81 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
     response = client.get(PATH, params={"sort": "itemCategory"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == parameter_validation_problem("sort")
+
+
+# ==============
+# |   Update   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_the_renamed_tag(
+    client: TestClient, connection: Connection
+) -> None:
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    response = put_tag(client, tag_id, {"name": "Dairy Free"})
+    assert response.status_code == 200
+    assert response.json() == expected_tag(tag_id, "Dairy Free")
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("name", ["Dairy", "DAIRY"])
+def test_update_accepts_the_tags_own_name_in_any_case(
+    client: TestClient, connection: Connection, name: str
+) -> None:
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    response = put_tag(client, tag_id, {"name": name})
+    assert response.status_code == 200
+    assert response.json() == expected_tag(tag_id, name)
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_validation_problem_for_archived_at_in_the_body(
+    client: TestClient, connection: Connection
+) -> None:
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    body = {"name": "Dairy Free", "archivedAt": "2026-11-01T00:00:00Z"}
+    response = put_tag(client, tag_id, body)
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_name_conflict_problem_for_another_tags_name(
+    client: TestClient, connection: Connection
+) -> None:
+    organic_id = add_tag(connection, DUMMY_USER_ID, "Organic")
+    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    response = put_tag(client, tag_id, {"name": "organic"})
+    problem_body = assert_problem(response, 409)
+    assert problem_body == expected_name_conflict_problem(
+        "tag", expected_tag(organic_id, "Organic")
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_not_found_problem_for_another_users_tag(
+    client: TestClient, alice: World
+) -> None:
+    response = put_tag(client, alice.tag, {"name": "Dairy Free"})
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = put_tag(client, "not-an-id", {"name": "Dairy Free"})
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_update_documents_its_name_conflict_problem(client: TestClient) -> None:
+    operation = client.get("/openapi.json").json()["paths"][f"{PATH}/{{tagId}}"]
+    conflict = operation["put"]["responses"]["409"]["content"]
+    assert conflict == {
+        "application/problem+json": {
+            "schema": {"$ref": "#/components/schemas/TagNameConflictProblem"}
+        }
+    }

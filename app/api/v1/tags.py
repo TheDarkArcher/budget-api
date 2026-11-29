@@ -143,6 +143,49 @@ def get_tag(
     return TagResponse.from_tag(tags.get_tag(tag_repo, user.id, tag_id))
 
 
+@router.put(
+    "/{tagId}",
+    operation_id="updateTag",
+    summary="Update a tag",
+    description="Update the entire tag, one of the current user's tags.",
+    response_description="The updated tag",
+    responses={
+        404: TAG_NOT_FOUND,
+        409: documented_problem(
+            "The current user already has another tag with this name, ignoring"
+            " case; `existing` names it",
+            TagNameConflictProblem,
+        ),
+    },
+)
+def update_tag(
+    tag_id: TagIdPath,
+    body: TagRequest,
+    tag_repo: TagRepositoryDep,
+    user: CurrentUserDep,
+) -> TagResponse:
+    """Update the entire tag, one of the current user's tags.
+
+    Args:
+        tag_id: The id of the tag to update.
+        body: The tag's new values.
+        tag_repo: The repository the tag is stored in.
+        user: The current user.
+
+    Returns:
+        The updated tag.
+
+    Raises:
+        ProblemError: A name conflict, if the user already has another tag
+            with the name.
+    """
+    try:
+        tag = tags.update_tag(tag_repo, user.id, tag_id, body.name)
+    except tags.TagNameConflictError as error:
+        raise name_conflict_problem(error) from error
+    return TagResponse.from_tag(tag)
+
+
 def name_conflict_problem(error: tags.TagNameConflictError) -> ProblemError:
     """Build the name conflict problem for a tag's name.
 

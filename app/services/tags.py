@@ -81,6 +81,33 @@ def list_tags(
     return tag_repo.list(user_id, criteria)
 
 
+def update_tag(tag_repo: TagRepository, user_id: UUID, tag_id: UUID, name: str) -> Tag:
+    """Update one of a user's tags entirely, which only renames it.
+
+    Args:
+        tag_repo: The repository the tag is stored in.
+        user_id: The id of the user who owns the tag.
+        tag_id: The id of the tag to update.
+        name: The tag's new name.
+
+    Returns:
+        The updated tag.
+
+    Raises:
+        NotFoundError: If the user has no tag with that id, which includes
+            another user's tag.
+        TagNameConflictError: If the user has another tag with the name,
+            ignoring case.
+    """
+    try:
+        updated = tag_repo.update(user_id, tag_id, name)
+    except NameConflictError as error:
+        raise name_conflict(tag_repo, user_id, name, error) from error
+    if updated is None:
+        raise NotFoundError
+    return updated
+
+
 def name_conflict(
     tag_repo: TagRepository,
     user_id: UUID,
