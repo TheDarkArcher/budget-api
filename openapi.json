@@ -782,8 +782,6 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
             "title": "Name",
             "description": "The record's name."
           },
