@@ -72,10 +72,18 @@ Breaking changes are listed under their own **Breaking** heading.
   deleting a payee a transaction uses returns `/problems/in-use/transaction`.
   Archiving an archived payee, or unarchiving an active one, changes nothing,
   so either request is safe to repeat.
+- Tag endpoints under `/api/v1/tags`: list, create, get, update (`PUT`)
+  and delete, each scoped to the current user, so another user's tag
+  returns 404. Tags are deleted rather than archived, so they have no
+  archive endpoints, no `archivedAt` and no `archived` list filter. Tag
+  names are unique per user, ignoring case; a clashing name returns a
+  `/problems/name-conflict` problem whose `existing` member names the tag
+  that has it. Deleting a tag removes it from the items it's on.
 - Paged lists: list endpoints take `page` and `pageSize` (1 to 200, default
   25) and return `data` with `page`, `pageSize`, `totalItems` and
-  `totalPages`. Lookup lists also take `q` to search names, `archived`
-  (`false`, `true` or `all`, default `false`), and `sort` and `order`.
+  `totalPages`. Lookup lists also take `q` to search names, `sort` and
+  `order`, and, for records that can be archived, `archived` (`false`,
+  `true` or `all`, default `false`).
 - An optional `Idempotency-Key` header on requests that create a record. A
   repeat with the same key and request within 24 hours returns the original
   response instead of creating a second record, and a repeat sent while the
