@@ -7,8 +7,7 @@ from typing import Annotated, Self, cast
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints
 
-from app.core.list_options import ArchivedFilter, NameSort, SortOrder
-from app.repositories.lists import LookupResourceCriteria
+from app.domain.lists import ArchivedFilter, LookupResourceCriteria, NameSort, SortOrder
 from app.schemas.base import ApiModel
 from app.schemas.fields import reject_nul
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-11-29 |
+| **Last updated** | 2026-12-01 |
 
 ---
 
@@ -149,9 +149,15 @@ flowchart LR
   - **Services:** hold the business rules, as marked in [Domain Rules](#4-domain-rules).
   - **Data access:**
     - Runs hand-written SQL.
-    - Services depend on data-access interfaces, not on the SQL implementations, and are given the implementations by their caller; in the API layer, a FastAPI dependency builds them for each request.
+    - Services depend on data-access interfaces, not on the SQL implementations, and are given the implementations by their caller.
+      - The API layer builds them in a FastAPI dependency for each request.
+      - The current-user resolver and the seed script build their own.
+      - No other application code uses the SQL implementations directly.
     - All the implementations used for one unit of work share a single connection, so the business rules in a service run in one database transaction.
     - A request's database transaction commits when its endpoint returns, before the response starts, so a failed commit gives a 500 rather than a success, and a client can read a record as soon as the response that created it arrives.
+  - **Domain:**
+    - The records, list criteria and enums every layer may use, such as a transaction category and whether it's income or expense.
+    - Request and response schemas never depend on data access.
   - **Current-user resolver:**
     - It runs in front of every request to a versioned API path (`/api/v1`, `/api/v2` and so on), first in the error order in [Errors](#89-errors).
     - In Milestone 1 it resolves every request to the seeded dummy user, the stub that Milestone 3's authentication replaces.

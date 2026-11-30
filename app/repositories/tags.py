@@ -1,28 +1,14 @@
 """SQL for the ``tags`` table."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import Connection, Row, tstring
 
-from app.core.list_options import NameSort
-from app.repositories.lists import LookupResourceCriteria, RecordPage
+from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
+from app.domain.tags import Tag
 from app.repositories.sql_errors import translate_sql_constraint_errors
 from app.repositories.sql_lists import SQL_NAME_SORTS, SQLLookupResourceLists
-
-
-@dataclass(frozen=True)
-class Tag:
-    """A tag as stored.
-
-    Attributes:
-        id: The tag's id.
-        name: The tag's name.
-    """
-
-    id: UUID
-    name: str
 
 
 class TagRepository(ABC):

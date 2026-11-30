@@ -24,6 +24,7 @@
 - `app/repositories/` - Layer for interacting with data storage
 - `app/database/` - Layer for connecting to the database
 - `app/schemas/` - Pydantic models for the API's contract
+- `app/domain/` - The records, list criteria and enums every layer can make use of
 - `app/core/` - Core settings and functions every layer can make use of
 - To determine the database schema, read the migrations
 - Repositories sit behind interfaces so their storage can be replaced. Keep types the interfaces use free of SQL, and put `sql` in the names of helpers only SQL implementations use.

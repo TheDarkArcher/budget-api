@@ -11,7 +11,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.api.problems import ABOUT_BLANK, problem_response
 from app.core.dummy_user import DUMMY_USER_ID
 from app.database.engine import ConnectionOpener
-from app.repositories.users import SQLUserRepository, User
+from app.domain.users import User
+from app.repositories.users import SQLUserRepository
 from app.schemas.problems import Problem
 from app.services.users import get_user
 

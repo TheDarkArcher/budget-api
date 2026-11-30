@@ -124,7 +124,8 @@ app/
   repositories/   data storage interfaces and their implementations
   database/       database connections
   schemas/        request and response models
-  core/           settings and constants shared by every layer
+  domain/         records, list criteria and enums shared by every layer
+  core/           settings and functions shared by every layer
 migrations/       Alembic database migrations
 scripts/          utility scripts
 tests/            test suite

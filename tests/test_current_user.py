@@ -15,7 +15,8 @@ from app.api.dependencies import ConnectionDep, CurrentUserDep
 from app.core.config import get_settings
 from app.core.dummy_user import DUMMY_USER_ID, DUMMY_USER_NAME
 from app.core.errors import ArchivedError
-from app.repositories.users import SQLUserRepository, User, UserRepository
+from app.domain.users import User
+from app.repositories.users import SQLUserRepository, UserRepository
 from app.services.users import get_user
 
 # ====================

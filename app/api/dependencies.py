@@ -8,6 +8,7 @@ from sqlalchemy import Connection
 
 from app.api.idempotency import IdempotencyKeyHeader, IdempotentCreate
 from app.database.engine import ConnectionOpener
+from app.domain.users import User
 from app.repositories.idempotency_keys import SQLIdempotencyKeyRepository
 from app.repositories.payees import PayeeRepository, SQLPayeeRepository
 from app.repositories.tags import SQLTagRepository, TagRepository
@@ -15,7 +16,7 @@ from app.repositories.transaction_categories import (
     SQLTransactionCategoryRepository,
     TransactionCategoryRepository,
 )
-from app.repositories.users import SQLUserRepository, User, UserRepository
+from app.repositories.users import SQLUserRepository, UserRepository
 
 
 def get_connection(request: Request) -> Iterator[Connection]:

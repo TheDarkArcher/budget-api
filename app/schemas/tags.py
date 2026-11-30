@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.repositories.tags import Tag
+from app.domain.tags import Tag
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import Name
 from app.schemas.pagination import Page

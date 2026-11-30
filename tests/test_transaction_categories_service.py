@@ -8,9 +8,8 @@ import pytest
 from fakes import FakeTransactionCategoryRepository
 
 from app.core.errors import ArchivedError, NotFoundError
-from app.core.list_options import ArchivedFilter, NameSort, SortOrder
-from app.repositories.lists import RecordPage
-from app.repositories.transaction_categories import (
+from app.domain.lists import ArchivedFilter, NameSort, RecordPage, SortOrder
+from app.domain.transaction_categories import (
     CategoryType,
     TransactionCategory,
     TransactionCategoryCriteria,

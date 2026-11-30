@@ -6,9 +6,14 @@ import pytest
 from fakes import FakeTagRepository
 
 from app.core.errors import NotFoundError
-from app.core.list_options import ArchivedFilter, NameSort, SortOrder
-from app.repositories.lists import LookupResourceCriteria, RecordPage
-from app.repositories.tags import Tag
+from app.domain.lists import (
+    ArchivedFilter,
+    LookupResourceCriteria,
+    NameSort,
+    RecordPage,
+    SortOrder,
+)
+from app.domain.tags import Tag
 from app.services.tags import (
     TagNameConflictError,
     create_tag,
