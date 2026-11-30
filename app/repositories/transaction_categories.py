@@ -1,4 +1,4 @@
-"""SQL for the ``transaction_categories`` table and its item category links."""
+"""SQL for the ``transaction_categories`` table."""
 
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -17,7 +17,7 @@ from app.repositories.sql_lists import SQL_NAME_SORTS, SQLLookupResourceLists
 
 
 class TransactionCategoryRepository(ABC):
-    """Interface for storing transaction categories and their item category links.
+    """Interface for storing transaction categories.
 
     Every method that takes a user id is scoped to that user, whose categories
     are the only ones it sees.
@@ -150,20 +150,6 @@ class TransactionCategoryRepository(ABC):
 
         Returns:
             The categories on the page, and how many match in all.
-        """
-
-    @abstractmethod
-    def link_item_category(
-        self, transaction_category_id: UUID, item_category_id: UUID
-    ) -> None:
-        """Link an item category to a transaction category.
-
-        Args:
-            transaction_category_id: The transaction category to link.
-            item_category_id: The item category to link.
-
-        Raises:
-            ArchivedError: If either category is archived.
         """
 
 
@@ -381,27 +367,6 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
             [self._transaction_category(row) for row in page.records],
             page.total_items,
         )
-
-    def link_item_category(
-        self, transaction_category_id: UUID, item_category_id: UUID
-    ) -> None:
-        """Link an item category to a transaction category.
-
-        Args:
-            transaction_category_id: The transaction category to link.
-            item_category_id: The item category to link.
-
-        Raises:
-            ArchivedError: If either category is archived.
-        """
-        with translate_sql_constraint_errors(self._connection):
-            self._connection.execute(
-                tstring(t"""
-                    INSERT INTO transaction_category_item_categories
-                        (transaction_category_id, item_category_id)
-                    VALUES ({transaction_category_id}, {item_category_id})
-                """)
-            )
 
     def _transaction_category(
         self, row: Row[tuple[UUID, str, str, datetime | None]]

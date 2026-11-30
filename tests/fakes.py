@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from app.core.errors import ArchivedError, NameConflictError
+from app.domain.item_categories import ItemCategory
 from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
 from app.domain.payees import Payee
 from app.domain.tags import Tag
@@ -22,15 +23,24 @@ from app.repositories.users import UserRepository
 
 
 class FakeItemCategoryRepository(ItemCategoryRepository):
-    """Records the item categories written, handing out a new id for each."""
+    """Keeps item categories in memory, by id, with each owner's id.
+
+    Records the transaction category links written.
+    """
 
     def __init__(self) -> None:
-        self.item_categories: dict[UUID, tuple[UUID, str]] = {}
+        self.item_categories: dict[UUID, tuple[UUID, ItemCategory]] = {}
+        self.links: list[tuple[UUID, UUID]] = []
 
-    def create(self, user_id: UUID, name: str) -> UUID:
-        category_id = uuid4()
-        self.item_categories[category_id] = (user_id, name)
-        return category_id
+    def create(self, user_id: UUID, name: str) -> ItemCategory:
+        category = ItemCategory(id=uuid4(), name=name, archived_at=None)
+        self.item_categories[category.id] = (user_id, category)
+        return category
+
+    def link_transaction_category(
+        self, item_category_id: UUID, transaction_category_id: UUID
+    ) -> None:
+        self.links.append((item_category_id, transaction_category_id))
 
 
 class FakePayeeRepository(PayeeRepository):
@@ -175,13 +185,11 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     Refuses a name the user already has, ignoring case, and any change to an
     archived category, as the database does. Archives categories at ``now``.
     Lists every one of the user's categories on one page, recording the
-    criteria it was given rather than applying them. Records the item category
-    links written.
+    criteria it was given rather than applying them.
     """
 
     def __init__(self) -> None:
         self.transaction_categories: dict[UUID, tuple[UUID, TransactionCategory]] = {}
-        self.links: list[tuple[UUID, UUID]] = []
         self.list_criteria: TransactionCategoryCriteria | None = None
         self.now = datetime(2026, 11, 2, tzinfo=UTC)
 
@@ -257,11 +265,6 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
             ),
             None,
         )
-
-    def link_item_category(
-        self, transaction_category_id: UUID, item_category_id: UUID
-    ) -> None:
-        self.links.append((transaction_category_id, item_category_id))
 
 
 class FakeUserRepository(UserRepository):
