@@ -5,18 +5,20 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from app.core.errors import ArchivedError, NameConflictError
-from app.core.list_options import NameSort
-from app.repositories.item_categories import ItemCategoryRepository
-from app.repositories.lists import LookupResourceCriteria, RecordPage
-from app.repositories.payees import Payee, PayeeRepository
-from app.repositories.tags import Tag, TagRepository
-from app.repositories.transaction_categories import (
+from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
+from app.domain.payees import Payee
+from app.domain.tags import Tag
+from app.domain.transaction_categories import (
     CategoryType,
     TransactionCategory,
     TransactionCategoryCriteria,
-    TransactionCategoryRepository,
 )
-from app.repositories.users import User, UserRepository
+from app.domain.users import User
+from app.repositories.item_categories import ItemCategoryRepository
+from app.repositories.payees import PayeeRepository
+from app.repositories.tags import TagRepository
+from app.repositories.transaction_categories import TransactionCategoryRepository
+from app.repositories.users import UserRepository
 
 
 class FakeItemCategoryRepository(ItemCategoryRepository):

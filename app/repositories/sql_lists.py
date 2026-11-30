@@ -7,8 +7,13 @@ from typing import Any
 
 from sqlalchemy import Connection, Row, TextClause, TString, text, tstring
 
-from app.core.list_options import NameSort, SortOrder
-from app.repositories.lists import LookupResourceCriteria, PageCriteria, RecordPage
+from app.domain.lists import (
+    LookupResourceCriteria,
+    NameSort,
+    PageCriteria,
+    RecordPage,
+    SortOrder,
+)
 
 SQL_NAME_ORDER: Mapping[SortOrder, TextClause] = {
     SortOrder.ASC: text("lower(name), id"),

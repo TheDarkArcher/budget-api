@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.repositories.payees import Payee
+from app.domain.payees import Payee
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import Name, Reference
 from app.schemas.pagination import Page

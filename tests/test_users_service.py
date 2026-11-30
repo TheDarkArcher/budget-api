@@ -9,7 +9,7 @@ from fakes import (
     FakeUserRepository,
 )
 
-from app.repositories.users import User
+from app.domain.users import User
 from app.services import users
 from app.services.users import get_user, provision_user
 

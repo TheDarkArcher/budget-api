@@ -1,18 +1,11 @@
 """SQL for the ``users`` table."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import Connection, tstring
 
-
-@dataclass(frozen=True)
-class User:
-    """A user as stored in the database."""
-
-    id: UUID
-    name: str
+from app.domain.users import User
 
 
 class UserRepository(ABC):

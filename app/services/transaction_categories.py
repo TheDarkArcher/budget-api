@@ -3,13 +3,13 @@
 from uuid import UUID
 
 from app.core.errors import ArchivedError, NameConflictError, NotFoundError
-from app.repositories.lists import RecordPage
-from app.repositories.transaction_categories import (
+from app.domain.lists import RecordPage
+from app.domain.transaction_categories import (
     CategoryType,
     TransactionCategory,
     TransactionCategoryCriteria,
-    TransactionCategoryRepository,
 )
+from app.repositories.transaction_categories import TransactionCategoryRepository
 
 
 class TransactionCategoryNameConflictError(NameConflictError):

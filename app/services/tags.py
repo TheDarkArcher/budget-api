@@ -3,9 +3,9 @@
 from uuid import UUID
 
 from app.core.errors import NameConflictError, NotFoundError
-from app.core.list_options import NameSort
-from app.repositories.lists import LookupResourceCriteria, RecordPage
-from app.repositories.tags import Tag, TagRepository
+from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
+from app.domain.tags import Tag
+from app.repositories.tags import TagRepository
 
 
 class TagNameConflictError(NameConflictError):

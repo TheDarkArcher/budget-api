@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.repositories.transaction_categories import (
+from app.domain.transaction_categories import (
     CategoryType,
     TransactionCategory,
     TransactionCategoryCriteria,

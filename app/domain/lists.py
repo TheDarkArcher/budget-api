@@ -1,10 +1,33 @@
-"""What a repository's list takes and returns, whatever it stores records in."""
+"""What a list takes and returns.
+
+The sorts and filters a list offers, and the criteria and pages a repository's
+list works with, whatever it stores records in.
+"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.core.list_options import ArchivedFilter, SortOrder
+
+class SortOrder(StrEnum):
+    """Which way a list is sorted."""
+
+    ASC = "asc"
+    DESC = "desc"
+
+
+class NameSort(StrEnum):
+    """What a list that only sorts by name can be sorted by."""
+
+    NAME = "name"
+
+
+class ArchivedFilter(StrEnum):
+    """Which records a list holds: active, archived or both."""
+
+    FALSE = "false"
+    TRUE = "true"
+    ALL = "all"
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -8,9 +8,14 @@ import pytest
 from fakes import FakePayeeRepository
 
 from app.core.errors import ArchivedError, NotFoundError
-from app.core.list_options import ArchivedFilter, NameSort, SortOrder
-from app.repositories.lists import LookupResourceCriteria, RecordPage
-from app.repositories.payees import Payee
+from app.domain.lists import (
+    ArchivedFilter,
+    LookupResourceCriteria,
+    NameSort,
+    RecordPage,
+    SortOrder,
+)
+from app.domain.payees import Payee
 from app.services.payees import (
     PayeeNameConflictError,
     archive_payee,

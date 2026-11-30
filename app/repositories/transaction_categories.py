@@ -1,56 +1,19 @@
 """SQL for the ``transaction_categories`` table and its item category links."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from datetime import datetime
-from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import Connection, Row, tstring
 
-from app.core.list_options import NameSort
-from app.repositories.lists import LookupResourceCriteria, RecordPage
+from app.domain.lists import RecordPage
+from app.domain.transaction_categories import (
+    CategoryType,
+    TransactionCategory,
+    TransactionCategoryCriteria,
+)
 from app.repositories.sql_errors import translate_sql_constraint_errors
 from app.repositories.sql_lists import SQL_NAME_SORTS, SQLLookupResourceLists
-
-
-# An enum rather than plain strings, as SQLAlchemy casts a string in a t-string
-# to VARCHAR, which PostgreSQL doesn't accept as a category_type.
-class CategoryType(StrEnum):
-    """Whether a transaction category is for income or expenses."""
-
-    INCOME = "income"
-    EXPENSE = "expense"
-
-
-@dataclass(frozen=True)
-class TransactionCategory:
-    """A transaction category as stored.
-
-    Attributes:
-        id: The category's id.
-        name: The category's name.
-        type: Whether the category is for income or expenses.
-        archived_at: When the category was archived, or ``None`` while it's
-            active.
-    """
-
-    id: UUID
-    name: str
-    type: CategoryType
-    archived_at: datetime | None
-
-
-@dataclass(frozen=True, kw_only=True)
-class TransactionCategoryCriteria(LookupResourceCriteria[NameSort]):
-    """Which of a user's transaction categories to list, and which page of them.
-
-    Attributes:
-        category_type: The type every listed category must have, or ``None``
-            to list both types.
-    """
-
-    category_type: CategoryType | None
 
 
 class TransactionCategoryRepository(ABC):

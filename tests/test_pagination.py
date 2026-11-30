@@ -19,8 +19,7 @@ from sqlalchemy import Connection, text, tstring
 
 from app.api.dependencies import ConnectionDep, CurrentUserDep
 from app.core.dummy_user import DUMMY_USER_ID
-from app.core.list_options import ArchivedFilter, NameSort, SortOrder
-from app.repositories.lists import LookupResourceCriteria
+from app.domain.lists import ArchivedFilter, LookupResourceCriteria, NameSort, SortOrder
 from app.repositories.sql_lists import (
     SQL_NAME_ORDER,
     SQL_NAME_SORTS,

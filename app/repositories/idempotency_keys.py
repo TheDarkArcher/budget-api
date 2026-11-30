@@ -1,28 +1,12 @@
 """SQL for the ``idempotency_keys`` table."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import Connection, tstring
 
-
-@dataclass(frozen=True)
-class StoredResponse:
-    """The response a create request received, to send again to a repeat."""
-
-    status: int
-    body: str
-    location: str
-
-
-@dataclass(frozen=True)
-class StoredRequest:
-    """A create request that succeeded, with the response it received."""
-
-    request_hash: str
-    response: StoredResponse
+from app.domain.idempotency_keys import StoredRequest, StoredResponse
 
 
 class IdempotencyKeyRepository(ABC):

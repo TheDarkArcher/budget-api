@@ -2,12 +2,11 @@
 
 from uuid import UUID
 
+from app.domain.transaction_categories import CategoryType
+from app.domain.users import User
 from app.repositories.item_categories import ItemCategoryRepository
-from app.repositories.transaction_categories import (
-    CategoryType,
-    TransactionCategoryRepository,
-)
-from app.repositories.users import User, UserRepository
+from app.repositories.transaction_categories import TransactionCategoryRepository
+from app.repositories.users import UserRepository
 
 DEFAULT_TRANSACTION_CATEGORIES: dict[str, CategoryType] = {
     "Salary": CategoryType.INCOME,

@@ -13,7 +13,8 @@ from fastapi import Header, Response
 from pydantic import StringConstraints, WithJsonSchema
 
 from app.api.problems import IDEMPOTENCY_KEY_MISMATCH, ProblemError
-from app.repositories.idempotency_keys import IdempotencyKeyRepository, StoredResponse
+from app.domain.idempotency_keys import StoredResponse
+from app.repositories.idempotency_keys import IdempotencyKeyRepository
 from app.schemas.base import ApiModel
 
 MAX_KEY_LENGTH = 255
