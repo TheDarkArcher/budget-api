@@ -42,13 +42,14 @@ def provision_user(
     transaction they share: if anything fails, none of the defaults are kept.
 
     Args:
-        item_category_repo: The repository to create the item categories with.
+        item_category_repo: The repository to create the item categories and
+            their transaction category links with.
         transaction_category_repo: The repository to create the transaction
-            categories and their item category links with.
+            categories with.
         user_id: The id of the user to provision, who must already exist.
     """
     item_category_ids = {
-        name: item_category_repo.create(user_id, name)
+        name: item_category_repo.create(user_id, name).id
         for name in DEFAULT_ITEM_CATEGORIES
     }
     for name, category_type in DEFAULT_TRANSACTION_CATEGORIES.items():
@@ -56,8 +57,8 @@ def provision_user(
             user_id, name, category_type
         )
         for item_category in DEFAULT_CATEGORY_LINKS[name]:
-            transaction_category_repo.link_item_category(
-                transaction_category.id, item_category_ids[item_category]
+            item_category_repo.link_transaction_category(
+                item_category_ids[item_category], transaction_category.id
             )
 
 

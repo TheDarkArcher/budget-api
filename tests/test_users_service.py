@@ -52,7 +52,11 @@ def test_creates_the_default_item_categories(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
-    assert sorted(fake_item_category_repo.item_categories.values()) == sorted(
+    created = [
+        (owner, category.name)
+        for owner, category in fake_item_category_repo.item_categories.values()
+    ]
+    assert sorted(created) == sorted(
         [
             (USER_ID, "Food & Drink"),
             (USER_ID, "Household"),
@@ -72,9 +76,9 @@ def test_links_the_default_categories(
     links = [
         (
             repo_transaction_categories[transaction_category][1].name,
-            repo_item_categories[item_category][1],
+            repo_item_categories[item_category][1].name,
         )
-        for transaction_category, item_category in fake_transaction_category_repo.links
+        for item_category, transaction_category in fake_item_category_repo.links
     ]
     assert sorted(links) == sorted(
         [
@@ -98,7 +102,8 @@ def test_a_misspelt_item_category_link_fails_instead_of_adding_a_category(
     with pytest.raises(KeyError, match="Food and Drink"):
         provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
     assert "Food and Drink" not in {
-        name for _, name in fake_item_category_repo.item_categories.values()
+        category.name
+        for _, category in fake_item_category_repo.item_categories.values()
     }
 
 
