@@ -35,7 +35,7 @@ from records import (
     table_rows_count,
     transaction_category_link_rows,
 )
-from responses import response_parts, with_parsed_archive_time
+from responses import expected_reference, response_parts, with_parsed_archive_time
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -144,7 +144,7 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     response = post_category(client, {"name": "GIFTS", "type": "income"})
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
-        "transaction category", expected_category(category_id, "Gifts", "expense")
+        "transaction category", expected_reference(category_id, "Gifts")
     )
     assert categories_count(connection) == 1
 
@@ -161,8 +161,7 @@ def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
     problem_body = assert_problem(response, 409)
     existing = with_parsed_archive_time(problem_body["existing"])
     assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
-        "transaction category",
-        expected_category(category_id, "Gifts", "expense", archived_at),
+        "transaction category", expected_reference(category_id, "Gifts", archived_at)
     )
 
 
@@ -411,7 +410,7 @@ def test_update_returns_name_conflict_problem_for_another_categorys_name(
     response = put_category(client, category_id, {"name": "salary"})
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
-        "transaction category", expected_category(salary_id, "Salary", "income")
+        "transaction category", expected_reference(salary_id, "Salary")
     )
 
 

@@ -28,7 +28,7 @@ from records import (
     table_id_named,
     table_rows_count,
 )
-from responses import response_parts, with_parsed_archive_time
+from responses import expected_reference, response_parts, with_parsed_archive_time
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -100,7 +100,7 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     response = post_payee(client, "CORNER STORE")
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
-        "payee", expected_payee(payee_id, "Corner Store")
+        "payee", expected_reference(payee_id, "Corner Store")
     )
     assert payees_count(connection) == 1
 
@@ -115,7 +115,7 @@ def test_create_returns_name_conflict_problem_for_an_archived_payees_name(
     problem_body = assert_problem(response, 409)
     existing = with_parsed_archive_time(problem_body["existing"])
     assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
-        "payee", expected_payee(payee_id, "Corner Store", archived_at)
+        "payee", expected_reference(payee_id, "Corner Store", archived_at)
     )
 
 
@@ -308,7 +308,7 @@ def test_update_returns_name_conflict_problem_for_another_payees_name(
     response = put_payee(client, payee_id, {"name": "supermarket"})
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
-        "payee", expected_payee(supermarket_id, "Supermarket")
+        "payee", expected_reference(supermarket_id, "Supermarket")
     )
 
 
