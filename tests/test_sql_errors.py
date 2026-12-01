@@ -13,8 +13,8 @@ from records import (
     archive_transaction_category,
     link,
 )
-from sql import one, run
-from sqlalchemy import Connection
+from sql import bound_tstring, one, run
+from sqlalchemy import Connection, TString, tstring
 from sqlalchemy.exc import IntegrityError
 
 from app.core.errors import (
@@ -107,12 +107,12 @@ class Refusals:
     archived_payee: UUID
 
 
-def translated_error(connection: Connection, sql: str, **params: object) -> DomainError:
+def translated_error(connection: Connection, sql: TString) -> DomainError:
     with (
         pytest.raises(DomainError) as caught,
         translate_sql_constraint_errors(connection),
     ):
-        run(connection, sql, **params)
+        run(connection, sql)
     return caught.value
 
 
@@ -131,25 +131,27 @@ def refusals(connection: Connection, alice: World) -> Refusals:
     return Refusals(linked_category, archived_category, archived_payee)
 
 
-@pytest.mark.parametrize("sql", DUPLICATE_NAMES)
+@pytest.mark.parametrize("raw_sql", DUPLICATE_NAMES)
 def test_duplicate_name_is_a_name_conflict(
-    connection: Connection, alice: World, sql: str
+    connection: Connection, alice: World, raw_sql: str
 ) -> None:
-    error = translated_error(connection, sql, **vars(alice))
+    sql = bound_tstring(raw_sql, **vars(alice))
+    error = translated_error(connection, sql)
     assert type(error) is NameConflictError
 
 
-@pytest.mark.parametrize(("sql", "record", "blocker"), DELETES_IN_USE)
+@pytest.mark.parametrize(("raw_sql", "record", "blocker"), DELETES_IN_USE)
 def test_refused_delete_is_in_use_by_what_blocks_it(
     connection: Connection,
     alice: World,
     refusals: Refusals,
-    sql: str,
+    raw_sql: str,
     record: str,
     blocker: Blocker,
 ) -> None:
     ids = vars(alice) | vars(refusals)
-    error = translated_error(connection, sql, id=ids[record])
+    sql = bound_tstring(raw_sql, id=ids[record])
+    error = translated_error(connection, sql)
     assert isinstance(error, InUseError)
     assert error.blocked_by is blocker
 
@@ -159,17 +161,21 @@ def test_changed_transaction_category_type_is_a_type_change(
 ) -> None:
     error = translated_error(
         connection,
-        "UPDATE transaction_categories SET type = 'income' WHERE id = :id",
-        id=alice.category,
+        tstring(t"""
+            UPDATE transaction_categories
+            SET type = 'income'
+            WHERE id = {alice.category}
+        """),
     )
     assert type(error) is TypeChangeError
 
 
-@pytest.mark.parametrize(("sql", "record"), ARCHIVED_CHANGES)
+@pytest.mark.parametrize(("raw_sql", "record"), ARCHIVED_CHANGES)
 def test_refused_change_while_archived_is_archived(
-    connection: Connection, refusals: Refusals, sql: str, record: str
+    connection: Connection, refusals: Refusals, raw_sql: str, record: str
 ) -> None:
-    error = translated_error(connection, sql, id=vars(refusals)[record])
+    sql = bound_tstring(raw_sql, id=vars(refusals)[record])
+    error = translated_error(connection, sql)
     assert type(error) is ArchivedError
 
 
@@ -182,8 +188,9 @@ def test_unmapped_constraint_is_raised_unchanged(
     ):
         run(
             connection,
-            "UPDATE item_sizes SET size_value = 3 WHERE id = :id",
-            id=alice.item_size,
+            tstring(
+                t"UPDATE item_sizes SET size_value = 3 WHERE id = {alice.item_size}"
+            ),
         )
 
 
@@ -192,12 +199,17 @@ def test_database_transaction_is_usable_after_a_translated_error(
 ) -> None:
     translated_error(
         connection,
-        "INSERT INTO payees (user_id, name) VALUES (:user, 'supermarket')",
-        user=alice.user,
+        tstring(
+            t"INSERT INTO payees (user_id, name) VALUES ({alice.user}, 'supermarket')"
+        ),
     )
     found = one(
         connection,
-        "SELECT id FROM payees WHERE user_id = :user AND lower(name) = 'supermarket'",
-        user=alice.user,
+        tstring(t"""
+            SELECT id
+            FROM payees
+            WHERE user_id = {alice.user}
+                AND lower(name) = 'supermarket'
+        """),
     )
     assert found == alice.payee

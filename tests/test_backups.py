@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine, make_url, text
+from sqlalchemy import Engine, TString, create_engine, make_url, tstring
 from sqlalchemy.pool import NullPool
 from testcontainers.community.postgres import PostgresContainer
 
@@ -47,26 +47,27 @@ def dump_database_name(path: Path) -> str:
 def notes(engine: Engine) -> list[str]:
     with engine.connect() as connection:
         return list(
-            connection.execute(text("SELECT name FROM notes ORDER BY name")).scalars()
+            connection.execute(
+                tstring(t"SELECT name FROM notes ORDER BY name")
+            ).scalars()
         )
 
 
 def add_note(engine: Engine, name: str) -> None:
     with engine.begin() as connection:
-        connection.execute(
-            text("INSERT INTO notes (name) VALUES (:name)"), {"name": name}
-        )
+        connection.execute(tstring(t"INSERT INTO notes (name) VALUES ({name})"))
 
 
 def scratch_databases(admin: Engine) -> list[str]:
     with admin.connect() as connection:
         return list(
             connection.execute(
-                text(
-                    "SELECT datname FROM pg_database WHERE datname LIKE :pattern"
-                    " ORDER BY datname"
-                ),
-                {"pattern": SCRATCH_DATABASES},
+                tstring(t"""
+                    SELECT datname
+                    FROM pg_database
+                    WHERE datname LIKE {SCRATCH_DATABASES}
+                    ORDER BY datname
+                """)
             ).scalars()
         )
 
@@ -111,7 +112,7 @@ def fail_psql(
 
 def drop_scratch(admin: Engine) -> None:
     with admin.connect() as connection:
-        connection.execute(text("DROP DATABASE backup_scratch"))
+        connection.execute(tstring(t"DROP DATABASE backup_scratch"))
 
 
 def make_restores_fail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -161,15 +162,14 @@ def record_psql(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def make_empty(scratch: Engine) -> None:
     # Leaves the scratch database as empty as a newly created one.
     with scratch.begin() as connection:
-        connection.execute(text("DROP TABLE notes"))
+        connection.execute(tstring(t"DROP TABLE notes"))
 
 
 def database_oid(admin: Engine) -> int:
     # Changes whenever the scratch database is dropped and created again.
     with admin.connect() as connection:
         oid: int = connection.execute(
-            text("SELECT oid FROM pg_database WHERE datname = :name"),
-            {"name": DATABASE},
+            tstring(t"SELECT oid FROM pg_database WHERE datname = {DATABASE}")
         ).scalar_one()
     return oid
 
@@ -200,9 +200,9 @@ def scratch(postgres: PostgresContainer, admin: Engine) -> Iterator[Engine]:
     engine = create_engine(url, poolclass=NullPool)
     try:
         with admin.connect() as connection:
-            connection.execute(text("CREATE DATABASE backup_scratch"))
+            connection.execute(tstring(t"CREATE DATABASE backup_scratch"))
         with engine.begin() as connection:
-            connection.execute(text("CREATE TABLE notes (name text NOT NULL)"))
+            connection.execute(tstring(t"CREATE TABLE notes (name text NOT NULL)"))
         add_note(engine, "original")
         yield engine
     finally:
@@ -213,11 +213,11 @@ def scratch(postgres: PostgresContainer, admin: Engine) -> Iterator[Engine]:
         with admin.connect() as connection:
             drops = (
                 connection.execute(
-                    text(
-                        "SELECT format('DROP DATABASE %I WITH (FORCE)', datname)"
-                        " FROM pg_database WHERE datname LIKE :pattern"
-                    ),
-                    {"pattern": SCRATCH_DATABASES},
+                    tstring(t"""
+                        SELECT format('DROP DATABASE %I WITH (FORCE)', datname)
+                        FROM pg_database
+                        WHERE datname LIKE {SCRATCH_DATABASES}
+                    """)
                 )
                 .scalars()
                 .all()
@@ -430,23 +430,23 @@ def test_a_new_database_counts_as_empty(scratch: Engine) -> None:
 @pytest.mark.parametrize(
     "sql",
     [
-        pytest.param("CREATE TABLE things (id int)", id="table"),
-        pytest.param("CREATE VIEW one AS SELECT 1 AS one", id="view"),
-        pytest.param("CREATE SEQUENCE counter", id="sequence"),
+        pytest.param(tstring(t"CREATE TABLE things (id int)"), id="table"),
+        pytest.param(tstring(t"CREATE VIEW one AS SELECT 1 AS one"), id="view"),
+        pytest.param(tstring(t"CREATE SEQUENCE counter"), id="sequence"),
         pytest.param(
-            "CREATE FUNCTION one() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+            tstring(t"CREATE FUNCTION one() RETURNS int LANGUAGE sql AS 'SELECT 1'"),
             id="function",
         ),
-        pytest.param("CREATE TYPE mood AS ENUM ('happy')", id="type"),
-        pytest.param("CREATE SCHEMA extra", id="schema"),
-        pytest.param("CREATE EXTENSION pg_trgm", id="extension"),
-        pytest.param("SELECT lo_create(0)", id="large object"),
+        pytest.param(tstring(t"CREATE TYPE mood AS ENUM ('happy')"), id="type"),
+        pytest.param(tstring(t"CREATE SCHEMA extra"), id="schema"),
+        pytest.param(tstring(t"CREATE EXTENSION pg_trgm"), id="extension"),
+        pytest.param(tstring(t"SELECT lo_create(0)"), id="large object"),
     ],
 )
-def test_any_object_counts_as_not_empty(scratch: Engine, sql: str) -> None:
+def test_any_object_counts_as_not_empty(scratch: Engine, sql: TString) -> None:
     make_empty(scratch)
     with scratch.begin() as connection:
-        connection.execute(text(sql))
+        connection.execute(sql)
     assert not backups._is_empty(DATABASE)
 
 
@@ -508,7 +508,7 @@ def test_sets_the_database_aside_under_a_timestamped_name(
     # nor is touched by it.
     with admin.connect() as connection:
         connection.execute(
-            text('CREATE DATABASE "backup_scratch_before_restore_20000101T000000"')
+            tstring(t'CREATE DATABASE "backup_scratch_before_restore_20000101T000000"')
         )
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     set_aside: list[str] = []

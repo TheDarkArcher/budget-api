@@ -1,6 +1,7 @@
 """Tests for the ``/api/v1/payees`` endpoints."""
 
 from datetime import datetime
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -17,9 +18,17 @@ from problems import (
     parameter_validation_problem,
     without_error_details,
 )
-from records import World, add_payee, add_transaction, add_transaction_category
+from records import (
+    PAYEES,
+    World,
+    add_payee,
+    add_transaction,
+    add_transaction_category,
+    table_archive_time,
+    table_id_named,
+    table_rows_count,
+)
 from responses import response_parts, with_parsed_archive_time
-from sql import count, one
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -46,37 +55,15 @@ def put_payee(
     return client.put(f"{PATH}/{payee_id}", json=body)
 
 
-def archive_time(connection: Connection, payee_id: UUID) -> datetime:
-    archived_at: datetime = one(
-        connection,
-        "SELECT archived_at FROM payees WHERE id = :payee_id",
-        payee_id=payee_id,
-    )
-    return archived_at
-
-
-def payee_id_named(connection: Connection, name: str) -> UUID:
-    payee_id: UUID = one(
-        connection,
-        "SELECT id FROM payees WHERE user_id = :user AND name = :name",
-        user=DUMMY_USER_ID,
-        name=name,
-    )
-    return payee_id
+archive_time = partial(table_archive_time, PAYEES)
+payee_id_named = partial(table_id_named, PAYEES)
+payees_count = partial(table_rows_count, PAYEES)
 
 
 def expected_payee(
     payee_id: UUID, name: str, archived_at: datetime | None = None
 ) -> dict[str, Any]:
     return {"id": str(payee_id), "name": name, "archivedAt": archived_at}
-
-
-def payees_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
-    return count(
-        connection,
-        "SELECT count(*) FROM payees WHERE user_id = :user",
-        user=user,
-    )
 
 
 # ==============

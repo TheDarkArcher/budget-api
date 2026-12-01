@@ -8,7 +8,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from problems import FORBIDDEN_PROBLEM, NOT_FOUND_PROBLEM, assert_problem
 from sql import count
-from sqlalchemy import Connection
+from sqlalchemy import Connection, tstring
 
 from app.api import current_user
 from app.api.dependencies import ConnectionDep, CurrentUserDep
@@ -107,7 +107,7 @@ def test_a_refused_request_keeps_none_of_its_writes(
     response = probe_client.post("/api/v1/test/write-then-refuse")
     assert_problem(response, 409)
     written = count(
-        connection, "SELECT count(*) FROM users WHERE id = :id", id=WRITTEN_USER_ID
+        connection, tstring(t"SELECT count(*) FROM users WHERE id = {WRITTEN_USER_ID}")
     )
     assert written == 0
 

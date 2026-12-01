@@ -1,5 +1,6 @@
 """Tests for the ``/api/v1/tags`` endpoints."""
 
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -14,10 +15,19 @@ from problems import (
     parameter_validation_problem,
     without_error_details,
 )
-from records import World, add_item, add_item_category, add_tag, tag_item
+from records import (
+    TAGS,
+    World,
+    add_item,
+    add_item_category,
+    add_tag,
+    table_id_named,
+    table_rows_count,
+    tag_item,
+)
 from responses import response_parts
-from sql import count, one
-from sqlalchemy import Connection
+from sql import count
+from sqlalchemy import Connection, tstring
 
 from app.core.dummy_user import DUMMY_USER_ID
 
@@ -41,33 +51,18 @@ def put_tag(
     return client.put(f"{PATH}/{tag_id}", json=body)
 
 
-def tag_id_named(connection: Connection, name: str) -> UUID:
-    tag_id: UUID = one(
-        connection,
-        "SELECT id FROM tags WHERE user_id = :user AND name = :name",
-        user=DUMMY_USER_ID,
-        name=name,
-    )
-    return tag_id
+tag_id_named = partial(table_id_named, TAGS)
+tags_count = partial(table_rows_count, TAGS)
 
 
 def expected_tag(tag_id: UUID, name: str) -> dict[str, Any]:
     return {"id": str(tag_id), "name": name}
 
 
-def tags_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
-    return count(
-        connection,
-        "SELECT count(*) FROM tags WHERE user_id = :user",
-        user=user,
-    )
-
-
 def item_tags_count(connection: Connection, item_id: UUID) -> int:
     return count(
         connection,
-        "SELECT count(*) FROM item_tags WHERE item_id = :item_id",
-        item_id=item_id,
+        tstring(t"SELECT count(*) FROM item_tags WHERE item_id = {item_id}"),
     )
 
 
