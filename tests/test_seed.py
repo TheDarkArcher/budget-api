@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from sql import rows
-from sqlalchemy import Connection
+from sqlalchemy import Connection, tstring
 from sqlalchemy.exc import SQLAlchemyError
 
 import seed
@@ -71,27 +71,30 @@ def seed_on(connection: Connection) -> bool:
 def dummy_user_data(connection: Connection) -> dict[str, set[tuple[Any, ...]]]:
     user = DUMMY_USER_ID
     return {
-        "user": rows(connection, "SELECT name FROM users WHERE id = :user", user=user),
+        "user": rows(connection, tstring(t"SELECT name FROM users WHERE id = {user}")),
         "transaction categories": rows(
             connection,
-            "SELECT name, type::text FROM transaction_categories WHERE user_id = :user",
-            user=user,
+            tstring(t"""
+                SELECT name, type::text
+                FROM transaction_categories
+                WHERE user_id = {user}
+            """),
         ),
         "item categories": rows(
             connection,
-            "SELECT name FROM item_categories WHERE user_id = :user",
-            user=user,
+            tstring(t"SELECT name FROM item_categories WHERE user_id = {user}"),
         ),
         "links": rows(
             connection,
-            "SELECT transaction_categories.name, item_categories.name"
-            " FROM transaction_category_item_categories"
-            "  JOIN transaction_categories ON transaction_categories.id"
-            "   = transaction_category_item_categories.transaction_category_id"
-            "  JOIN item_categories ON item_categories.id"
-            "   = transaction_category_item_categories.item_category_id"
-            " WHERE transaction_categories.user_id = :user",
-            user=user,
+            tstring(t"""
+                SELECT transaction_categories.name, item_categories.name
+                FROM transaction_category_item_categories
+                    JOIN transaction_categories ON transaction_categories.id
+                        = transaction_category_item_categories.transaction_category_id
+                    JOIN item_categories ON item_categories.id
+                        = transaction_category_item_categories.item_category_id
+                WHERE transaction_categories.user_id = {user}
+            """),
         ),
     }
 

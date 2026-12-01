@@ -1,6 +1,7 @@
 """Tests for the ``/api/v1/transaction-categories`` endpoints."""
 
 from datetime import datetime
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from problems import (
     without_error_details,
 )
 from records import (
+    TRANSACTION_CATEGORIES,
     World,
     add_item_category,
     add_payee,
@@ -28,10 +30,12 @@ from records import (
     archive_link,
     archive_transaction_category,
     link,
+    table_archive_time,
+    table_id_named,
+    table_rows_count,
     transaction_category_link_rows,
 )
 from responses import response_parts, with_parsed_archive_time
-from sql import count, one
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -58,23 +62,9 @@ def put_category(
     return client.put(f"{PATH}/{category_id}", json=body)
 
 
-def archive_time(connection: Connection, category_id: UUID) -> datetime:
-    archived_at: datetime = one(
-        connection,
-        "SELECT archived_at FROM transaction_categories WHERE id = :category_id",
-        category_id=category_id,
-    )
-    return archived_at
-
-
-def category_id_named(connection: Connection, name: str) -> UUID:
-    category_id: UUID = one(
-        connection,
-        "SELECT id FROM transaction_categories WHERE user_id = :user AND name = :name",
-        user=DUMMY_USER_ID,
-        name=name,
-    )
-    return category_id
+archive_time = partial(table_archive_time, TRANSACTION_CATEGORIES)
+category_id_named = partial(table_id_named, TRANSACTION_CATEGORIES)
+categories_count = partial(table_rows_count, TRANSACTION_CATEGORIES)
 
 
 def expected_category(
@@ -96,14 +86,6 @@ def linked_category(connection: Connection) -> tuple[UUID, UUID]:
     item_category_id = add_item_category(connection, DUMMY_USER_ID, "Food & Drink")
     link(connection, category_id, item_category_id)
     return category_id, item_category_id
-
-
-def categories_count(connection: Connection, user: UUID = DUMMY_USER_ID) -> int:
-    return count(
-        connection,
-        "SELECT count(*) FROM transaction_categories WHERE user_id = :user",
-        user=user,
-    )
 
 
 # ==============

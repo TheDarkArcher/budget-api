@@ -1,15 +1,39 @@
-"""Helpers that insert or archive one record each, for tests that set up rows directly.
+"""Helpers that insert, archive or read back records, for tests that use rows directly.
 
-Also reads back a transaction category's links, as `link` and `archive_link` set them.
+The reads cover a transaction category's links, as `link` and `archive_link` set
+them, and a record's archive time, id or count from the table a test names.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sql import one, rows, run
-from sqlalchemy import Connection
+from sql import count, one, rows, run
+from sqlalchemy import Connection, TextClause, text, tstring
+
+from app.core.dummy_user import DUMMY_USER_ID
+from app.domain.transaction_categories import CategoryType
+
+
+class SizeUnit(StrEnum):
+    """The unit of an item's size."""
+
+    G = "g"
+    KG = "kg"
+    ML = "mL"
+    L = "L"
+    EACH = "each"
+    UNIT = "unit"
+    PACK = "pack"
+
+
+# Tables for the helpers that read a record back from the table they're given.
+PAYEES = text("payees")
+TAGS = text("tags")
+TRANSACTION_CATEGORIES = text("transaction_categories")
 
 
 @dataclass
@@ -45,7 +69,7 @@ def make_world(connection: Connection, name: str) -> World:
 def add_user(connection: Connection, name: str) -> UUID:
     """Insert a user and return their id."""
     user: UUID = one(
-        connection, "INSERT INTO users (name) VALUES (:name) RETURNING id", name=name
+        connection, tstring(t"INSERT INTO users (name) VALUES ({name}) RETURNING id")
     )
     return user
 
@@ -61,13 +85,21 @@ def add_transaction_category(
     """Insert a transaction category and return its id."""
     category: UUID = one(
         connection,
-        "INSERT INTO transaction_categories (user_id, name, type, archived_at)"
-        " VALUES (:user, :name, :type, CASE WHEN :archived THEN now() END)"
-        " RETURNING id",
-        user=user,
-        name=name,
-        type=category_type,
-        archived=archived,
+        tstring(t"""
+            INSERT INTO transaction_categories (
+                user_id,
+                name,
+                type,
+                archived_at
+            )
+            VALUES (
+                {user},
+                {name},
+                {CategoryType(category_type)},
+                CASE WHEN {archived} THEN now() END
+            )
+            RETURNING id
+        """),
     )
     return category
 
@@ -78,12 +110,11 @@ def add_item_category(
     """Insert an item category and return its id."""
     item_category: UUID = one(
         connection,
-        "INSERT INTO item_categories (user_id, name, archived_at)"
-        " VALUES (:user, :name, CASE WHEN :archived THEN now() END)"
-        " RETURNING id",
-        user=user,
-        name=name,
-        archived=archived,
+        tstring(t"""
+            INSERT INTO item_categories (user_id, name, archived_at)
+            VALUES ({user}, {name}, CASE WHEN {archived} THEN now() END)
+            RETURNING id
+        """),
     )
     return item_category
 
@@ -92,11 +123,16 @@ def link(connection: Connection, category: UUID, item_category: UUID) -> None:
     """Link a transaction category to an item category."""
     run(
         connection,
-        "INSERT INTO transaction_category_item_categories"
-        " (transaction_category_id, item_category_id)"
-        " VALUES (:category, :item_category)",
-        category=category,
-        item_category=item_category,
+        tstring(t"""
+            INSERT INTO transaction_category_item_categories (
+                transaction_category_id,
+                item_category_id
+            )
+            VALUES (
+                {category},
+                {item_category}
+            )
+        """),
     )
 
 
@@ -104,8 +140,11 @@ def archive_transaction_category(connection: Connection, category: UUID) -> None
     """Archive a transaction category, leaving its links as they are."""
     run(
         connection,
-        "UPDATE transaction_categories SET archived_at = now() WHERE id = :category",
-        category=category,
+        tstring(t"""
+            UPDATE transaction_categories
+            SET archived_at = now()
+            WHERE id = {category}
+        """),
     )
 
 
@@ -113,8 +152,11 @@ def archive_item_category(connection: Connection, item_category: UUID) -> None:
     """Archive an item category, leaving its links as they are."""
     run(
         connection,
-        "UPDATE item_categories SET archived_at = now() WHERE id = :item_category",
-        item_category=item_category,
+        tstring(t"""
+            UPDATE item_categories
+            SET archived_at = now()
+            WHERE id = {item_category}
+        """),
     )
 
 
@@ -122,11 +164,12 @@ def archive_link(connection: Connection, category: UUID, item_category: UUID) ->
     """Archive the link between a transaction category and an item category."""
     run(
         connection,
-        "UPDATE transaction_category_item_categories SET archived_at = now()"
-        " WHERE transaction_category_id = :category"
-        " AND item_category_id = :item_category",
-        category=category,
-        item_category=item_category,
+        tstring(t"""
+            UPDATE transaction_category_item_categories
+            SET archived_at = now()
+            WHERE transaction_category_id = {category}
+                AND item_category_id = {item_category}
+        """),
     )
 
 
@@ -136,10 +179,13 @@ def transaction_category_link_rows(
     """Return a transaction category's links as (item category, archive time) pairs."""
     return rows(
         connection,
-        "SELECT item_category_id, archived_at"
-        " FROM transaction_category_item_categories"
-        " WHERE transaction_category_id = :category",
-        category=category,
+        tstring(t"""
+            SELECT
+                item_category_id,
+                archived_at
+            FROM transaction_category_item_categories
+            WHERE transaction_category_id = {category}
+        """),
     )
 
 
@@ -149,12 +195,19 @@ def add_payee(
     """Insert a payee and return its id."""
     payee: UUID = one(
         connection,
-        "INSERT INTO payees (user_id, name, archived_at)"
-        " VALUES (:user, :name, CASE WHEN :archived THEN now() END)"
-        " RETURNING id",
-        user=user,
-        name=name,
-        archived=archived,
+        tstring(t"""
+            INSERT INTO payees (
+                user_id,
+                name,
+                archived_at
+            )
+            VALUES (
+                {user},
+                {name},
+                CASE WHEN {archived} THEN now() END
+            )
+            RETURNING id
+        """),
     )
     return payee
 
@@ -163,9 +216,17 @@ def add_tag(connection: Connection, user: UUID, name: str) -> UUID:
     """Insert a tag and return its id."""
     tag: UUID = one(
         connection,
-        "INSERT INTO tags (user_id, name) VALUES (:user, :name) RETURNING id",
-        user=user,
-        name=name,
+        tstring(t"""
+            INSERT INTO tags (
+                user_id,
+                name
+            )
+            VALUES (
+                {user},
+                {name}
+            )
+            RETURNING id
+        """),
     )
     return tag
 
@@ -176,11 +237,19 @@ def add_item(
     """Insert an item in an item category and return its id."""
     item: UUID = one(
         connection,
-        "INSERT INTO items (user_id, name, item_category_id)"
-        " VALUES (:user, :name, :item_category) RETURNING id",
-        user=user,
-        name=name,
-        item_category=item_category,
+        tstring(t"""
+            INSERT INTO items (
+                user_id,
+                name,
+                item_category_id
+            )
+            VALUES (
+                {user},
+                {name},
+                {item_category}
+            )
+            RETURNING id
+        """),
     )
     return item
 
@@ -189,9 +258,16 @@ def tag_item(connection: Connection, item: UUID, tag: UUID) -> None:
     """Give an item a tag."""
     run(
         connection,
-        "INSERT INTO item_tags (item_id, tag_id) VALUES (:item, :tag)",
-        item=item,
-        tag=tag,
+        tstring(t"""
+            INSERT INTO item_tags (
+                item_id,
+                tag_id
+            )
+            VALUES (
+                {item},
+                {tag}
+            )
+        """),
     )
 
 
@@ -199,11 +275,19 @@ def add_size(connection: Connection, item: UUID, value: str, unit: str) -> UUID:
     """Insert one of an item's sizes and return its id."""
     size: UUID = one(
         connection,
-        "INSERT INTO item_sizes (item_id, size_value, size_unit)"
-        " VALUES (:item, :value, :unit) RETURNING id",
-        item=item,
-        value=Decimal(value),
-        unit=unit,
+        tstring(t"""
+            INSERT INTO item_sizes (
+                item_id,
+                size_value,
+                size_unit
+            )
+            VALUES (
+                {item},
+                {Decimal(value)},
+                {SizeUnit(unit)}
+            )
+            RETURNING id
+        """),
     )
     return size
 
@@ -214,12 +298,21 @@ def add_transaction(
     """Insert a transaction with no lines and return its id."""
     transaction: UUID = one(
         connection,
-        "INSERT INTO transactions"
-        " (user_id, occurred_on, transaction_category_id, payee_id)"
-        " VALUES (:user, '2026-10-23', :category, :payee) RETURNING id",
-        user=user,
-        category=category,
-        payee=payee,
+        tstring(t"""
+            INSERT INTO transactions (
+                user_id,
+                occurred_on,
+                transaction_category_id,
+                payee_id
+            )
+            VALUES (
+                {user},
+                '2026-10-23',
+                {category},
+                {payee}
+            )
+            RETURNING id
+        """),
     )
     return transaction
 
@@ -234,12 +327,55 @@ def add_line(
     """Insert a line of a transaction and return its id."""
     line: UUID = one(
         connection,
-        "INSERT INTO transaction_lines"
-        " (transaction_id, item_size_id, quantity, line_total)"
-        " VALUES (:transaction, :item_size, :quantity, :line_total) RETURNING id",
-        transaction=transaction,
-        item_size=item_size,
-        quantity=Decimal(quantity),
-        line_total=Decimal(line_total),
+        tstring(t"""
+            INSERT INTO transaction_lines (
+                transaction_id,
+                item_size_id,
+                quantity,
+                line_total
+            )
+            VALUES (
+                {transaction},
+                {item_size},
+                {Decimal(quantity)},
+                {Decimal(line_total)}
+            )
+            RETURNING id
+        """),
     )
     return line
+
+
+def table_archive_time(
+    table: TextClause, connection: Connection, record: UUID
+) -> datetime:
+    """Return when a record in the table was archived."""
+    archived_at: datetime = one(
+        connection, tstring(t"SELECT archived_at FROM {table} WHERE id = {record}")
+    )
+    return archived_at
+
+
+def table_id_named(
+    table: TextClause, connection: Connection, name: str, user: UUID = DUMMY_USER_ID
+) -> UUID:
+    """Return the id of the user's record in the table with the name."""
+    record: UUID = one(
+        connection,
+        tstring(t"""
+            SELECT id
+            FROM {table}
+            WHERE user_id = {user}
+                AND name = {name}
+        """),
+    )
+    return record
+
+
+def table_rows_count(
+    table: TextClause, connection: Connection, user: UUID = DUMMY_USER_ID
+) -> int:
+    """Return how many records the user has in the table."""
+    return count(
+        connection, tstring(t"SELECT count(*) FROM {table} WHERE user_id = {user}")
+    )

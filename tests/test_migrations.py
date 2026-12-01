@@ -6,13 +6,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, Engine, create_engine, make_url, text
+from sqlalchemy import Connection, Engine, create_engine, make_url, tstring
 from sqlalchemy.pool import NullPool
 from testcontainers.community.postgres import PostgresContainer
 
 # Everything a migration can create in the public schema, apart from Alembic's
 # own table. Indexes, constraints and triggers go with their tables.
-SCHEMA_OBJECTS = text("""
+SCHEMA_OBJECTS = tstring(t"""
     SELECT 'relation ' || relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace
         AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'c')
@@ -31,12 +31,12 @@ def scratch_engine(postgres: PostgresContainer) -> Iterator[Engine]:
     url = make_url(postgres.get_connection_url()).set(drivername="postgresql+psycopg")
     admin = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
     with admin.connect() as connection:
-        connection.execute(text("CREATE DATABASE round_trip"))
+        connection.execute(tstring(t"CREATE DATABASE round_trip"))
     engine = create_engine(url.set(database="round_trip"), poolclass=NullPool)
     yield engine
     engine.dispose()
     with admin.connect() as connection:
-        connection.execute(text("DROP DATABASE round_trip WITH (FORCE)"))
+        connection.execute(tstring(t"DROP DATABASE round_trip WITH (FORCE)"))
 
 
 def test_round_trip(
@@ -45,7 +45,7 @@ def test_round_trip(
     with scratch_engine.begin() as connection:
         config = alembic_config(connection)
         head = ScriptDirectory.from_config(config).get_current_head()
-        version = text("SELECT version_num FROM alembic_version")
+        version = tstring(t"SELECT version_num FROM alembic_version")
 
         command.upgrade(config, "head")
         assert connection.execute(version).scalar() == head

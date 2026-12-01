@@ -50,7 +50,11 @@
 
 - Always use bound parameters. Never build SQL with f-strings or string formatting.
 - SQLAlchemy's `tstring()` is allowed, because it binds every value interpolated into it as a parameter, except SQL elements. Only another `tstring()` or a `text()` of fixed SQL may be interpolated as SQL.
-- Pass a value for a PostgreSQL enum column to a t-string as a `StrEnum` member. SQLAlchemy casts a plain string to `VARCHAR`, which PostgreSQL refuses for an enum.
+- Pass a value for a PostgreSQL enum column to a t-string, or to `bound_tstring`, as a `StrEnum` member. SQLAlchemy casts a plain string to `VARCHAR`, which PostgreSQL refuses for an enum.
+- To pass a value that isn't a member of the `StrEnum`, such as one a test expects PostgreSQL to refuse, cast it in the SQL, for example `CAST({value} AS size_unit)`.
+- In tests, run SQL with the helpers in `tests/sql.py`:
+  - Write fixed SQL as a t-string with its values interpolated.
+  - Keep SQL that tests share or choose by parametrize as a string with `:name` parameters, and turn it into a t-string where it's used with `bound_tstring`.
 - Write a t-string that takes more than one line as a single triple-quoted string.
 - Never edit a migration that has already been committed; add a new one instead.
 - Every migration must have a working `downgrade()`.

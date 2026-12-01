@@ -2,32 +2,45 @@
 
 from typing import Any
 
-from sqlalchemy import Connection, Row, text
+from sqlalchemy import Connection, Row, TString, text, tstring
 
 
-def one(connection: Connection, sql: str, **params: object) -> Any:
+def one(connection: Connection, sql: TString) -> Any:
     """Run a query that returns exactly one value, and return it."""
-    return connection.execute(text(sql), params).scalar_one()
+    return connection.execute(sql).scalar_one()
 
 
-def one_row(
-    connection: Connection, sql: str, **params: object
-) -> Row[*tuple[Any, ...]]:
+def one_row(connection: Connection, sql: TString) -> Row[*tuple[Any, ...]]:
     """Run a query that returns exactly one row, and return it."""
-    return connection.execute(text(sql), params).one()
+    return connection.execute(sql).one()
 
 
-def count(connection: Connection, sql: str, **params: object) -> int:
+def count(connection: Connection, sql: TString) -> int:
     """Run a ``SELECT count(*)`` query and return the count."""
-    result: int = one(connection, sql, **params)
+    result: int = one(connection, sql)
     return result
 
 
-def rows(connection: Connection, sql: str, **params: object) -> set[tuple[Any, ...]]:
+def rows(connection: Connection, sql: TString) -> set[tuple[Any, ...]]:
     """Run a query and return its rows as a set of tuples, ignoring order."""
-    return {tuple(row) for row in connection.execute(text(sql), params)}
+    return {tuple(row) for row in connection.execute(sql)}
 
 
-def run(connection: Connection, sql: str, **params: object) -> None:
+def run(connection: Connection, sql: TString) -> None:
     """Run a statement whose result isn't needed."""
-    connection.execute(text(sql), params)
+    connection.execute(sql)
+
+
+def bound_tstring(raw_sql: str, **params: object) -> TString:
+    """Turn SQL with ``:name`` parameters into a t-string that binds the values.
+
+    Args:
+        raw_sql: SQL with ``:name`` bound parameters.
+        **params: Values for the parameters. Any the SQL doesn't use are ignored.
+
+    Returns:
+        A t-string that runs the SQL with the values bound.
+    """
+    sql = text(raw_sql)
+    params = {k: v for k, v in params.items() if k in sql._bindparams}
+    return tstring(t"{sql.bindparams(**params)}")

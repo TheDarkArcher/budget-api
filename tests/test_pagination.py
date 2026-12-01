@@ -332,12 +332,14 @@ def test_equal_sort_keys_are_ordered_by_id_in_the_same_order(
 ) -> None:
     # One user's names are unique, so the tie is between two users' payees.
     for payee_id, name in (("b", "SAME"), ("a", "same")):
+        payee = UUID(f"00000000-0000-7000-8000-00000000000{payee_id}")
+        user = add_user(connection, name)
         run(
             connection,
-            "INSERT INTO payees (id, user_id, name) VALUES (:id, :user, :name)",
-            id=UUID(f"00000000-0000-7000-8000-00000000000{payee_id}"),
-            user=add_user(connection, name),
-            name=name,
+            tstring(t"""
+                INSERT INTO payees (id, user_id, name)
+                VALUES ({payee}, {user}, {name})
+            """),
         )
 
     everyones_payees = tstring(t"SELECT id, name, archived_at FROM payees")

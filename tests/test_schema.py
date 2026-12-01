@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from psycopg import errors
 from records import (
+    SizeUnit,
     World,
     add_item,
     add_item_category,
@@ -28,8 +29,8 @@ from records import (
     make_world,
     tag_item,
 )
-from sql import count, one, one_row, run
-from sqlalchemy import Connection, Engine, text
+from sql import bound_tstring, count, one, one_row, run
+from sqlalchemy import Connection, Engine, TString, tstring
 from sqlalchemy.exc import DBAPIError
 
 # ============================
@@ -148,13 +149,12 @@ CHANGE_LINK = [
 def fails(
     connection: Connection,
     error: type[Exception],
-    sql: str,
+    sql: TString,
     *,
     constraint: str | None = None,
-    **params: object,
 ) -> None:
     with pytest.raises(DBAPIError) as caught, connection.begin_nested():
-        connection.execute(text(sql), params)
+        connection.execute(sql)
     assert isinstance(caught.value.orig, error), caught.value.orig
     if constraint is not None:
         assert isinstance(caught.value.orig, errors.Error)
@@ -178,49 +178,56 @@ def add_unlinked_categories(connection: Connection, user: UUID) -> dict[str, UUI
 def delete_world(connection: Connection, world: World) -> None:
     # Children first; items take their sizes and tag links with them, and item
     # categories their links, so the transaction category is left unlinked.
-    run(connection, "DELETE FROM items WHERE user_id = :user", user=world.user)
+    run(connection, tstring(t"DELETE FROM items WHERE user_id = {world.user}"))
     run(
-        connection, "DELETE FROM item_categories WHERE user_id = :user", user=world.user
+        connection,
+        tstring(t"DELETE FROM item_categories WHERE user_id = {world.user}"),
     )
     run(
         connection,
-        "DELETE FROM transaction_categories WHERE user_id = :user",
-        user=world.user,
+        tstring(t"DELETE FROM transaction_categories WHERE user_id = {world.user}"),
     )
-    run(connection, "DELETE FROM tags WHERE user_id = :user", user=world.user)
-    run(connection, "DELETE FROM payees WHERE user_id = :user", user=world.user)
-    run(connection, "DELETE FROM users WHERE id = :user", user=world.user)
+    run(connection, tstring(t"DELETE FROM tags WHERE user_id = {world.user}"))
+    run(connection, tstring(t"DELETE FROM payees WHERE user_id = {world.user}"))
+    run(connection, tstring(t"DELETE FROM users WHERE id = {world.user}"))
 
 
 def item_category_links_count(connection: Connection, item_category: UUID) -> int:
     return count(
         connection,
-        "SELECT count(*) FROM transaction_category_item_categories"
-        " WHERE item_category_id = :item_category",
-        item_category=item_category,
+        tstring(t"""
+            SELECT count(*)
+            FROM transaction_category_item_categories
+            WHERE item_category_id = {item_category}
+        """),
     )
 
 
 def transaction_category_links_count(connection: Connection, category: UUID) -> int:
     return count(
         connection,
-        "SELECT count(*) FROM transaction_category_item_categories"
-        " WHERE transaction_category_id = :category",
-        category=category,
+        tstring(t"""
+            SELECT count(*)
+            FROM transaction_category_item_categories
+            WHERE transaction_category_id = {category}
+        """),
     )
 
 
 def add_link(engine: Engine, category: UUID, item_category: UUID) -> None:
     with engine.begin() as connection:
-        run(connection, INSERT_LINK, category=category, item_category=item_category)
+        run(
+            connection,
+            bound_tstring(INSERT_LINK, category=category, item_category=item_category),
+        )
 
 
 def delete_transaction_category(engine: Engine, category: UUID) -> None:
     with engine.begin() as connection:
+        # One line, so wait_until_blocked's LIKE matches its start.
         run(
             connection,
-            "DELETE FROM transaction_categories WHERE id = :id",
-            id=category,
+            tstring(t"DELETE FROM transaction_categories WHERE id = {category}"),
         )
 
 
@@ -230,10 +237,14 @@ def wait_until_blocked(connection: Connection, query: str) -> None:
     while time.monotonic() < deadline:
         blocked = one(
             connection,
-            "SELECT EXISTS (SELECT FROM pg_stat_activity"
-            " WHERE datname = current_database()"
-            " AND wait_event_type = 'Lock' AND query LIKE :query)",
-            query=query,
+            tstring(t"""
+                SELECT EXISTS (
+                    SELECT FROM pg_stat_activity
+                    WHERE datname = current_database()
+                        AND wait_event_type = 'Lock'
+                        AND query LIKE {query}
+                )
+            """),
         )
         connection.rollback()
         if blocked:
@@ -257,8 +268,9 @@ def test_ids_are_uuid_v7_and_timestamps_default(
 ) -> None:
     row = one_row(
         connection,
-        "SELECT id, created_at, updated_at FROM users WHERE id = :id",
-        id=alice.user,
+        tstring(
+            t"SELECT id, created_at, updated_at FROM users WHERE id = {alice.user}"
+        ),
     )
     assert row.id.version == 7
     assert row.created_at == row.updated_at
@@ -342,7 +354,11 @@ def test_rejects_references_to_another_users_data(
     params = {name: getattr(alice, name) for name in own} | {
         f"other_{name}": getattr(bob, name) for name in other
     }
-    fails(connection, errors.ForeignKeyViolation, sql, user=alice.user, **params)
+    fails(
+        connection,
+        errors.ForeignKeyViolation,
+        bound_tstring(sql, user=alice.user, **params),
+    )
 
 
 def test_rejects_line_for_another_users_item(
@@ -352,11 +368,15 @@ def test_rejects_line_for_another_users_item(
     fails(
         connection,
         errors.ForeignKeyViolation,
-        "INSERT INTO transaction_lines"
-        " (transaction_id, item_size_id, quantity, line_total)"
-        " VALUES (:transaction, :item_size, 1, 1)",
-        transaction=transaction,
-        item_size=bob.item_size,
+        tstring(t"""
+            INSERT INTO transaction_lines (
+                transaction_id,
+                item_size_id,
+                quantity,
+                line_total
+            )
+            VALUES ({transaction}, {bob.item_size}, 1, 1)
+        """),
     )
 
 
@@ -367,11 +387,15 @@ def test_rejects_line_in_another_users_transaction(
     fails(
         connection,
         errors.ForeignKeyViolation,
-        "INSERT INTO transaction_lines"
-        " (transaction_id, item_size_id, quantity, line_total)"
-        " VALUES (:transaction, :item_size, 1, 1)",
-        transaction=transaction,
-        item_size=alice.item_size,
+        tstring(t"""
+            INSERT INTO transaction_lines (
+                transaction_id,
+                item_size_id,
+                quantity,
+                line_total
+            )
+            VALUES ({transaction}, {alice.item_size}, 1, 1)
+        """),
     )
 
 
@@ -382,17 +406,20 @@ def test_rejects_changing_a_reference_to_another_users_data(
     fails(
         connection,
         errors.ForeignKeyViolation,
-        "UPDATE transactions SET payee_id = :payee WHERE id = :id",
-        payee=bob.payee,
-        id=transaction,
+        tstring(t"""
+            UPDATE transactions
+            SET payee_id = {bob.payee}
+            WHERE id = {transaction}
+        """),
     )
     fails(
         connection,
         errors.ForeignKeyViolation,
-        "UPDATE transaction_lines SET item_size_id = :item_size"
-        " WHERE transaction_id = :id",
-        item_size=bob.item_size,
-        id=transaction,
+        tstring(t"""
+            UPDATE transaction_lines
+            SET item_size_id = {bob.item_size}
+            WHERE transaction_id = {transaction}
+        """),
     )
 
 
@@ -402,10 +429,10 @@ def test_rejects_references_to_missing_rows(
     fails(
         connection,
         errors.ForeignKeyViolation,
-        "INSERT INTO items (user_id, name, item_category_id)"
-        " VALUES (:user, 'Bread', :item_category)",
-        user=alice.user,
-        item_category=uuid4(),
+        tstring(t"""
+            INSERT INTO items (user_id, name, item_category_id)
+            VALUES ({alice.user}, 'Bread', {uuid4()})
+        """),
     )
 
 
@@ -422,9 +449,12 @@ def test_direct_links_use_composite_foreign_keys(
 ) -> None:
     columns = one(
         connection,
-        "SELECT cardinality(conkey) FROM pg_constraint"
-        " WHERE contype = 'f' AND conname = :name",
-        name=name,
+        tstring(t"""
+            SELECT cardinality(conkey)
+            FROM pg_constraint
+            WHERE contype = 'f'
+                AND conname = {name}
+        """),
     )
     assert columns == 2
 
@@ -470,9 +500,7 @@ def test_user_ids_cannot_change(
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        sql,
-        user=bob.user,
-        id=ids[attribute],
+        bound_tstring(sql, user=bob.user, id=ids[attribute]),
     )
 
 
@@ -481,9 +509,7 @@ def test_setting_user_id_to_its_current_value_is_allowed(
 ) -> None:
     run(
         connection,
-        "UPDATE payees SET user_id = :user WHERE id = :id",
-        user=alice.user,
-        id=alice.payee,
+        tstring(t"UPDATE payees SET user_id = {alice.user} WHERE id = {alice.payee}"),
     )
 
 
@@ -503,13 +529,20 @@ def test_rejects_non_positive_quantities_and_totals(
     fails(
         connection,
         errors.CheckViolation,
-        "INSERT INTO transaction_lines"
-        " (transaction_id, item_size_id, quantity, line_total)"
-        " VALUES (:transaction, :item_size, :quantity, :line_total)",
-        transaction=transaction,
-        item_size=alice.item_size,
-        quantity=Decimal(quantity),
-        line_total=Decimal(line_total),
+        tstring(t"""
+            INSERT INTO transaction_lines (
+                transaction_id,
+                item_size_id,
+                quantity,
+                line_total
+            )
+            VALUES (
+                {transaction},
+                {alice.item_size},
+                {Decimal(quantity)},
+                {Decimal(line_total)}
+            )
+        """),
     )
 
 
@@ -520,10 +553,10 @@ def test_rejects_non_positive_item_sizes(
     fails(
         connection,
         errors.CheckViolation,
-        "INSERT INTO item_sizes (item_id, size_value, size_unit)"
-        " VALUES (:item, :size, 'each')",
-        item=alice.item,
-        size=Decimal(size),
+        tstring(t"""
+            INSERT INTO item_sizes (item_id, size_value, size_unit)
+            VALUES ({alice.item}, {Decimal(size)}, 'each')
+        """),
     )
 
 
@@ -544,7 +577,11 @@ def test_rejects_non_positive_item_sizes(
 def test_rejects_blank_names(
     connection: Connection, alice: World, sql: str, name: str
 ) -> None:
-    fails(connection, errors.CheckViolation, sql, name=name, **vars(alice))
+    fails(
+        connection,
+        errors.CheckViolation,
+        bound_tstring(sql, name=name, **vars(alice)),
+    )
 
 
 def test_item_sizes_keep_fractional_values(
@@ -552,9 +589,11 @@ def test_item_sizes_keep_fractional_values(
 ) -> None:
     size = one(
         connection,
-        "INSERT INTO item_sizes (item_id, size_value, size_unit)"
-        " VALUES (:item, 1.5, 'L') RETURNING size_value",
-        item=alice.item,
+        tstring(t"""
+            INSERT INTO item_sizes (item_id, size_value, size_unit)
+            VALUES ({alice.item}, 1.5, 'L')
+            RETURNING size_value
+        """),
     )
     assert size == Decimal("1.5")
 
@@ -565,10 +604,10 @@ def test_size_units_accept_the_fixed_list(
 ) -> None:
     run(
         connection,
-        "INSERT INTO item_sizes (item_id, size_value, size_unit)"
-        " VALUES (:item, 1, :unit)",
-        item=alice.item,
-        unit=unit,
+        tstring(t"""
+            INSERT INTO item_sizes (item_id, size_value, size_unit)
+            VALUES ({alice.item}, 1, {SizeUnit(unit)})
+        """),
     )
 
 
@@ -576,13 +615,14 @@ def test_size_units_accept_the_fixed_list(
 def test_size_units_are_a_fixed_case_sensitive_list(
     connection: Connection, alice: World, unit: str
 ) -> None:
+    # A SizeUnit can't hold a unit outside the list, so PostgreSQL casts it.
     fails(
         connection,
         errors.InvalidTextRepresentation,
-        "INSERT INTO item_sizes (item_id, size_value, size_unit)"
-        " VALUES (:item, 1, :unit)",
-        item=alice.item,
-        unit=unit,
+        tstring(t"""
+            INSERT INTO item_sizes (item_id, size_value, size_unit)
+            VALUES ({alice.item}, 1, CAST({unit} AS size_unit))
+        """),
     )
 
 
@@ -610,9 +650,7 @@ def test_names_are_unique_per_user_ignoring_case(
     fails(
         connection,
         errors.UniqueViolation,
-        sql,
-        user=alice.user,
-        item_category=alice.item_category,
+        bound_tstring(sql, user=alice.user, item_category=alice.item_category),
     )
 
 
@@ -621,35 +659,34 @@ def test_archived_names_still_count_as_taken(
 ) -> None:
     run(
         connection,
-        "UPDATE payees SET archived_at = now() WHERE id = :id",
-        id=alice.payee,
+        tstring(t"UPDATE payees SET archived_at = now() WHERE id = {alice.payee}"),
     )
     fails(
         connection,
         errors.UniqueViolation,
-        "INSERT INTO payees (user_id, name) VALUES (:user, 'supermarket')",
-        user=alice.user,
+        tstring(
+            t"INSERT INTO payees (user_id, name) VALUES ({alice.user}, 'supermarket')"
+        ),
     )
 
 
 def test_item_sizes_are_unique_within_an_item(
     connection: Connection, alice: World
 ) -> None:
-    insert = (
-        "INSERT INTO item_sizes (item_id, size_value, size_unit)"
-        " VALUES (:item, :size, :unit)"
-    )
+    def insert(item: UUID, size: Decimal, unit: SizeUnit) -> TString:
+        return tstring(t"""
+            INSERT INTO item_sizes (item_id, size_value, size_unit)
+            VALUES ({item}, {size}, {unit})
+        """)
+
     other_item = add_item(connection, alice.user, alice.item_category, "Juice")
-    run(connection, insert, item=alice.item, size=1, unit="L")
-    run(connection, insert, item=alice.item, size=2, unit="kg")
-    run(connection, insert, item=other_item, size=2, unit="L")
+    run(connection, insert(alice.item, Decimal(1), SizeUnit.L))
+    run(connection, insert(alice.item, Decimal(2), SizeUnit.KG))
+    run(connection, insert(other_item, Decimal(2), SizeUnit.L))
     fails(
         connection,
         errors.UniqueViolation,
-        insert,
-        item=alice.item,
-        size=Decimal("2.000"),
-        unit="L",
+        insert(alice.item, Decimal("2.000"), SizeUnit.L),
     )
 
 
@@ -666,11 +703,14 @@ def test_deleting_a_transaction_deletes_its_lines(
     connection: Connection, alice: World
 ) -> None:
     transaction = add_world_transaction(connection, alice, "1.00", "2.00")
-    run(connection, "DELETE FROM transactions WHERE id = :id", id=transaction)
+    run(connection, tstring(t"DELETE FROM transactions WHERE id = {transaction}"))
     lines = count(
         connection,
-        "SELECT count(*) FROM transaction_lines WHERE transaction_id = :id",
-        id=transaction,
+        tstring(t"""
+            SELECT count(*)
+            FROM transaction_lines
+            WHERE transaction_id = {transaction}
+        """),
     )
     assert lines == 0
 
@@ -678,9 +718,10 @@ def test_deleting_a_transaction_deletes_its_lines(
 def test_deleting_a_tag_removes_it_from_items(
     connection: Connection, alice: World
 ) -> None:
-    run(connection, "DELETE FROM tags WHERE id = :id", id=alice.tag)
+    run(connection, tstring(t"DELETE FROM tags WHERE id = {alice.tag}"))
     links = count(
-        connection, "SELECT count(*) FROM item_tags WHERE item_id = :id", id=alice.item
+        connection,
+        tstring(t"SELECT count(*) FROM item_tags WHERE item_id = {alice.item}"),
     )
     assert links == 0
 
@@ -688,14 +729,14 @@ def test_deleting_a_tag_removes_it_from_items(
 def test_deleting_an_item_removes_its_tags_and_sizes(
     connection: Connection, alice: World
 ) -> None:
-    run(connection, "DELETE FROM items WHERE id = :id", id=alice.item)
+    run(connection, tstring(t"DELETE FROM items WHERE id = {alice.item}"))
     links = count(
-        connection, "SELECT count(*) FROM item_tags WHERE tag_id = :id", id=alice.tag
+        connection,
+        tstring(t"SELECT count(*) FROM item_tags WHERE tag_id = {alice.tag}"),
     )
     sizes = count(
         connection,
-        "SELECT count(*) FROM item_sizes WHERE item_id = :id",
-        id=alice.item,
+        tstring(t"SELECT count(*) FROM item_sizes WHERE item_id = {alice.item}"),
     )
     assert links == 0
     assert sizes == 0
@@ -707,7 +748,7 @@ def test_deleting_an_item_category_removes_its_links(
     # A new item category, since one with items can't be deleted.
     item_category = add_item_category(connection, alice.user, "Household")
     link(connection, alice.category, item_category)
-    run(connection, "DELETE FROM item_categories WHERE id = :id", id=item_category)
+    run(connection, tstring(t"DELETE FROM item_categories WHERE id = {item_category}"))
     links = item_category_links_count(connection, item_category)
     assert links == 0
 
@@ -731,7 +772,11 @@ def test_cannot_delete_records_still_used_by_a_transaction(
     connection: Connection, alice: World, sql: str, attribute: str
 ) -> None:
     add_world_transaction(connection, alice, "1.00")
-    fails(connection, errors.RestrictViolation, sql, id=getattr(alice, attribute))
+    fails(
+        connection,
+        errors.RestrictViolation,
+        bound_tstring(sql, id=getattr(alice, attribute)),
+    )
 
 
 def test_cannot_delete_an_item_category_that_has_items(
@@ -740,8 +785,7 @@ def test_cannot_delete_an_item_category_that_has_items(
     fails(
         connection,
         errors.RestrictViolation,
-        "DELETE FROM item_categories WHERE id = :id",
-        id=alice.item_category,
+        tstring(t"DELETE FROM item_categories WHERE id = {alice.item_category}"),
     )
 
 
@@ -751,8 +795,7 @@ def test_cannot_delete_a_user_who_owns_data(
     fails(
         connection,
         errors.RestrictViolation,
-        "DELETE FROM users WHERE id = :id",
-        id=alice.user,
+        tstring(t"DELETE FROM users WHERE id = {alice.user}"),
     )
 
 
@@ -767,13 +810,12 @@ def test_archived_records_can_only_be_unarchived(
     connection: Connection, alice: World, statements: dict[str, Any], change: str
 ) -> None:
     record = getattr(alice, statements["record"])
-    run(connection, statements["archive"], id=record)
+    run(connection, bound_tstring(statements["archive"], id=record))
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        statements[change],
+        bound_tstring(statements[change], id=record),
         constraint="archived_record_immutable",
-        id=record,
     )
 
 
@@ -782,8 +824,8 @@ def test_archived_records_can_be_unarchived(
     connection: Connection, alice: World, statements: dict[str, Any]
 ) -> None:
     record = getattr(alice, statements["record"])
-    run(connection, statements["archive"], id=record)
-    run(connection, statements["unarchive"], id=record)
+    run(connection, bound_tstring(statements["archive"], id=record))
+    run(connection, bound_tstring(statements["unarchive"], id=record))
 
 
 def test_transaction_category_type_cannot_change(
@@ -792,9 +834,12 @@ def test_transaction_category_type_cannot_change(
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        "UPDATE transaction_categories SET type = 'income' WHERE id = :id",
+        tstring(t"""
+            UPDATE transaction_categories
+            SET type = 'income'
+            WHERE id = {alice.category}
+        """),
         constraint="transaction_categories_type_immutable",
-        id=alice.category,
     )
 
 
@@ -814,9 +859,8 @@ def test_item_size_value_and_unit_cannot_change(
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        sql,
+        bound_tstring(sql, id=alice.item_size),
         constraint="item_sizes_size_immutable",
-        id=alice.item_size,
     )
 
 
@@ -827,10 +871,12 @@ def test_item_size_cannot_move_to_another_item(
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        "UPDATE item_sizes SET item_id = :item WHERE id = :id",
+        tstring(t"""
+            UPDATE item_sizes
+            SET item_id = {other_item}
+            WHERE id = {alice.item_size}
+        """),
         constraint="item_sizes_item_id_immutable",
-        item=other_item,
-        id=alice.item_size,
     )
 
 
@@ -849,13 +895,12 @@ def test_links_cannot_change_while_a_category_is_archived(
     connection: Connection, alice: World, archive: str, change: str
 ) -> None:
     ids = {"category": alice.category, "item_category": alice.item_category}
-    run(connection, archive, **ids)
+    run(connection, bound_tstring(archive, **ids))
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        change,
+        bound_tstring(change, **ids),
         constraint="transaction_category_item_categories_category_archived",
-        **ids,
     )
 
 
@@ -866,14 +911,13 @@ def test_links_cannot_be_unarchived_while_a_category_is_archived(
     # The link is archived while both categories are active, then one of them
     # is archived.
     ids = {"category": alice.category, "item_category": alice.item_category}
-    run(connection, ARCHIVE_LINK, **ids)
-    run(connection, archive, **ids)
+    run(connection, bound_tstring(ARCHIVE_LINK, **ids))
+    run(connection, bound_tstring(archive, **ids))
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        UNARCHIVE_LINK,
+        bound_tstring(UNARCHIVE_LINK, **ids),
         constraint="transaction_category_item_categories_category_archived",
-        **ids,
     )
 
 
@@ -884,14 +928,13 @@ def test_links_cannot_be_added_while_a_category_is_archived(
     # The new link joins the archived one of Alice's categories to a new
     # active category on the other side.
     ids = {"category": alice.category, "item_category": alice.item_category}
-    run(connection, archive, **ids)
+    run(connection, bound_tstring(archive, **ids))
     new_ids = add_unlinked_categories(connection, alice.user)
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        INSERT_LINK,
+        bound_tstring(INSERT_LINK, **new_ids | {archived_side: ids[archived_side]}),
         constraint="transaction_category_item_categories_category_archived",
-        **new_ids | {archived_side: ids[archived_side]},
     )
 
 
@@ -915,7 +958,7 @@ def test_adding_a_link_during_a_concurrent_archive_is_refused(
             engine.connect() as archiver,
             engine.connect() as watcher,
         ):
-            run(archiver, archive, **ids)
+            run(archiver, bound_tstring(archive, **ids))
             linking = executor.submit(
                 add_link, engine, link_ids["category"], link_ids["item_category"]
             )
@@ -951,9 +994,9 @@ def test_deleting_a_category_waits_for_a_concurrent_link(engine: Engine) -> None
         ):
             run(
                 linker,
-                INSERT_LINK,
-                category=category,
-                item_category=carol.item_category,
+                bound_tstring(
+                    INSERT_LINK, category=category, item_category=carol.item_category
+                ),
             )
             deleting = executor.submit(delete_transaction_category, engine, category)
             wait_until_blocked(watcher, "DELETE FROM transaction_categories%")
@@ -974,11 +1017,13 @@ def test_deleting_a_category_waits_for_a_concurrent_link(engine: Engine) -> None
 def test_deleting_an_archived_transaction_category_removes_its_links(
     connection: Connection, alice: World
 ) -> None:
-    run(connection, ARCHIVE_TRANSACTION_CATEGORY, category=alice.category)
     run(
         connection,
-        "DELETE FROM transaction_categories WHERE id = :id",
-        id=alice.category,
+        bound_tstring(ARCHIVE_TRANSACTION_CATEGORY, category=alice.category),
+    )
+    run(
+        connection,
+        tstring(t"DELETE FROM transaction_categories WHERE id = {alice.category}"),
     )
     links = item_category_links_count(connection, alice.item_category)
     assert links == 0
@@ -989,8 +1034,11 @@ def test_deleting_an_item_category_removes_links_to_archived_categories(
 ) -> None:
     item_category = add_item_category(connection, alice.user, "Household")
     link(connection, alice.category, item_category)
-    run(connection, ARCHIVE_TRANSACTION_CATEGORY, category=alice.category)
-    run(connection, "DELETE FROM item_categories WHERE id = :id", id=item_category)
+    run(
+        connection,
+        bound_tstring(ARCHIVE_TRANSACTION_CATEGORY, category=alice.category),
+    )
+    run(connection, tstring(t"DELETE FROM item_categories WHERE id = {item_category}"))
     links = item_category_links_count(connection, item_category)
     assert links == 0
 
@@ -1001,9 +1049,8 @@ def test_cannot_delete_an_active_transaction_category_with_an_active_link(
     fails(
         connection,
         errors.RestrictViolation,
-        "DELETE FROM transaction_categories WHERE id = :id",
+        tstring(t"DELETE FROM transaction_categories WHERE id = {alice.category}"),
         constraint="transaction_categories_item_category_link",
-        id=alice.category,
     )
     links = transaction_category_links_count(connection, alice.category)
     assert links == 1
@@ -1025,14 +1072,13 @@ def test_a_transaction_category_without_an_applying_link_deletes_with_its_links(
 ) -> None:
     run(
         connection,
-        unlink,
-        category=alice.category,
-        item_category=alice.item_category,
+        bound_tstring(
+            unlink, category=alice.category, item_category=alice.item_category
+        ),
     )
     run(
         connection,
-        "DELETE FROM transaction_categories WHERE id = :id",
-        id=alice.category,
+        tstring(t"DELETE FROM transaction_categories WHERE id = {alice.category}"),
     )
     links = transaction_category_links_count(connection, alice.category)
     assert links == 0
@@ -1050,22 +1096,21 @@ def test_idempotency_keys_are_unique_per_user(
         "INSERT INTO idempotency_keys (user_id, key, request_hash)"
         " VALUES (:user, 'abc', 'hash')"
     )
-    run(connection, insert, user=alice.user)
-    run(connection, insert, user=bob.user)
+    run(connection, bound_tstring(insert, user=alice.user))
+    run(connection, bound_tstring(insert, user=bob.user))
     fails(
         connection,
         errors.UniqueViolation,
-        insert,
+        bound_tstring(insert, user=alice.user),
         constraint="idempotency_keys_user_id_key_key",
-        user=alice.user,
     )
 
 
 def test_idempotency_keys_without_a_user_are_unique(connection: Connection) -> None:
-    insert = (
-        "INSERT INTO idempotency_keys (user_id, key, request_hash)"
-        " VALUES (NULL, 'abc', 'hash')"
-    )
+    insert = tstring(t"""
+        INSERT INTO idempotency_keys (user_id, key, request_hash)
+        VALUES (NULL, 'abc', 'hash')
+    """)
     run(connection, insert)
     fails(
         connection,
@@ -1088,13 +1133,17 @@ def test_idempotency_key_responses_are_stored_whole(
     fails(
         connection,
         errors.CheckViolation,
-        "INSERT INTO idempotency_keys"
-        " (user_id, key, request_hash, response_status, response_body)"
-        " VALUES (:user, 'abc', 'hash', :status, :body)",
+        tstring(t"""
+            INSERT INTO idempotency_keys (
+                user_id,
+                key,
+                request_hash,
+                response_status,
+                response_body
+            )
+            VALUES ({alice.user}, 'abc', 'hash', {status}, {body})
+        """),
         constraint="idempotency_keys_response_complete",
-        user=alice.user,
-        status=status,
-        body=body,
     )
 
 
@@ -1104,15 +1153,15 @@ def test_deleting_a_user_removes_their_idempotency_keys(
     user = add_user(connection, "Carol")
     run(
         connection,
-        "INSERT INTO idempotency_keys (user_id, key, request_hash)"
-        " VALUES (:user, 'abc', 'hash')",
-        user=user,
+        tstring(t"""
+            INSERT INTO idempotency_keys (user_id, key, request_hash)
+            VALUES ({user}, 'abc', 'hash')
+        """),
     )
-    run(connection, "DELETE FROM users WHERE id = :id", id=user)
+    run(connection, tstring(t"DELETE FROM users WHERE id = {user}"))
     keys = count(
         connection,
-        "SELECT count(*) FROM idempotency_keys WHERE user_id = :id",
-        id=user,
+        tstring(t"SELECT count(*) FROM idempotency_keys WHERE user_id = {user}"),
     )
     assert keys == 0
 
@@ -1128,8 +1177,11 @@ def test_view_derives_total_and_line_count(
     transaction = add_world_transaction(connection, alice, "3.50", "2.70")
     row = one_row(
         connection,
-        "SELECT total, line_count FROM transaction_totals WHERE id = :id",
-        id=transaction,
+        tstring(t"""
+            SELECT total, line_count
+            FROM transaction_totals
+            WHERE id = {transaction}
+        """),
     )
     assert row.total == Decimal("6.20")
     assert row.line_count == 2
@@ -1141,8 +1193,11 @@ def test_view_shows_transactions_without_lines(
     transaction = add_world_transaction(connection, alice)
     row = one_row(
         connection,
-        "SELECT total, line_count FROM transaction_totals WHERE id = :id",
-        id=transaction,
+        tstring(t"""
+            SELECT total, line_count
+            FROM transaction_totals
+            WHERE id = {transaction}
+        """),
     )
     assert row.total == 0
     assert row.line_count == 0
@@ -1160,11 +1215,12 @@ def test_items_information_has_one_row_per_size_with_all_tags(
     tag_item(connection, alice.item, add_tag(connection, alice.user, "Breakfast"))
     rows = (
         connection.execute(
-            text(
-                "SELECT * FROM items_information WHERE item_id = :item"
-                " ORDER BY size_value"
-            ),
-            {"item": alice.item},
+            tstring(t"""
+                SELECT *
+                FROM items_information
+                WHERE item_id = {alice.item}
+                ORDER BY size_value
+            """)
         )
         .mappings()
         .all()
@@ -1182,13 +1238,11 @@ def test_items_information_leaves_out_archived_tags(
 ) -> None:
     run(
         connection,
-        "UPDATE tags SET archived_at = now() WHERE id = :id",
-        id=alice.tag,
+        tstring(t"UPDATE tags SET archived_at = now() WHERE id = {alice.tag}"),
     )
     tags = one(
         connection,
-        "SELECT tags FROM items_information WHERE id = :id",
-        id=alice.item_size,
+        tstring(t"SELECT tags FROM items_information WHERE id = {alice.item_size}"),
     )
     assert tags == []
 
@@ -1198,13 +1252,11 @@ def test_items_information_shows_sizes_of_untagged_items(
 ) -> None:
     run(
         connection,
-        "DELETE FROM item_tags WHERE item_id = :item",
-        item=alice.item,
+        tstring(t"DELETE FROM item_tags WHERE item_id = {alice.item}"),
     )
     tags = one(
         connection,
-        "SELECT tags FROM items_information WHERE id = :id",
-        id=alice.item_size,
+        tstring(t"SELECT tags FROM items_information WHERE id = {alice.item_size}"),
     )
     assert tags == []
 
@@ -1218,14 +1270,19 @@ def test_updates_set_updated_at(connection: Connection, alice: World) -> None:
     past = datetime(2000, 1, 1, tzinfo=UTC)
     run(
         connection,
-        "UPDATE payees SET created_at = :past, updated_at = :past WHERE id = :id",
-        past=past,
-        id=alice.payee,
+        tstring(t"""
+            UPDATE payees
+            SET created_at = {past}, updated_at = {past}
+            WHERE id = {alice.payee}
+        """),
     )
     row = one_row(
         connection,
-        "SELECT created_at, updated_at, now() AS now FROM payees WHERE id = :id",
-        id=alice.payee,
+        tstring(t"""
+            SELECT created_at, updated_at, now() AS now
+            FROM payees
+            WHERE id = {alice.payee}
+        """),
     )
     assert row.created_at == past
     assert row.updated_at == row.now
@@ -1233,7 +1290,7 @@ def test_updates_set_updated_at(connection: Connection, alice: World) -> None:
 
 def test_every_table_with_updated_at_has_the_trigger(connection: Connection) -> None:
     tables = connection.execute(
-        text("""
+        tstring(t"""
             SELECT pg_class.relname AS name, EXISTS (
                 SELECT FROM pg_trigger
                 WHERE pg_trigger.tgrelid = pg_class.oid

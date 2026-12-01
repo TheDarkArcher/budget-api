@@ -6,6 +6,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 from uuid import UUID, uuid4
 
 import httpx2
@@ -19,9 +20,9 @@ from problems import (
     without_error_details,
 )
 from pydantic import Field
-from records import add_payee, add_user
-from sql import count, one, one_row, run
-from sqlalchemy import Connection, Engine
+from records import PAYEES, add_payee, add_user, table_rows_count
+from sql import one, one_row, run
+from sqlalchemy import Connection, Engine, tstring
 
 from app.api.dependencies import ConnectionDep, CurrentUserDep, IdempotentCreateDep
 from app.api.idempotency import IdempotentCreate, NewRecord
@@ -116,7 +117,7 @@ def expected_created_response(
 ) -> tuple[int, bytes, str, str]:
     """The response the create of the user's only payee should send."""
     payee, name = one_row(
-        connection, "SELECT id, name FROM payees WHERE user_id = :user", user=user
+        connection, tstring(t"SELECT id, name FROM payees WHERE user_id = {user}")
     )
     return (
         201,
@@ -135,19 +136,17 @@ def sent_parts(response: Response) -> tuple[int, bytes, str, str]:
     )
 
 
-def payees_count(connection: Connection, user: UUID) -> int:
-    return count(
-        connection, "SELECT count(*) FROM payees WHERE user_id = :user", user=user
-    )
+payees_count = partial(table_rows_count, PAYEES)
 
 
 def age_key(connection: Connection, age: timedelta) -> None:
     run(
         connection,
-        "UPDATE idempotency_keys SET created_at = now() - CAST(:age AS interval)"
-        " WHERE key = :key",
-        age=age,
-        key=KEY,
+        tstring(t"""
+            UPDATE idempotency_keys
+            SET created_at = now() - CAST({age} AS interval)
+            WHERE key = {KEY}
+        """),
     )
 
 
@@ -155,7 +154,7 @@ def wait_until_blocked(engine: Engine, waiting: int, blocking: int) -> None:
     deadline = time.monotonic() + DEADLINE_SECONDS
     with engine.connect() as connection:
         while blocking not in one(
-            connection, "SELECT pg_blocking_pids(:pid)", pid=waiting
+            connection, tstring(t"SELECT pg_blocking_pids({waiting})")
         ):
             assert time.monotonic() < deadline, "the repeat never waited"
             time.sleep(0.01)
@@ -180,8 +179,8 @@ def waiting_repeat(
         engine.connect() as first,
     ):
         response = create_payee(first, user)
-        first_pid = one(first, "SELECT pg_backend_pid()")
-        second_pid = one(second, "SELECT pg_backend_pid()")
+        first_pid = one(first, tstring(t"SELECT pg_backend_pid()"))
+        second_pid = one(second, tstring(t"SELECT pg_backend_pid()"))
         second.rollback()
         future = executor.submit(repeat)
         wait_until_blocked(engine, waiting=second_pid, blocking=first_pid)
@@ -214,8 +213,8 @@ def committed_user(engine: Engine) -> Iterator[UUID]:
         user = add_user(connection, "Carol")
     yield user
     with engine.begin() as connection:
-        run(connection, "DELETE FROM payees WHERE user_id = :user", user=user)
-        run(connection, "DELETE FROM users WHERE id = :user", user=user)
+        run(connection, tstring(t"DELETE FROM payees WHERE user_id = {user}"))
+        run(connection, tstring(t"DELETE FROM users WHERE id = {user}"))
 
 
 # ==============================
