@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 import httpx2
 
@@ -15,3 +16,10 @@ def with_parsed_archive_time(body: dict[str, Any]) -> dict[str, Any]:
     """Return the body with ``archivedAt`` parsed, to compare it as a time."""
     archived_at = datetime.fromisoformat(body["archivedAt"])
     return {**body, "archivedAt": archived_at}
+
+
+def expected_reference(
+    record_id: UUID, name: str, archived_at: datetime | None = None
+) -> dict[str, Any]:
+    """The nested reference to a record, as a response or problem carries it."""
+    return {"id": str(record_id), "name": name, "archivedAt": archived_at}

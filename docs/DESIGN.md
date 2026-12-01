@@ -326,7 +326,8 @@ Except for the [Health](#84-health) endpoints and the [OpenAPI](#810-openapi) do
 - **Tags:** deleted rather than archived. They take no `?archived=` and have no `archivedAt`.
 - **Filtering by transaction category:** on item categories and items, `?transactionCategoryId=` matches through the item category's links, including links that don't apply while either category is archived.
 - **Responses:**
-  - Related records are nested as references: objects with `id`, `name` and `archivedAt`, plus `type` on transaction categories.
+  - Related records are nested as references: objects with `id`, `name` and `archivedAt`.
+  - A reference identifies the related record, and its `archivedAt` lets a client show that the record is archived, such as the record behind a name conflict. Anything else about the record comes from that record's own endpoint.
   - Sizes carry their `id`, value, unit and `archivedAt`.
   - Tags carry only their `id` and `name`.
   - Nested lists, such as an item's tags, are ordered case-insensitively by name, then `id`.
@@ -403,7 +404,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   "occurredOn": "2026-10-23",
   "type": "expense",
   "total": "6.20",
-  "transactionCategory": { "id": "0192f0c4-…", "name": "Groceries", "type": "expense", "archivedAt": null },
+  "transactionCategory": { "id": "0192f0c4-…", "name": "Groceries", "archivedAt": null },
   "payee": { "id": "0192f0c4-…", "name": "Corner Store", "archivedAt": null },
   "notes": null,
   "lines": [
@@ -499,9 +500,9 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 
   | Type | Status | Used for |
   |---|---|---|
-  | `/problems/name-conflict` | 409 | A name that exists on another record, archived records included. Carries the extension member `existing`, the clashing record as a [nested reference](#81-lookup-resources), and, for an item, the extension member `itemCategory` |
+  | `/problems/name-conflict` | 409 | A name that exists on another record, archived records included. Carries the extension member `existing`, the clashing record as a [nested reference](#81-lookup-resources). For an item, it also carries the extension member `itemCategory`, a second nested reference, to the clashing item's item category |
   | `/problems/archived` | 409 | Editing an archived record |
-  | `/problems/parent-archived/item-category` | 409 | Unarchiving an item whose item category is archived. Carries the extension member `itemCategory`, as a [nested reference](#81-lookup-resources) |
+  | `/problems/parent-archived/item-category` | 409 | Unarchiving an item whose item category is archived. Carries the extension member `itemCategory`, the archived item category as a [nested reference](#81-lookup-resources) |
   | `/problems/in-use/transaction` | 409 | Deleting a transaction category, payee or item that a transaction uses, even when a transaction category is also linked to an active item category |
   | `/problems/in-use/item-category` | 409 | Deleting an active transaction category linked to an active item category |
   | `/problems/in-use/item` | 409 | Deleting an item category that items use, archived items included |

@@ -104,10 +104,6 @@ class TransactionCategoryParameters(ArchivableLookupResourceParameters):
 class TransactionCategoryReference(Reference):
     """A transaction category, nested in another record or a problem."""
 
-    type: CategoryType = Field(
-        description="Whether the category is for income or expenses."
-    )
-
     @classmethod
     def from_transaction_category(cls, category: TransactionCategory) -> Self:
         """Build the reference to a stored transaction category.
@@ -118,12 +114,7 @@ class TransactionCategoryReference(Reference):
         Returns:
             The transaction category as a nested reference.
         """
-        return cls(
-            id=category.id,
-            name=category.name,
-            archived_at=category.archived_at,
-            type=category.type,
-        )
+        return cls(id=category.id, name=category.name, archived_at=category.archived_at)
 
 
 class TransactionCategoryNameConflictProblem(

@@ -2148,18 +2148,13 @@
             ],
             "title": "Archivedat",
             "description": "When the record was archived, or null while it's active."
-          },
-          "type": {
-            "$ref": "#/components/schemas/CategoryType",
-            "description": "Whether the category is for income or expenses."
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "archivedAt",
-          "type"
+          "archivedAt"
         ],
         "title": "TransactionCategoryReference",
         "description": "A transaction category, nested in another record or a problem."
