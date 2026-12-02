@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-01 |
+| **Last updated** | 2026-12-02 |
 
 ---
 
@@ -310,12 +310,14 @@ Except for the [Health](#84-health) endpoints and the [OpenAPI](#810-openapi) do
 - **Item categories:**
   - Take `transactionCategoryIds`, at least one.
   - Return the linked `transactionCategories` that are active, whether or not the item category itself is archived.
-  - While none of its linked transaction categories are active, the list is empty and the item category can't be used on a transaction until one is unarchived or a PUT links another.
+  - While none of its linked transaction categories are active, `transactionCategories` is empty and the item category can't be used on a transaction until one is unarchived or a PUT links another.
   - Links to archived transaction categories are never listed, can't be changed by a PUT and stay in place.
+  - List rows hold only `id`, `name` and `archivedAt`. POST, PUT, archive and unarchive return the whole record, as `GET /item-categories/{itemCategoryId}` does.
   - Filter `?transactionCategoryId=`.
 - **Items:**
   - Take `itemCategoryId`, optional `tagIds` (left out means none) and `sizes`, at least one.
   - Return active sizes only, or for an archived item the sizes archived with it.
+  - List rows hold only `id`, `name`, `archivedAt` and `itemCategory` as a nested reference. POST, PUT, archive and unarchive return the whole record, as `GET /items/{itemId}` does.
   - Filters `?itemCategoryId=`, `?tagId=` and `?transactionCategoryId=`.
   - `?itemCategoryId=` and `?tagId=` are repeatable. A repeated filter matches an item that has any one of the values given, and an item must match every filter given.
   - `?sort=` accepts `name` or `itemCategory`, which orders case-insensitively by item category name, then item name. Every other lookup accepts only `name`.
