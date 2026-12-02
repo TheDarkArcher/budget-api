@@ -1,6 +1,7 @@
 """SQL for the ``transaction_categories`` table."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
@@ -66,6 +67,21 @@ class TransactionCategoryRepository(ABC):
         Returns:
             The category, or ``None`` if the user has no category with that
             name.
+        """
+
+    @abstractmethod
+    def invalid_ids(
+        self, user_id: UUID, category_ids: Iterable[UUID]
+    ) -> frozenset[UUID]:
+        """Find which ids aren't valid ids for a user's active transaction categories.
+
+        Args:
+            user_id: The id of the user who must own the categories.
+            category_ids: The ids to check.
+
+        Returns:
+            The ids that are unknown, for another user's category or an archived
+            category.
         """
 
     @abstractmethod
@@ -230,6 +246,34 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
             """)
         ).first()
         return None if row is None else self._transaction_category(row)
+
+    def invalid_ids(
+        self, user_id: UUID, category_ids: Iterable[UUID]
+    ) -> frozenset[UUID]:
+        """Find which ids aren't valid ids for a user's active transaction categories.
+
+        Args:
+            user_id: The id of the user who must own the categories.
+            category_ids: The ids to check.
+
+        Returns:
+            The ids that are unknown, for another user's category or an archived
+            category.
+        """
+        ids = list(category_ids)
+        invalid = self._connection.execute(
+            tstring(t"""
+                SELECT requested_id
+                FROM unnest(CAST({ids} AS uuid[])) AS requested_id
+                WHERE NOT EXISTS (
+                    SELECT FROM transaction_categories
+                    WHERE transaction_categories.id = requested_id
+                        AND transaction_categories.user_id = {user_id}
+                        AND transaction_categories.archived_at IS NULL
+                )
+            """)
+        ).scalars()
+        return frozenset(invalid)
 
     def update(
         self, user_id: UUID, category_id: UUID, name: str

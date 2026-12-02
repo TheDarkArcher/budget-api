@@ -31,6 +31,7 @@ class SizeUnit(StrEnum):
 
 
 # Tables for the helpers that read a record back from the table they're given.
+ITEM_CATEGORIES = text("item_categories")
 PAYEES = text("payees")
 TAGS = text("tags")
 TRANSACTION_CATEGORIES = text("transaction_categories")

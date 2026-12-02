@@ -19,6 +19,7 @@ from app.core.errors import (
     Blocker,
     DomainError,
     InUseError,
+    NoLinkedCategoryError,
     NotFoundError,
     TypeChangeError,
 )
@@ -95,6 +96,10 @@ IN_USE_PROBLEMS: Mapping[Blocker, tuple[ProblemType, str]] = {
     ),
 }
 VALIDATION_DETAIL = "The request isn't valid; see errors for each problem."
+INVALID_REFERENCE_DETAIL = (
+    "The request refers to records that don't exist or are archived;"
+    " see errors for each one."
+)
 REPEATED_PARAMETER_DETAIL = "Send this parameter only once."
 
 
@@ -224,6 +229,12 @@ def domain_problem(error: DomainError) -> ProblemError:
             entry = ProblemErrorEntry(
                 detail="A transaction category's type can't be changed.",
                 pointer="/type",
+            )
+            return ProblemError(VALIDATION, VALIDATION_DETAIL, errors=[entry])
+        case NoLinkedCategoryError():
+            entry = ProblemErrorEntry(
+                detail="An item category needs at least one transaction category.",
+                pointer="/transactionCategoryIds",
             )
             return ProblemError(VALIDATION, VALIDATION_DETAIL, errors=[entry])
         case _:

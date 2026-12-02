@@ -9,6 +9,7 @@ from app.core.errors import ArchivedError, NameConflictError
 from app.domain.item_categories import ItemCategory
 from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
 from app.domain.payees import Payee
+from app.domain.references import Reference
 from app.domain.tags import Tag
 from app.domain.transaction_categories import (
     CategoryType,
@@ -21,30 +22,6 @@ from app.repositories.payees import PayeeRepository
 from app.repositories.tags import TagRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
 from app.repositories.users import UserRepository
-
-
-class FakeItemCategoryRepository(ItemCategoryRepository):
-    """Keeps item categories in memory, by id, with each owner's id.
-
-    Records the transaction category links written.
-    """
-
-    def __init__(self) -> None:
-        self.item_categories: dict[UUID, tuple[UUID, ItemCategory]] = {}
-        self.links: list[tuple[UUID, UUID]] = []
-
-    def create(self, user_id: UUID, name: str) -> ItemCategory:
-        category = ItemCategory(id=uuid4(), name=name, archived_at=None)
-        self.item_categories[category.id] = (user_id, category)
-        return category
-
-    def link_transaction_categories(
-        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
-    ) -> None:
-        self.links.extend(
-            (item_category_id, transaction_category_id)
-            for transaction_category_id in transaction_category_ids
-        )
 
 
 class FakePayeeRepository(PayeeRepository):
@@ -245,6 +222,16 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         owner, category = self.transaction_categories.get(category_id, (None, None))
         return category if owner == user_id else None
 
+    def invalid_ids(
+        self, user_id: UUID, category_ids: Iterable[UUID]
+    ) -> frozenset[UUID]:
+        return frozenset(
+            category_id
+            for category_id in category_ids
+            if (category := self.get(user_id, category_id)) is None
+            or category.archived_at is not None
+        )
+
     def update(
         self, user_id: UUID, category_id: UUID, name: str
     ) -> TransactionCategory | None:
@@ -269,6 +256,72 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
             ),
             None,
         )
+
+
+class FakeItemCategoryRepository(ItemCategoryRepository):
+    """Keeps item categories in memory, by id, with each owner's id.
+
+    Keeps each transaction category link with its archive time, by its pair of
+    category ids. Refuses a name the user already has, ignoring case, as the
+    database does. Reads the linked transaction categories from the fake
+    transaction category repository it's given.
+    """
+
+    def __init__(
+        self, transaction_category_repo: FakeTransactionCategoryRepository
+    ) -> None:
+        self.item_categories: dict[UUID, tuple[UUID, ItemCategory]] = {}
+        self.links: dict[tuple[UUID, UUID], datetime | None] = {}
+        self.transaction_category_repo = transaction_category_repo
+
+    def create(self, user_id: UUID, name: str) -> ItemCategory:
+        if self.get_by_name(user_id, name) is not None:
+            raise NameConflictError
+        category = ItemCategory(id=uuid4(), name=name, archived_at=None)
+        self.item_categories[category.id] = (user_id, category)
+        return category
+
+    def get(self, user_id: UUID, item_category_id: UUID) -> ItemCategory | None:
+        owner, category = self.item_categories.get(item_category_id, (None, None))
+        return category if owner == user_id else None
+
+    def get_by_name(self, user_id: UUID, name: str) -> ItemCategory | None:
+        return next(
+            (
+                category
+                for owner, category in self.item_categories.values()
+                if owner == user_id and category.name.lower() == name.lower()
+            ),
+            None,
+        )
+
+    def linked_transaction_categories(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[Reference, ...]:
+        if self.get(user_id, item_category_id) is None:
+            return ()
+        categories = self.transaction_category_repo.transaction_categories
+        linked = (
+            categories[transaction_category_id][1]
+            for (linked_id, transaction_category_id), archived_at in (
+                self.links.items()
+            )
+            if linked_id == item_category_id and archived_at is None
+        )
+        active = sorted(
+            (category for category in linked if category.archived_at is None),
+            key=lambda category: (category.name.lower(), category.id),
+        )
+        return tuple(
+            Reference(id=category.id, name=category.name, archived_at=None)
+            for category in active
+        )
+
+    def link_transaction_categories(
+        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
+    ) -> None:
+        for transaction_category_id in transaction_category_ids:
+            self.links[item_category_id, transaction_category_id] = None
 
 
 class FakeUserRepository(UserRepository):

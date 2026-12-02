@@ -1,0 +1,190 @@
+"""Item category endpoints."""
+
+from collections.abc import Sequence
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Path, Request, Response, status
+
+from app.api.dependencies import (
+    CurrentUserDep,
+    IdempotentCreateDep,
+    ItemCategoryRepositoryDep,
+    TransactionCategoryRepositoryDep,
+)
+from app.api.idempotency import NewRecord
+from app.api.openapi import documented_problem
+from app.api.problems import (
+    INVALID_REFERENCE,
+    INVALID_REFERENCE_DETAIL,
+    NAME_CONFLICT,
+    ProblemError,
+)
+from app.api.routing import SingleValueRoute
+from app.core.errors import InvalidReferenceError
+from app.schemas.item_categories import (
+    ItemCategoryCreateRequest,
+    ItemCategoryNameConflictProblem,
+    ItemCategoryReference,
+    ItemCategoryResponse,
+)
+from app.schemas.problems import ProblemErrorEntry
+from app.services import item_categories
+
+router = APIRouter(
+    prefix="/item-categories",
+    tags=["item-categories"],
+    route_class=SingleValueRoute,
+)
+
+# camelCase on the wire, as the rest of the API is.
+ItemCategoryIdPath = Annotated[UUID, Path(alias="itemCategoryId")]
+ITEM_CATEGORY_NOT_FOUND = documented_problem(
+    "The current user has no item category with this id, or the id is malformed"
+)
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    operation_id="createItemCategory",
+    summary="Create an item category",
+    description="Create an active item category for the current user, linked to"
+    " the transaction categories it lists.",
+    responses={
+        201: {
+            "model": ItemCategoryResponse,
+            "description": "The new item category",
+            "headers": {
+                "Location": {
+                    "description": "The new item category's path.",
+                    "schema": {"type": "string"},
+                }
+            },
+        },
+        409: documented_problem(
+            "The current user already has an item category with this name,"
+            " ignoring case, archived or not; `existing` names it",
+            ItemCategoryNameConflictProblem,
+        ),
+    },
+)
+def create_item_category(
+    body: ItemCategoryCreateRequest,
+    request: Request,
+    creation: IdempotentCreateDep,
+    item_category_repo: ItemCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> Response:
+    """Create an active item category for the current user.
+
+    Args:
+        body: The item category to create.
+        request: The request, to build the new category's path.
+        creation: The create request, replayed if it repeats an earlier one.
+        item_category_repo: The repository to store the category in.
+        transaction_category_repo: The repository to check the transaction
+            categories in.
+        user: The current user.
+
+    Returns:
+        The 201 response holding the new category.
+
+    Raises:
+        ProblemError: An invalid reference, if a transaction category is
+            unknown, another user's or archived, or a name conflict, if the
+            user already has an item category with the name.
+    """
+
+    def create() -> NewRecord:
+        try:
+            created = item_categories.create_item_category(
+                item_category_repo,
+                transaction_category_repo,
+                user.id,
+                body.name,
+                body.transaction_category_ids,
+            )
+        except InvalidReferenceError as error:
+            raise invalid_reference_problem(
+                error, body.transaction_category_ids
+            ) from error
+        except item_categories.ItemCategoryNameConflictError as error:
+            raise name_conflict_problem(error) from error
+        location = request.app.url_path_for(
+            "get_item_category", itemCategoryId=str(created.category.id)
+        )
+        return NewRecord(ItemCategoryResponse.from_item_category(created), location)
+
+    return creation.run(body, create)
+
+
+@router.get(
+    "/{itemCategoryId}",
+    operation_id="getItemCategory",
+    summary="Get an item category",
+    description="Return one of the current user's item categories, archived or not.",
+    response_description="The item category",
+    responses={404: ITEM_CATEGORY_NOT_FOUND},
+)
+def get_item_category(
+    category_id: ItemCategoryIdPath,
+    item_category_repo: ItemCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemCategoryResponse:
+    """Return one of the current user's item categories, archived or not.
+
+    Args:
+        category_id: The id of the item category to return.
+        item_category_repo: The repository to look the category up in.
+        user: The current user.
+
+    Returns:
+        The item category.
+    """
+    category = item_categories.get_item_category(
+        item_category_repo, user.id, category_id
+    )
+    return ItemCategoryResponse.from_item_category(category)
+
+
+def invalid_reference_problem(
+    error: InvalidReferenceError, transaction_category_ids: Sequence[UUID]
+) -> ProblemError:
+    """Build the invalid reference problem for a body's transaction categories.
+
+    Args:
+        error: The refusal, naming the ids that can't be used.
+        transaction_category_ids: The body's ``transactionCategoryIds``.
+
+    Returns:
+        The problem, with an ``errors`` entry pointing at each invalid id.
+    """
+    errors = [
+        ProblemErrorEntry(
+            detail="There is no active transaction category with this id.",
+            pointer=f"/transactionCategoryIds/{index}",
+        )
+        for index, category_id in enumerate(transaction_category_ids)
+        if category_id in error.ids
+    ]
+    return ProblemError(INVALID_REFERENCE, INVALID_REFERENCE_DETAIL, errors=errors)
+
+
+def name_conflict_problem(
+    error: item_categories.ItemCategoryNameConflictError,
+) -> ProblemError:
+    """Build the name conflict problem for an item category's name.
+
+    Args:
+        error: The conflict, naming the category that already has the name.
+
+    Returns:
+        The problem, with ``existing`` naming that category.
+    """
+    return ProblemError(
+        NAME_CONFLICT,
+        f"An item category named '{error.existing.name}' already exists.",
+        existing=ItemCategoryReference.from_item_category(error.existing),
+    )

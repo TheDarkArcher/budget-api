@@ -8,11 +8,16 @@ from uuid import UUID
 from sqlalchemy import Connection, Row, tstring
 
 from app.domain.item_categories import ItemCategory
+from app.domain.references import Reference
 from app.repositories.sql_errors import translate_sql_constraint_errors
 
 
 class ItemCategoryRepository(ABC):
-    """Interface for storing item categories and their transaction category links."""
+    """Interface for storing item categories and their transaction category links.
+
+    Every method that takes a user id is scoped to that user, whose categories
+    are the only ones it sees.
+    """
 
     @abstractmethod
     def create(self, user_id: UUID, name: str) -> ItemCategory:
@@ -27,6 +32,51 @@ class ItemCategoryRepository(ABC):
 
         Raises:
             NameConflictError: If the user has another category with the name.
+        """
+
+    @abstractmethod
+    def get(self, user_id: UUID, item_category_id: UUID) -> ItemCategory | None:
+        """Find one of a user's item categories, archived or not.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to find.
+
+        Returns:
+            The category, or ``None`` if the user has no category with that id.
+        """
+
+    @abstractmethod
+    def get_by_name(self, user_id: UUID, name: str) -> ItemCategory | None:
+        """Find the user's item category with a name, ignoring case.
+
+        Archived categories are included.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            name: The name to look for.
+
+        Returns:
+            The category, or ``None`` if the user has no category with that
+            name.
+        """
+
+    @abstractmethod
+    def linked_transaction_categories(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[Reference, ...]:
+        """Find the active transaction categories an item category is linked to.
+
+        Links an update removed are left out.
+
+        Args:
+            user_id: The id of the user who owns the item category.
+            item_category_id: The id of the item category.
+
+        Returns:
+            The linked transaction categories, ordered by name ignoring case,
+            then id. Empty if there are none, or the user has no item category
+            with that id.
         """
 
     @abstractmethod
@@ -79,6 +129,47 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
             ).one()
         return self._item_category(row)
 
+    def get(self, user_id: UUID, item_category_id: UUID) -> ItemCategory | None:
+        """Find one of a user's item categories, archived or not.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to find.
+
+        Returns:
+            The category, or ``None`` if the user has no category with that id.
+        """
+        row = self._connection.execute(
+            tstring(t"""
+                SELECT id, name, archived_at
+                FROM item_categories
+                WHERE user_id = {user_id} AND id = {item_category_id}
+            """)
+        ).first()
+        return None if row is None else self._item_category(row)
+
+    def get_by_name(self, user_id: UUID, name: str) -> ItemCategory | None:
+        """Find the user's item category with a name, ignoring case.
+
+        Archived categories are included.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            name: The name to look for.
+
+        Returns:
+            The category, or ``None`` if the user has no category with that
+            name.
+        """
+        row = self._connection.execute(
+            tstring(t"""
+                SELECT id, name, archived_at
+                FROM item_categories
+                WHERE user_id = {user_id} AND lower(name) = lower({name})
+            """)
+        ).first()
+        return None if row is None else self._item_category(row)
+
     def link_transaction_categories(
         self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
     ) -> None:
@@ -102,6 +193,48 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
                     FROM unnest(CAST({ids} AS uuid[])) AS transaction_category_id
                 """)
             )
+
+    def linked_transaction_categories(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[Reference, ...]:
+        """Find the active transaction categories an item category is linked to.
+
+        Links an update removed are left out. The links have no owner of their
+        own, so they're scoped to the user through their item category.
+
+        Args:
+            user_id: The id of the user who owns the item category.
+            item_category_id: The id of the item category.
+
+        Returns:
+            The linked transaction categories, ordered by name ignoring case,
+            then id. Empty if there are none, or the user has no item category
+            with that id.
+        """
+        rows = self._connection.execute(
+            tstring(t"""
+                SELECT
+                    transaction_categories.id,
+                    transaction_categories.name,
+                    transaction_categories.archived_at
+                FROM transaction_category_item_categories
+                    JOIN item_categories
+                        ON transaction_category_item_categories.item_category_id
+                            = item_categories.id
+                    JOIN transaction_categories
+                        ON transaction_category_item_categories.transaction_category_id
+                            = transaction_categories.id
+                WHERE item_categories.user_id = {user_id}
+                    AND item_categories.id = {item_category_id}
+                    AND transaction_category_item_categories.archived_at IS NULL
+                    AND transaction_categories.archived_at IS NULL
+                ORDER BY lower(transaction_categories.name), transaction_categories.id
+            """)
+        )
+        return tuple(
+            Reference(id=row.id, name=row.name, archived_at=row.archived_at)
+            for row in rows
+        )
 
     def _item_category(
         self, row: Row[tuple[UUID, str, datetime | None]]

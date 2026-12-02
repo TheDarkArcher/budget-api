@@ -58,6 +58,14 @@ VALIDATION_PROBLEM = {
     "status": 422,
     "detail": "The request isn't valid; see errors for each problem.",
 }
+# The body of every invalid reference problem, apart from its errors entries.
+INVALID_REFERENCE_PROBLEM = {
+    "type": "/problems/invalid-reference",
+    "title": "Invalid reference",
+    "status": 422,
+    "detail": "The request refers to records that don't exist or are archived;"
+    " see errors for each one.",
+}
 
 
 def assert_problem(response: Response, status: int) -> dict[str, Any]:
@@ -111,10 +119,16 @@ def expected_name_conflict_problem(
 
     ``existing`` is that record's nested reference, as the response carries it.
     """
+    article = "An" if resource[0] in "aeiou" else "A"
     return {
         "type": "/problems/name-conflict",
         "title": "Name already in use",
         "status": 409,
-        "detail": f"A {resource} named '{existing['name']}' already exists.",
+        "detail": f"{article} {resource} named '{existing['name']}' already exists.",
         "existing": existing,
     }
+
+
+def invalid_reference_problem(*errors: dict[str, str]) -> dict[str, Any]:
+    """The invalid reference problem with these ``errors`` entries."""
+    return {**INVALID_REFERENCE_PROBLEM, "errors": list(errors)}
