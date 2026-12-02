@@ -1,6 +1,7 @@
 """SQL for the ``item_categories`` table and its transaction category links."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
@@ -29,17 +30,18 @@ class ItemCategoryRepository(ABC):
         """
 
     @abstractmethod
-    def link_transaction_category(
-        self, item_category_id: UUID, transaction_category_id: UUID
+    def link_transaction_categories(
+        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
     ) -> None:
-        """Link a transaction category to an item category.
+        """Link transaction categories to an item category.
 
         Args:
             item_category_id: The item category to link.
-            transaction_category_id: The transaction category to link.
+            transaction_category_ids: The transaction categories to link it to.
 
         Raises:
-            ArchivedError: If either category is archived.
+            ArchivedError: If the item category or any of the transaction
+                categories is archived.
         """
 
 
@@ -77,24 +79,27 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
             ).one()
         return self._item_category(row)
 
-    def link_transaction_category(
-        self, item_category_id: UUID, transaction_category_id: UUID
+    def link_transaction_categories(
+        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
     ) -> None:
-        """Link a transaction category to an item category.
+        """Link transaction categories to an item category.
 
         Args:
             item_category_id: The item category to link.
-            transaction_category_id: The transaction category to link.
+            transaction_category_ids: The transaction categories to link it to.
 
         Raises:
-            ArchivedError: If either category is archived.
+            ArchivedError: If the item category or any of the transaction
+                categories is archived.
         """
+        ids = list(transaction_category_ids)
         with translate_sql_constraint_errors(self._connection):
             self._connection.execute(
                 tstring(t"""
                     INSERT INTO transaction_category_item_categories
                         (transaction_category_id, item_category_id)
-                    VALUES ({transaction_category_id}, {item_category_id})
+                    SELECT transaction_category_id, {item_category_id}
+                    FROM unnest(CAST({ids} AS uuid[])) AS transaction_category_id
                 """)
             )
 

@@ -1,5 +1,6 @@
 """Fake data-access repositories that record what is written, for service tests."""
 
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -37,10 +38,13 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         self.item_categories[category.id] = (user_id, category)
         return category
 
-    def link_transaction_category(
-        self, item_category_id: UUID, transaction_category_id: UUID
+    def link_transaction_categories(
+        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
     ) -> None:
-        self.links.append((item_category_id, transaction_category_id))
+        self.links.extend(
+            (item_category_id, transaction_category_id)
+            for transaction_category_id in transaction_category_ids
+        )
 
 
 class FakePayeeRepository(PayeeRepository):
