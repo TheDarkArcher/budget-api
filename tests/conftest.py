@@ -136,8 +136,10 @@ def alice(connection: Connection) -> World:
 
 
 @pytest.fixture
-def fake_item_category_repo() -> FakeItemCategoryRepository:
-    return FakeItemCategoryRepository()
+def fake_item_category_repo(
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> FakeItemCategoryRepository:
+    return FakeItemCategoryRepository(fake_transaction_category_repo)
 
 
 @pytest.fixture

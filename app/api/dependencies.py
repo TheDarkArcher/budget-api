@@ -10,6 +10,10 @@ from app.api.idempotency import IdempotencyKeyHeader, IdempotentCreate
 from app.database.engine import ConnectionOpener
 from app.domain.users import User
 from app.repositories.idempotency_keys import SQLIdempotencyKeyRepository
+from app.repositories.item_categories import (
+    ItemCategoryRepository,
+    SQLItemCategoryRepository,
+)
 from app.repositories.payees import PayeeRepository, SQLPayeeRepository
 from app.repositories.tags import SQLTagRepository, TagRepository
 from app.repositories.transaction_categories import (
@@ -53,6 +57,23 @@ def get_user_repository(connection: ConnectionDep) -> UserRepository:
 
 
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
+
+
+def get_item_category_repository(connection: ConnectionDep) -> ItemCategoryRepository:
+    """Provide the item category repository for one request.
+
+    Args:
+        connection: The request's database connection.
+
+    Returns:
+        An item category repository on that connection.
+    """
+    return SQLItemCategoryRepository(connection)
+
+
+ItemCategoryRepositoryDep = Annotated[
+    ItemCategoryRepository, Depends(get_item_category_repository)
+]
 
 
 def get_payee_repository(connection: ConnectionDep) -> PayeeRepository:

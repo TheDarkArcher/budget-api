@@ -1,6 +1,7 @@
 """Domain errors: rules a request broke, raised below the API and reported by it."""
 
 from enum import StrEnum
+from uuid import UUID
 
 
 class DomainError(Exception):
@@ -42,3 +43,20 @@ class ArchivedError(DomainError):
 
 class TypeChangeError(DomainError):
     """A transaction category's type can't be changed after it's created."""
+
+
+class InvalidReferenceError(DomainError):
+    """A request refers to records that are unknown, another user's or archived."""
+
+    def __init__(self, ids: frozenset[UUID]) -> None:
+        """Name the ids that can't be used.
+
+        Args:
+            ids: Every id in the request that names no active record of the user's.
+        """
+        super().__init__(f"invalid references: {', '.join(sorted(map(str, ids)))}")
+        self.ids = ids
+
+
+class NoLinkedCategoryError(DomainError):
+    """An item category must be linked to at least one transaction category."""

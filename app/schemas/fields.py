@@ -1,9 +1,10 @@
 """Field types, helpers and the reference base shared by the API's schemas."""
 
 import re
+from collections.abc import Hashable
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 from uuid import UUID
 
 from pydantic import (
@@ -12,10 +13,12 @@ from pydantic import (
     Field,
     PlainSerializer,
     StringConstraints,
+    ValidationError,
     WithJsonSchema,
 )
-from pydantic_core import PydanticCustomError
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
+from app.domain import references
 from app.schemas.base import ApiModel
 
 # ASCII digits only, as `\d` would also match other scripts' digits.
@@ -39,6 +42,33 @@ def reject_nul(value: str) -> str:
             "nul_character", "String should not contain a NUL character"
         )
     return value
+
+
+def reject_repeats[T: Hashable](values: list[T]) -> list[T]:
+    """Check no value in a list repeats an earlier one.
+
+    Pass it as an ``AfterValidator`` on a list field.
+
+    Args:
+        values: The list sent in the request.
+
+    Returns:
+        The list, unchanged.
+
+    Raises:
+        ValidationError: If any value repeats, with an error at each repeat's
+            index, after the field's own location.
+    """
+    seen: set[T] = set()
+    errors: list[InitErrorDetails] = []
+    for index, value in enumerate(values):
+        if value in seen:
+            error = PydanticCustomError("repeated", "Value repeats an earlier one")
+            errors.append({"type": error, "loc": (index,), "input": value})
+        seen.add(value)
+    if errors:
+        raise ValidationError.from_exception_data("repeated values", errors)
+    return values
 
 
 Name = Annotated[
@@ -126,3 +156,17 @@ class Reference(ApiModel):
     archived_at: datetime | None = Field(
         description="When the record was archived, or null while it's active."
     )
+
+    @classmethod
+    def from_reference(cls, reference: references.Reference) -> Self:
+        """Build the nested reference for a related record.
+
+        Args:
+            reference: The related record's reference.
+
+        Returns:
+            The related record as a nested reference.
+        """
+        return cls(
+            id=reference.id, name=reference.name, archived_at=reference.archived_at
+        )

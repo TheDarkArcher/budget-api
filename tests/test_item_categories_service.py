@@ -1,0 +1,186 @@
+"""Tests for the item category business rules, with fake data access."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from uuid import UUID
+
+import pytest
+from fakes import FakeItemCategoryRepository, FakeTransactionCategoryRepository
+
+from app.core.errors import InvalidReferenceError, NoLinkedCategoryError, NotFoundError
+from app.domain.item_categories import ItemCategory, ItemCategoryWithLinks
+from app.domain.references import Reference
+from app.domain.transaction_categories import CategoryType, TransactionCategory
+from app.services.item_categories import (
+    ItemCategoryNameConflictError,
+    create_item_category,
+    get_item_category,
+)
+
+# ============================
+# |   Helpers and fixtures   |
+# ============================
+
+
+USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
+OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
+UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
+ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def add_transaction_category(
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+    name: str,
+    user_id: UUID = USER_ID,
+    *,
+    archived: bool = False,
+) -> TransactionCategory:
+    category = fake_transaction_category_repo.create(
+        user_id, name, CategoryType.EXPENSE
+    )
+    if archived:
+        category = replace(category, archived_at=ARCHIVED_AT)
+        fake_transaction_category_repo.transaction_categories[category.id] = (
+            user_id,
+            category,
+        )
+    return category
+
+
+@pytest.fixture
+def groceries(
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> TransactionCategory:
+    return add_transaction_category(fake_transaction_category_repo, "Groceries")
+
+
+# ==============
+# |   Create   |
+# ==============
+
+
+def test_create_item_category_stores_an_active_category_linked_as_given(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+    groceries: TransactionCategory,
+) -> None:
+    bills = add_transaction_category(fake_transaction_category_repo, "Bills")
+    category = create_item_category(
+        fake_item_category_repo,
+        fake_transaction_category_repo,
+        USER_ID,
+        "Snacks",
+        [groceries.id, bills.id],
+    )
+    stored = ItemCategory(id=category.category.id, name="Snacks", archived_at=None)
+    assert category == ItemCategoryWithLinks(
+        stored,
+        (
+            Reference(id=bills.id, name="Bills", archived_at=None),
+            Reference(id=groceries.id, name="Groceries", archived_at=None),
+        ),
+    )
+    assert fake_item_category_repo.get(USER_ID, category.category.id) == stored
+
+
+def test_create_item_category_raises_invalid_reference_naming_every_invalid_id(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+    groceries: TransactionCategory,
+) -> None:
+    others = add_transaction_category(
+        fake_transaction_category_repo, "Bills", OTHER_USER_ID
+    )
+    archived = add_transaction_category(
+        fake_transaction_category_repo, "Old", archived=True
+    )
+    with pytest.raises(InvalidReferenceError) as raised:
+        create_item_category(
+            fake_item_category_repo,
+            fake_transaction_category_repo,
+            USER_ID,
+            "Snacks",
+            [groceries.id, UNKNOWN_ID, others.id, archived.id],
+        )
+    assert raised.value.ids == {UNKNOWN_ID, others.id, archived.id}
+    assert fake_item_category_repo.item_categories == {}
+
+
+def test_create_item_category_raises_invalid_reference_even_if_the_name_is_in_use(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> None:
+    fake_item_category_repo.create(USER_ID, "Snacks")
+    with pytest.raises(InvalidReferenceError):
+        create_item_category(
+            fake_item_category_repo,
+            fake_transaction_category_repo,
+            USER_ID,
+            "Snacks",
+            [UNKNOWN_ID],
+        )
+
+
+def test_create_item_category_raises_no_linked_category_without_one(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> None:
+    with pytest.raises(NoLinkedCategoryError):
+        create_item_category(
+            fake_item_category_repo,
+            fake_transaction_category_repo,
+            USER_ID,
+            "Snacks",
+            [],
+        )
+    assert fake_item_category_repo.item_categories == {}
+
+
+def test_create_item_category_raises_name_conflict_naming_the_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+    groceries: TransactionCategory,
+) -> None:
+    existing = fake_item_category_repo.create(USER_ID, "Snacks")
+    with pytest.raises(ItemCategoryNameConflictError) as raised:
+        create_item_category(
+            fake_item_category_repo,
+            fake_transaction_category_repo,
+            USER_ID,
+            "snacks",
+            [groceries.id],
+        )
+    assert raised.value.existing == existing
+
+
+# ===========
+# |   Get   |
+# ===========
+
+
+def test_get_item_category_returns_the_users_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    groceries: TransactionCategory,
+) -> None:
+    created = fake_item_category_repo.create(USER_ID, "Snacks")
+    fake_item_category_repo.link_transaction_categories(created.id, [groceries.id])
+    assert get_item_category(
+        fake_item_category_repo, USER_ID, created.id
+    ) == ItemCategoryWithLinks(
+        created, (Reference(id=groceries.id, name="Groceries", archived_at=None),)
+    )
+
+
+def test_get_item_category_raises_not_found_for_another_users_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    created = fake_item_category_repo.create(OTHER_USER_ID, "Snacks")
+    with pytest.raises(NotFoundError):
+        get_item_category(fake_item_category_repo, USER_ID, created.id)
+
+
+def test_get_item_category_raises_not_found_for_an_unknown_id(
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    with pytest.raises(NotFoundError):
+        get_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)
