@@ -7,9 +7,11 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Row, tstring
 
-from app.domain.item_categories import ItemCategory
+from app.domain.item_categories import ItemCategory, ItemCategoryCriteria
+from app.domain.lists import RecordPage
 from app.domain.references import Reference
 from app.repositories.sql_errors import translate_sql_constraint_errors
+from app.repositories.sql_lists import SQL_NAME_SORTS, SQLLookupResourceLists
 
 
 class ItemCategoryRepository(ABC):
@@ -59,6 +61,20 @@ class ItemCategoryRepository(ABC):
         Returns:
             The category, or ``None`` if the user has no category with that
             name.
+        """
+
+    @abstractmethod
+    def list(
+        self, user_id: UUID, criteria: ItemCategoryCriteria
+    ) -> RecordPage[ItemCategory]:
+        """List one page of a user's item categories.
+
+        Args:
+            user_id: The id of the user who owns the categories.
+            criteria: Which of the categories to list, and which page of them.
+
+        Returns:
+            The categories on the page, and how many match in all.
         """
 
     @abstractmethod
@@ -169,6 +185,49 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
             """)
         ).first()
         return None if row is None else self._item_category(row)
+
+    def list(
+        self, user_id: UUID, criteria: ItemCategoryCriteria
+    ) -> RecordPage[ItemCategory]:
+        """List one page of a user's item categories.
+
+        The transaction category filter matches through links an update
+        hasn't removed, whether or not either category is archived. The links
+        have no owner of their own, so they're scoped to the user through
+        their item category.
+
+        Args:
+            user_id: The id of the user who owns the categories.
+            criteria: Which of the categories to list, and which page of them.
+
+        Returns:
+            The categories on the page, and how many match in all.
+        """
+        link_filter = (
+            tstring(t"")
+            if criteria.transaction_category_id is None
+            else tstring(t"""
+                AND EXISTS (
+                    SELECT FROM transaction_category_item_categories
+                    WHERE transaction_category_item_categories.item_category_id
+                            = item_categories.id
+                        AND transaction_category_item_categories.transaction_category_id
+                            = {criteria.transaction_category_id}
+                        AND transaction_category_item_categories.archived_at IS NULL
+                )
+            """)
+        )
+        categories = tstring(t"""
+            SELECT id, name, archived_at
+            FROM item_categories
+            WHERE user_id = {user_id} {link_filter}
+        """)
+        page = SQLLookupResourceLists(self._connection, SQL_NAME_SORTS).fetch_page(
+            categories, criteria
+        )
+        return RecordPage(
+            [self._item_category(row) for row in page.records], page.total_items
+        )
 
     def link_transaction_categories(
         self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]

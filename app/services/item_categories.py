@@ -9,7 +9,12 @@ from app.core.errors import (
     NoLinkedCategoryError,
     NotFoundError,
 )
-from app.domain.item_categories import ItemCategory, ItemCategoryWithLinks
+from app.domain.item_categories import (
+    ItemCategory,
+    ItemCategoryCriteria,
+    ItemCategoryWithLinks,
+)
+from app.domain.lists import RecordPage
 from app.repositories.item_categories import ItemCategoryRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
 
@@ -94,6 +99,24 @@ def get_item_category(
     if category is None:
         raise NotFoundError
     return with_links(item_category_repo, user_id, category)
+
+
+def list_item_categories(
+    item_category_repo: ItemCategoryRepository,
+    user_id: UUID,
+    criteria: ItemCategoryCriteria,
+) -> RecordPage[ItemCategory]:
+    """List one page of a user's item categories.
+
+    Args:
+        item_category_repo: The repository to list the categories from.
+        user_id: The id of the user who owns the categories.
+        criteria: Which of the categories to list, and which page of them.
+
+    Returns:
+        The categories on the page, and how many match in all.
+    """
+    return item_category_repo.list(user_id, criteria)
 
 
 def with_links(

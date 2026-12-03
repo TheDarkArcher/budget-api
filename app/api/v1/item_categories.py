@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request, Response, status
+from fastapi import APIRouter, Path, Query, Request, Response, status
 
 from app.api.dependencies import (
     CurrentUserDep,
@@ -24,7 +24,10 @@ from app.api.routing import SingleValueRoute
 from app.core.errors import InvalidReferenceError
 from app.schemas.item_categories import (
     ItemCategoryCreateRequest,
+    ItemCategoryListRow,
     ItemCategoryNameConflictProblem,
+    ItemCategoryPage,
+    ItemCategoryParameters,
     ItemCategoryReference,
     ItemCategoryResponse,
 )
@@ -42,6 +45,39 @@ ItemCategoryIdPath = Annotated[UUID, Path(alias="itemCategoryId")]
 ITEM_CATEGORY_NOT_FOUND = documented_problem(
     "The current user has no item category with this id, or the id is malformed"
 )
+
+
+@router.get(
+    "",
+    operation_id="listItemCategories",
+    summary="List item categories",
+    description="Return one page of the current user's item categories, active"
+    " ones by default, sorted by name. Rows leave out the linked transaction"
+    " categories, which `getItemCategory` returns.",
+    response_description="The page of item categories",
+)
+def list_item_categories(
+    parameters: Annotated[ItemCategoryParameters, Query()],
+    item_category_repo: ItemCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemCategoryPage:
+    """Return one page of the current user's item categories.
+
+    Args:
+        parameters: Which categories to list, and which page of them.
+        item_category_repo: The repository to list the categories from.
+        user: The current user.
+
+    Returns:
+        The page of item categories.
+    """
+    page = item_categories.list_item_categories(
+        item_category_repo, user.id, parameters.criteria()
+    )
+    records = [
+        ItemCategoryListRow.from_item_category(category) for category in page.records
+    ]
+    return ItemCategoryPage.build(records, parameters, page.total_items)
 
 
 @router.post(
