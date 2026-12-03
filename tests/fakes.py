@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from app.core.errors import ArchivedError, NameConflictError
-from app.domain.item_categories import ItemCategory
+from app.domain.item_categories import ItemCategory, ItemCategoryCriteria
 from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
 from app.domain.payees import Payee
 from app.domain.references import Reference
@@ -264,7 +264,9 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     Keeps each transaction category link with its archive time, by its pair of
     category ids. Refuses a name the user already has, ignoring case, as the
     database does. Reads the linked transaction categories from the fake
-    transaction category repository it's given.
+    transaction category repository it's given. Lists every one of the user's
+    categories on one page, recording the criteria it was given rather than
+    applying them.
     """
 
     def __init__(
@@ -272,6 +274,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     ) -> None:
         self.item_categories: dict[UUID, tuple[UUID, ItemCategory]] = {}
         self.links: dict[tuple[UUID, UUID], datetime | None] = {}
+        self.list_criteria: ItemCategoryCriteria | None = None
         self.transaction_category_repo = transaction_category_repo
 
     def create(self, user_id: UUID, name: str) -> ItemCategory:
@@ -294,6 +297,17 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
             ),
             None,
         )
+
+    def list(
+        self, user_id: UUID, criteria: ItemCategoryCriteria
+    ) -> RecordPage[ItemCategory]:
+        self.list_criteria = criteria
+        categories = [
+            category
+            for owner, category in self.item_categories.values()
+            if owner == user_id
+        ]
+        return RecordPage(categories, len(categories))
 
     def linked_transaction_categories(
         self, user_id: UUID, item_category_id: UUID

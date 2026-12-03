@@ -1,9 +1,10 @@
-"""An item category, as every layer sees it."""
+"""An item category and its list criteria, as every layer sees them."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from app.domain.lists import LookupResourceCriteria, NameSort
 from app.domain.references import Reference
 
 
@@ -37,3 +38,17 @@ class ItemCategoryWithLinks:
 
     category: ItemCategory
     transaction_categories: tuple[Reference, ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ItemCategoryCriteria(LookupResourceCriteria[NameSort]):
+    """Which of a user's item categories to list, and which page of them.
+
+    Attributes:
+        transaction_category_id: The transaction category every listed
+            category must be linked to, through a link an update hasn't
+            removed, whether or not either category is archived. ``None``
+            lists categories whatever they're linked to.
+    """
+
+    transaction_category_id: UUID | None

@@ -8,13 +8,19 @@ import pytest
 from fakes import FakeItemCategoryRepository, FakeTransactionCategoryRepository
 
 from app.core.errors import InvalidReferenceError, NoLinkedCategoryError, NotFoundError
-from app.domain.item_categories import ItemCategory, ItemCategoryWithLinks
+from app.domain.item_categories import (
+    ItemCategory,
+    ItemCategoryCriteria,
+    ItemCategoryWithLinks,
+)
+from app.domain.lists import ArchivedFilter, NameSort, RecordPage, SortOrder
 from app.domain.references import Reference
 from app.domain.transaction_categories import CategoryType, TransactionCategory
 from app.services.item_categories import (
     ItemCategoryNameConflictError,
     create_item_category,
     get_item_category,
+    list_item_categories,
 )
 
 # ============================
@@ -26,6 +32,15 @@ USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
 OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
 UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
 ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
+CRITERIA = ItemCategoryCriteria(
+    q="snack",
+    archived=ArchivedFilter.ALL,
+    sort=NameSort.NAME,
+    order=SortOrder.DESC,
+    page=2,
+    page_size=10,
+    transaction_category_id=UUID("0192f0c4-0000-7000-8000-0000000000aa"),
+)
 
 
 def add_transaction_category(
@@ -184,3 +199,19 @@ def test_get_item_category_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         get_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)
+
+
+# ============
+# |   List   |
+# ============
+
+
+def test_list_item_categories_returns_the_repositorys_page_for_the_criteria(
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    category = fake_item_category_repo.create(USER_ID, "Snacks")
+    fake_item_category_repo.create(OTHER_USER_ID, "Pantry")
+    assert list_item_categories(
+        fake_item_category_repo, USER_ID, CRITERIA
+    ) == RecordPage([category], 1)
+    assert fake_item_category_repo.list_criteria == CRITERIA
