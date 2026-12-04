@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from problems import (
+    ARCHIVED_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
     body_validation_problem,
@@ -18,6 +19,7 @@ from problems import (
     without_error_details,
 )
 from records import (
+    ARCHIVED_AT,
     ITEM_CATEGORIES,
     World,
     add_item_category,
@@ -25,12 +27,14 @@ from records import (
     archive_item_category,
     archive_link,
     archive_transaction_category,
+    item_category_link_rows,
     link,
     table_archive_time,
     table_id_named,
     table_rows_count,
 )
 from responses import expected_reference, response_parts, with_parsed_archive_time
+from sql import transaction_time
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -50,6 +54,12 @@ def post_category(
 ) -> httpx2.Response:
     headers = {} if key is None else {"Idempotency-Key": key}
     return client.post(PATH, json=body, headers=headers)
+
+
+def put_category(
+    client: TestClient, category_id: UUID | str, body: dict[str, Any]
+) -> httpx2.Response:
+    return client.put(f"{PATH}/{category_id}", json=body)
 
 
 archive_time = partial(table_archive_time, ITEM_CATEGORIES)
@@ -518,3 +528,273 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
     response = client.get(PATH, params={"sort": "itemCategory"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == parameter_validation_problem("sort")
+
+
+# ==============
+# |   Update   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_the_renamed_category_with_its_new_transaction_categories(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    response = put_category(
+        client,
+        category_id,
+        {"name": "Treats", "transactionCategoryIds": [str(bills)]},
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_category(
+        category_id, "Treats", [expected_reference(bills, "Bills")]
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_archives_removed_links_and_unarchives_re_added_ones(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    rent = add_transaction_category(connection, DUMMY_USER_ID, "Rent")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    link(connection, bills, category_id)
+    archive_link(connection, bills, category_id)
+    response = put_category(
+        client,
+        category_id,
+        {"name": "Snacks", "transactionCategoryIds": [str(bills), str(rent)]},
+    )
+    assert response.status_code == 200
+    assert item_category_link_rows(connection, category_id) == {
+        (groceries, transaction_time(connection)),
+        (bills, None),
+        (rent, None),
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_leaves_links_to_archived_transaction_categories_as_they_are(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    rent = add_transaction_category(connection, DUMMY_USER_ID, "Rent")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    link(connection, bills, category_id)
+    link(connection, rent, category_id)
+    archive_link(connection, rent, category_id)
+    archive_transaction_category(connection, bills)
+    archive_transaction_category(connection, rent)
+    response = put_category(
+        client,
+        category_id,
+        {"name": "Snacks", "transactionCategoryIds": [str(groceries)]},
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_category(
+        category_id, "Snacks", [expected_reference(groceries, "Groceries")]
+    )
+    assert item_category_link_rows(connection, category_id) == {
+        (groceries, None),
+        (bills, None),
+        (rent, ARCHIVED_AT),
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("name", ["Snacks", "SNACKS"])
+def test_update_accepts_the_categorys_own_name_in_any_case(
+    client: TestClient, connection: Connection, groceries: UUID, name: str
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    response = put_category(
+        client, category_id, {"name": name, "transactionCategoryIds": [str(groceries)]}
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_category(
+        category_id, name, [expected_reference(groceries, "Groceries")]
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_validation_problem_for_archived_at_in_the_body(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    body = {
+        "name": "Snacks",
+        "transactionCategoryIds": [str(groceries)],
+        "archivedAt": "2026-11-01T00:00:00Z",
+    }
+    response = put_category(client, category_id, body)
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"transactionCategoryIds": []}, id="empty"),
+        pytest.param({}, id="missing"),
+    ],
+)
+def test_update_returns_validation_problem_without_a_transaction_category(
+    client: TestClient, connection: Connection, body: dict[str, Any]
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    response = put_category(client, category_id, {"name": "Snacks", **body})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem(
+        "/transactionCategoryIds"
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_validation_problem_pointing_at_a_repeated_id(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    ids = [str(groceries), str(bills), str(groceries)]
+    response = put_category(
+        client, category_id, {"name": "Snacks", "transactionCategoryIds": ids}
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem(
+        "/transactionCategoryIds/2"
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("reference", ["unknown", "another user's", "archived"])
+def test_update_returns_invalid_reference_problem_for_a_transaction_category(
+    client: TestClient,
+    connection: Connection,
+    alice: World,
+    groceries: UUID,
+    reference: str,
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    invalid_id = invalid_transaction_category_id(connection, alice, reference)
+    response = put_category(
+        client,
+        category_id,
+        {"name": "Treats", "transactionCategoryIds": [str(groceries), str(invalid_id)]},
+    )
+    problem_body = assert_problem(response, 422)
+    assert problem_body == invalid_reference_problem(unknown_reference_error(1))
+    assert item_category_link_rows(connection, category_id) == {(groceries, None)}
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
+    client: TestClient, connection: Connection
+) -> None:
+    add_item_category(connection, DUMMY_USER_ID, "Treats")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    response = put_category(
+        client,
+        category_id,
+        {"name": "Treats", "transactionCategoryIds": [str(uuid4())]},
+    )
+    problem_body = assert_problem(response, 422)
+    assert problem_body == invalid_reference_problem(unknown_reference_error(0))
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_name_conflict_problem_for_another_categorys_name(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    treats = add_item_category(connection, DUMMY_USER_ID, "Treats")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    response = put_category(
+        client,
+        category_id,
+        {"name": "treats", "transactionCategoryIds": [str(groceries)]},
+    )
+    problem_body = assert_problem(response, 409)
+    assert problem_body == expected_name_conflict_problem(
+        "item category", expected_reference(treats, "Treats")
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_archived_problem_even_if_a_reference_is_invalid(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks", archived=True)
+    response = put_category(
+        client,
+        category_id,
+        {"name": "Treats", "transactionCategoryIds": [str(uuid4())]},
+    )
+    problem_body = assert_problem(response, 409)
+    assert problem_body == ARCHIVED_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_archived_problem_even_if_the_name_is_in_use(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    add_item_category(connection, DUMMY_USER_ID, "Treats")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks", archived=True)
+    response = put_category(
+        client,
+        category_id,
+        {"name": "Treats", "transactionCategoryIds": [str(groceries)]},
+    )
+    problem_body = assert_problem(response, 409)
+    assert problem_body == ARCHIVED_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_validation_problem_even_if_the_category_is_archived(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks", archived=True)
+    response = put_category(
+        client, category_id, {"name": " ", "transactionCategoryIds": [str(groceries)]}
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/name")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_not_found_problem_for_another_users_category(
+    client: TestClient, alice: World, groceries: UUID
+) -> None:
+    response = put_category(
+        client,
+        alice.item_category,
+        {"name": "Treats", "transactionCategoryIds": [str(groceries)]},
+    )
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient, groceries: UUID
+) -> None:
+    response = put_category(
+        client,
+        "not-an-id",
+        {"name": "Treats", "transactionCategoryIds": [str(groceries)]},
+    )
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_update_documents_its_conflict_problems(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    conflict = paths[f"{PATH}/{{itemCategoryId}}"]["put"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }

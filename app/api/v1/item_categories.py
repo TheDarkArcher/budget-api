@@ -30,6 +30,7 @@ from app.schemas.item_categories import (
     ItemCategoryParameters,
     ItemCategoryReference,
     ItemCategoryResponse,
+    ItemCategoryUpdateRequest,
 )
 from app.schemas.problems import ProblemErrorEntry
 from app.services import item_categories
@@ -182,6 +183,65 @@ def get_item_category(
     category = item_categories.get_item_category(
         item_category_repo, user.id, category_id
     )
+    return ItemCategoryResponse.from_item_category(category)
+
+
+@router.put(
+    "/{itemCategoryId}",
+    operation_id="updateItemCategory",
+    summary="Update an item category",
+    description="Update the entire item category, one of the current user's"
+    " active ones, including its links to active transaction categories. Archive"
+    " or unarchive an item category with its own endpoints.",
+    response_description="The updated item category",
+    responses={
+        404: ITEM_CATEGORY_NOT_FOUND,
+        409: documented_problem(
+            "The item category is archived (`/problems/archived`), or the current"
+            " user already has another item category with this name, ignoring"
+            " case, archived or not (`/problems/name-conflict`, with `existing`"
+            " naming it)"
+        ),
+    },
+)
+def update_item_category(
+    category_id: ItemCategoryIdPath,
+    body: ItemCategoryUpdateRequest,
+    item_category_repo: ItemCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemCategoryResponse:
+    """Update the entire item category, one of the current user's active ones.
+
+    Args:
+        category_id: The id of the item category to update.
+        body: The item category's new values.
+        item_category_repo: The repository the category is stored in.
+        transaction_category_repo: The repository to check the transaction
+            categories in.
+        user: The current user.
+
+    Returns:
+        The updated item category.
+
+    Raises:
+        ProblemError: An invalid reference, if a transaction category is
+            unknown, another user's or archived, or a name conflict, if the
+            user already has another item category with the name.
+    """
+    try:
+        category = item_categories.update_item_category(
+            item_category_repo,
+            transaction_category_repo,
+            user.id,
+            category_id,
+            body.name,
+            body.transaction_category_ids,
+        )
+    except InvalidReferenceError as error:
+        raise invalid_reference_problem(error, body.transaction_category_ids) from error
+    except item_categories.ItemCategoryNameConflictError as error:
+        raise name_conflict_problem(error) from error
     return ItemCategoryResponse.from_item_category(category)
 
 

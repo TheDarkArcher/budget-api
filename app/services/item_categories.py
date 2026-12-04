@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from app.core.errors import (
+    ArchivedError,
     InvalidReferenceError,
     NameConflictError,
     NoLinkedCategoryError,
@@ -72,8 +73,8 @@ def create_item_category(
         category = item_category_repo.create(user_id, name)
     except NameConflictError as error:
         raise name_conflict(item_category_repo, user_id, name, error) from error
-    item_category_repo.link_transaction_categories(
-        category.id, transaction_category_ids
+    item_category_repo.set_transaction_categories(
+        user_id, category.id, transaction_category_ids
     )
     return with_links(item_category_repo, user_id, category)
 
@@ -117,6 +118,65 @@ def list_item_categories(
         The categories on the page, and how many match in all.
     """
     return item_category_repo.list(user_id, criteria)
+
+
+def update_item_category(
+    item_category_repo: ItemCategoryRepository,
+    transaction_category_repo: TransactionCategoryRepository,
+    user_id: UUID,
+    category_id: UUID,
+    name: str,
+    transaction_category_ids: Sequence[UUID],
+) -> ItemCategoryWithLinks:
+    """Update one of a user's item categories entirely: its name and its links.
+
+    The category's own state is checked first, then the transaction
+    categories, then the name. Links to archived transaction categories are
+    left as they are.
+
+    Args:
+        item_category_repo: The repository the category and its links are
+            stored in.
+        transaction_category_repo: The repository to check the transaction
+            categories in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to update.
+        name: The category's new name.
+        transaction_category_ids: The ids of the active transaction categories
+            to link it to, at least one, each once.
+
+    Returns:
+        The updated category, with the transaction categories it's linked to.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+        ArchivedError: If the category is archived, whatever the body holds.
+        NoLinkedCategoryError: If no transaction category is given.
+        InvalidReferenceError: If any transaction category is unknown, another
+            user's or archived, naming every one that is.
+        ItemCategoryNameConflictError: If the user has another item category
+            with the name, ignoring case, archived or not.
+    """
+    category = item_category_repo.get(user_id, category_id)
+    if category is None:
+        raise NotFoundError
+    if category.archived_at is not None:
+        raise ArchivedError
+    check_transaction_categories(
+        transaction_category_repo, user_id, transaction_category_ids
+    )
+    try:
+        updated = item_category_repo.update(user_id, category_id, name)
+    except NameConflictError as error:
+        raise name_conflict(item_category_repo, user_id, name, error) from error
+    # A category deleted since it was found is reported as not found.
+    if updated is None:
+        raise NotFoundError
+    item_category_repo.set_transaction_categories(
+        user_id, category_id, transaction_category_ids
+    )
+    return with_links(item_category_repo, user_id, updated)
 
 
 def with_links(

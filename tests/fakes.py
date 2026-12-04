@@ -264,9 +264,10 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     Keeps each transaction category link with its archive time, by its pair of
     category ids. Refuses a name the user already has, ignoring case, as the
     database does. Reads the linked transaction categories from the fake
-    transaction category repository it's given. Lists every one of the user's
-    categories on one page, recording the criteria it was given rather than
-    applying them.
+    transaction category repository it's given. Refuses renaming an archived
+    category, as the database does, and archives links at ``now``.
+    Lists every one of the user's categories on one page, recording the
+    criteria it was given rather than applying them.
     """
 
     def __init__(
@@ -276,6 +277,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         self.links: dict[tuple[UUID, UUID], datetime | None] = {}
         self.list_criteria: ItemCategoryCriteria | None = None
         self.transaction_category_repo = transaction_category_repo
+        self.now = datetime(2026, 11, 2, tzinfo=UTC)
 
     def create(self, user_id: UUID, name: str) -> ItemCategory:
         if self.get_by_name(user_id, name) is not None:
@@ -297,6 +299,21 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
             ),
             None,
         )
+
+    def update(
+        self, user_id: UUID, item_category_id: UUID, name: str
+    ) -> ItemCategory | None:
+        category = self.get(user_id, item_category_id)
+        if category is None:
+            return None
+        if category.archived_at is not None:
+            raise ArchivedError
+        clash = self.get_by_name(user_id, name)
+        if clash is not None and clash.id != item_category_id:
+            raise NameConflictError
+        updated = replace(category, name=name)
+        self.item_categories[item_category_id] = (user_id, updated)
+        return updated
 
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
@@ -331,10 +348,27 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
             for category in active
         )
 
-    def link_transaction_categories(
-        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
+    def set_transaction_categories(
+        self,
+        user_id: UUID,
+        item_category_id: UUID,
+        transaction_category_ids: Iterable[UUID],
     ) -> None:
-        for transaction_category_id in transaction_category_ids:
+        if self.get(user_id, item_category_id) is None:
+            return
+        wanted = set(transaction_category_ids)
+        categories = self.transaction_category_repo.transaction_categories
+        for (linked_id, transaction_category_id), archived_at in list(
+            self.links.items()
+        ):
+            if (
+                linked_id == item_category_id
+                and transaction_category_id not in wanted
+                and archived_at is None
+                and categories[transaction_category_id][1].archived_at is None
+            ):
+                self.links[linked_id, transaction_category_id] = self.now
+        for transaction_category_id in wanted:
             self.links[item_category_id, transaction_category_id] = None
 
 

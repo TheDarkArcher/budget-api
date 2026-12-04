@@ -1,11 +1,11 @@
 """Helpers that insert, archive or read back records, for tests that use rows directly.
 
-The reads cover a transaction category's links, as `link` and `archive_link` set
-them, and a record's archive time, id or count from the table a test names.
+The reads cover a category's links, as `link` and `archive_link` set them, and a
+record's archive time, id or count from the table a test names.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -29,6 +29,10 @@ class SizeUnit(StrEnum):
     UNIT = "unit"
     PACK = "pack"
 
+
+# The time `archive_link` archives a link at, apart from the test's transaction
+# time, so a test can tell a link it archived from one a request archived.
+ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
 
 # Tables for the helpers that read a record back from the table they're given.
 ITEM_CATEGORIES = text("item_categories")
@@ -162,12 +166,15 @@ def archive_item_category(connection: Connection, item_category: UUID) -> None:
 
 
 def archive_link(connection: Connection, category: UUID, item_category: UUID) -> None:
-    """Archive the link between a transaction category and an item category."""
+    """Archive the link between a transaction category and an item category.
+
+    The link is archived at ``ARCHIVED_AT``.
+    """
     run(
         connection,
         tstring(t"""
             UPDATE transaction_category_item_categories
-            SET archived_at = now()
+            SET archived_at = {ARCHIVED_AT}
             WHERE transaction_category_id = {category}
                 AND item_category_id = {item_category}
         """),
@@ -186,6 +193,22 @@ def transaction_category_link_rows(
                 archived_at
             FROM transaction_category_item_categories
             WHERE transaction_category_id = {category}
+        """),
+    )
+
+
+def item_category_link_rows(
+    connection: Connection, item_category: UUID
+) -> set[tuple[Any, ...]]:
+    """Return an item category's links as (transaction category, archive time) pairs."""
+    return rows(
+        connection,
+        tstring(t"""
+            SELECT
+                transaction_category_id,
+                archived_at
+            FROM transaction_category_item_categories
+            WHERE item_category_id = {item_category}
         """),
     )
 

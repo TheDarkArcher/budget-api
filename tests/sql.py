@@ -1,5 +1,6 @@
 """SQL helpers shared by tests that read and write the database directly."""
 
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Connection, Row, TString, text, tstring
@@ -24,6 +25,16 @@ def count(connection: Connection, sql: TString) -> int:
 def rows(connection: Connection, sql: TString) -> set[tuple[Any, ...]]:
     """Run a query and return its rows as a set of tuples, ignoring order."""
     return {tuple(row) for row in connection.execute(sql)}
+
+
+def transaction_time(connection: Connection) -> datetime:
+    """Return the start time of the test's transaction, which ``now()`` gives.
+
+    Requests run in the test's transaction, so this is also the time a request
+    archives a record at.
+    """
+    start: datetime = one(connection, tstring(t"SELECT now()"))
+    return start
 
 
 def run(connection: Connection, sql: TString) -> None:

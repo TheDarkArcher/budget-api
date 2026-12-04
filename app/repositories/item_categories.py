@@ -64,6 +64,26 @@ class ItemCategoryRepository(ABC):
         """
 
     @abstractmethod
+    def update(
+        self, user_id: UUID, item_category_id: UUID, name: str
+    ) -> ItemCategory | None:
+        """Rename one of a user's item categories.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to rename.
+            name: The category's new name.
+
+        Returns:
+            The renamed category, or ``None`` if the user has no category with
+            that id.
+
+        Raises:
+            NameConflictError: If the user has another category with the name.
+            ArchivedError: If the category is archived.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
     ) -> RecordPage[ItemCategory]:
@@ -96,18 +116,27 @@ class ItemCategoryRepository(ABC):
         """
 
     @abstractmethod
-    def link_transaction_categories(
-        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
+    def set_transaction_categories(
+        self,
+        user_id: UUID,
+        item_category_id: UUID,
+        transaction_category_ids: Iterable[UUID],
     ) -> None:
-        """Link transaction categories to an item category.
+        """Set which active transaction categories a user's item category links to.
+
+        Links to active transaction categories that aren't given are archived,
+        and links to the given ones are added, or unarchived if an earlier set
+        archived them. Links to archived transaction categories are left as
+        they are. Does nothing if the user has no item category with that id.
 
         Args:
-            item_category_id: The item category to link.
+            user_id: The id of the user who owns the item category.
+            item_category_id: The id of the item category.
             transaction_category_ids: The transaction categories to link it to.
 
         Raises:
-            ArchivedError: If the item category or any of the transaction
-                categories is archived.
+            ArchivedError: If the item category or any of the given
+                transaction categories is archived.
         """
 
 
@@ -186,6 +215,35 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
         ).first()
         return None if row is None else self._item_category(row)
 
+    def update(
+        self, user_id: UUID, item_category_id: UUID, name: str
+    ) -> ItemCategory | None:
+        """Rename one of a user's item categories.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to rename.
+            name: The category's new name.
+
+        Returns:
+            The renamed category, or ``None`` if the user has no category with
+            that id.
+
+        Raises:
+            NameConflictError: If the user has another category with the name.
+            ArchivedError: If the category is archived.
+        """
+        with translate_sql_constraint_errors(self._connection):
+            row = self._connection.execute(
+                tstring(t"""
+                    UPDATE item_categories
+                    SET name = {name}
+                    WHERE user_id = {user_id} AND id = {item_category_id}
+                    RETURNING id, name, archived_at
+                """)
+            ).first()
+        return None if row is None else self._item_category(row)
+
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
     ) -> RecordPage[ItemCategory]:
@@ -229,27 +287,61 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
             [self._item_category(row) for row in page.records], page.total_items
         )
 
-    def link_transaction_categories(
-        self, item_category_id: UUID, transaction_category_ids: Iterable[UUID]
+    def set_transaction_categories(
+        self,
+        user_id: UUID,
+        item_category_id: UUID,
+        transaction_category_ids: Iterable[UUID],
     ) -> None:
-        """Link transaction categories to an item category.
+        """Set which active transaction categories a user's item category links to.
+
+        Links to active transaction categories that aren't given are archived,
+        and links to the given ones are added, or unarchived if an earlier set
+        archived them. Links to archived transaction categories are left
+        as they are. The links have no owner of their own, so they're scoped to
+        the user through their item category.
 
         Args:
-            item_category_id: The item category to link.
+            user_id: The id of the user who owns the item category.
+            item_category_id: The id of the item category.
             transaction_category_ids: The transaction categories to link it to.
 
         Raises:
-            ArchivedError: If the item category or any of the transaction
-                categories is archived.
+            ArchivedError: If the item category or any of the given
+                transaction categories is archived.
         """
         ids = list(transaction_category_ids)
         with translate_sql_constraint_errors(self._connection):
             self._connection.execute(
                 tstring(t"""
+                    UPDATE transaction_category_item_categories
+                    SET archived_at = now()
+                    FROM item_categories, transaction_categories
+                    WHERE transaction_category_item_categories.item_category_id
+                            = item_categories.id
+                        AND transaction_category_item_categories.transaction_category_id
+                            = transaction_categories.id
+                        AND item_categories.user_id = {user_id}
+                        AND item_categories.id = {item_category_id}
+                        AND transaction_category_item_categories.archived_at IS NULL
+                        AND transaction_categories.archived_at IS NULL
+                        AND transaction_category_item_categories.transaction_category_id
+                            != ALL (CAST({ids} AS uuid[]))
+                """)
+            )
+            self._connection.execute(
+                tstring(t"""
                     INSERT INTO transaction_category_item_categories
                         (transaction_category_id, item_category_id)
-                    SELECT transaction_category_id, {item_category_id}
-                    FROM unnest(CAST({ids} AS uuid[])) AS transaction_category_id
+                    SELECT transaction_category_id, item_categories.id
+                    FROM item_categories
+                        CROSS JOIN unnest(CAST({ids} AS uuid[]))
+                            AS transaction_category_id
+                    WHERE item_categories.user_id = {user_id}
+                        AND item_categories.id = {item_category_id}
+                    ON CONFLICT (transaction_category_id, item_category_id)
+                    DO UPDATE SET archived_at = NULL
+                    WHERE transaction_category_item_categories.archived_at IS NOT NULL
                 """)
             )
 
