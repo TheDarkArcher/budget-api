@@ -15,20 +15,20 @@ Open:
   `TransactionCategoryUpdateRequest.name` (and later request name fields)
   declare `minLength: 1`, but the server trims first, so a whitespace-only
   name passes the schema and is refused with a 422. The description says so
-  and there is no `pattern`. Suggestion. Seen in 4 reviews (payee, tag,
-  transaction category create and PUT; same shape each time). The maintainer
-  has planned a fix, so don't raise it again unless the planned fix isn't in
-  the contract.
+  and there is no `pattern`. Suggestion. Seen in 5 reviews (payee, tag,
+  transaction category create and PUT, item category PUT; same shape each
+  time). The maintainer has planned a fix, so don't raise it again unless the
+  planned fix isn't in the contract.
 
-- `POST /item-categories` declares its 422 as the generic `Problem`
-  ("Validation Error"), but the endpoint can also return
-  `/problems/invalid-reference` (unknown or archived `transactionCategoryIds`),
-  and 8.10 wants a `oneOf` with a `discriminator` on `type` when an operation
-  can return several problem types with a status. Warning. Seen in 1 review
-  (2026-12-01). Planned: the maintainer will document the
-  invalid-reference schema and the `oneOf` 422s on every write that takes
-  ids, so don't raise it again until those `oneOf` 422s are in the
-  contract.
+- `POST /item-categories` and `PUT /item-categories/{itemCategoryId}` declare
+  their 422 as the generic `Problem` ("Validation Error"), but either endpoint
+  can also return `/problems/invalid-reference` (unknown or archived
+  `transactionCategoryIds`), and 8.10 wants a `oneOf` with a `discriminator`
+  on `type` when an operation can return several problem types with a status.
+  Warning. Seen in 2 reviews (2026-12-01, 2026-12-03 on the item category
+  PUT). Planned: the maintainer will document the invalid-reference schema
+  and the `oneOf` 422s on every write that takes ids, so don't raise it again
+  until those `oneOf` 422s are in the contract.
 
 Accepted (don't raise again), from reviews of the 8.7 "Request bodies" and
 "Query parameters" rules:

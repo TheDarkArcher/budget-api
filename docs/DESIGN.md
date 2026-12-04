@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-02 |
+| **Last updated** | 2026-12-03 |
 
 ---
 
@@ -273,7 +273,12 @@ erDiagram
 - **At least one line per transaction:** enforced in the service layer, inside one database transaction. A deferred trigger can be added later (see [Deferred Decisions](#111-deferred-decisions)).
 - **Item-category link rule:** every line's item category must be linked to the transaction's category. This is enforced in the service layer, in the same database transaction as the at-least-one-line rule. When it is checked is defined in [Categories](#44-categories). A trigger can be added later (see [Deferred Decisions](#111-deferred-decisions)).
 - **Archiving:** uses a nullable `archived_at` timestamp.
-- **Link history:** the service layer archives a link that an edit to an item category removes, rather than deleting it, and unarchives it if an edit adds it back, so earlier links are kept; links are deleted only when one of their categories is deleted. An archived link counts as removed: it no longer links its categories, so it doesn't block deleting a transaction category, and archiving or unarchiving it is refused while either category is archived, as **Immutable records** describes. The rules it supports are in [Categories](#44-categories) and [Archiving and Deleting](#46-archiving-and-deleting).
+- **Link history:**
+  - An edit to an item category archives a link it removes, rather than deleting it, and unarchives the link if a later edit adds it back, so earlier links are kept.
+  - Links are deleted only when one of their categories is deleted.
+  - An archived link counts as removed: it no longer links its categories, so it doesn't block deleting a transaction category.
+  - Archiving or unarchiving a link is refused while either of its categories is archived, as **Immutable records** describes.
+  - The rules that link history supports are in [Categories](#44-categories) and [Archiving and Deleting](#46-archiving-and-deleting).
 - **Idempotency keys:** a stored response keeps its status and body together, never one without the other, so a replay never returns half a response.
 - **Immutable user ownership:** user ids in user-owned tables are made immutable to ensure that the ownership of the data can not change.
 - **Immutable records:** triggers refuse changing a transaction category's type, any change to an archived record other than unarchiving it, changing an item size's value or unit, moving an item size to another item, and adding or removing a link while either of its categories is archived, except when a category itself is deleted.

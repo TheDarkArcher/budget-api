@@ -322,6 +322,88 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "item-categories"
+        ],
+        "summary": "Update an item category",
+        "description": "Update the entire item category, one of the current user's active ones, including its links to active transaction categories. Archive or unarchive an item category with its own endpoints.",
+        "operationId": "updateItemCategory",
+        "parameters": [
+          {
+            "name": "itemCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Itemcategoryid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemCategoryUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated item category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCategoryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no item category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The item category is archived (`/problems/archived`), or the current user already has another item category with this name, ignoring case, archived or not (`/problems/name-conflict`, with `existing` naming it)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/payees": {
@@ -1815,7 +1897,7 @@
             "minItems": 1,
             "uniqueItems": true,
             "title": "Transactioncategoryids",
-            "description": "The ids of the transaction categories to link the category to, at least one, each listed once. Each must be one of the current user's active transaction categories."
+            "description": "The ids of the transaction categories to link the category to, each listed once. At least one is required, and each must be one of the current user's active transaction categories."
           }
         },
         "additionalProperties": false,
@@ -2032,6 +2114,36 @@
         ],
         "title": "ItemCategoryResponse",
         "description": "An item category, as the API returns it."
+      },
+      "ItemCategoryUpdateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "The category's new name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
+          },
+          "transactionCategoryIds": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Transactioncategoryids",
+            "description": "The ids of the transaction categories to link the category to, each listed once. At least one is required, and each must be one of the current user's active transaction categories. Links to active transaction categories left out are removed."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "transactionCategoryIds"
+        ],
+        "title": "ItemCategoryUpdateRequest",
+        "description": "An item category, as a request to update one sends it."
       },
       "LivenessResponse": {
         "properties": {

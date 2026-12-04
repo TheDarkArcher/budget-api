@@ -36,8 +36,24 @@ class ItemCategoryCreateRequest(RequestBody):
     transaction_category_ids: TransactionCategoryIds = Field(
         min_length=1,
         description="The ids of the transaction categories to link the category"
-        " to, at least one, each listed once. Each must be one of the current"
-        " user's active transaction categories.",
+        " to, each listed once. At least one is required, and each must be one"
+        " of the current user's active transaction categories.",
+    )
+
+
+class ItemCategoryUpdateRequest(RequestBody):
+    """An item category, as a request to update one sends it."""
+
+    name: Name = Field(
+        description="The category's new name. Surrounding whitespace is trimmed,"
+        " and it must then be 1 to 100 characters long, with no NUL character."
+    )
+    transaction_category_ids: TransactionCategoryIds = Field(
+        min_length=1,
+        description="The ids of the transaction categories to link the category"
+        " to, each listed once. At least one is required, and each must be one"
+        " of the current user's active transaction categories. Links to active"
+        " transaction categories left out are removed.",
     )
 
 

@@ -64,7 +64,8 @@ def provision_user(
             )
     for item_category_name in DEFAULT_ITEM_CATEGORIES:
         item_category = item_category_repo.create(user_id, item_category_name)
-        item_category_repo.link_transaction_categories(
+        item_category_repo.set_transaction_categories(
+            user_id,
             item_category.id,
             transaction_category_ids_by_item_category[item_category_name],
         )
