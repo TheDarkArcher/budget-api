@@ -95,6 +95,28 @@ Breaking changes are listed under their own **Breaking** heading.
   unarchiving a category leaves its links in place, and archiving an
   archived category, or unarchiving an active one, changes nothing, so
   either request is safe to repeat.
+- Item category endpoints under `/api/v1/item-categories`: list, create, get,
+  update (`PUT`), delete, archive and unarchive, each scoped to the current
+  user, so another user's item category returns 404. Create and update take
+  `transactionCategoryIds`, at least one and each only once; an unknown,
+  another user's or archived transaction category returns a
+  `/problems/invalid-reference` problem with an `errors` entry pointing at
+  each one. Responses list the linked active transaction categories as
+  `transactionCategories`, while list rows hold only `id`, `name` and
+  `archivedAt`. The list takes a `transactionCategoryId` filter, which matches
+  whether or not either category is archived. Item category names are unique
+  per user, ignoring case and including archived item categories; a clashing
+  name returns a `/problems/name-conflict` problem whose `existing` member
+  names the item category that has it. An update archives the links it removes
+  and restores them if a later update adds them back, and leaves links to
+  archived transaction categories in place. Updating an archived item category
+  returns `/problems/archived`. Archiving an item category also archives its
+  active items and their active sizes, and unarchiving it restores the ones
+  archived with it; archiving an archived item category, or unarchiving an
+  active one, changes nothing, so either request is safe to repeat. Deleting
+  an item category that an item uses, archived or not, returns
+  `/problems/in-use/item`; deleting any other removes its links to transaction
+  categories.
 - Paged lists: list endpoints take `page` and `pageSize` (1 to 200, default
   25) and return `data` with `page`, `pageSize`, `totalItems` and
   `totalPages`. Lookup lists also take `q` to search names, `sort` and
