@@ -406,6 +406,114 @@
         }
       }
     },
+    "/api/v1/item-categories/{itemCategoryId}/archive": {
+      "post": {
+        "tags": [
+          "item-categories"
+        ],
+        "summary": "Archive an item category",
+        "description": "Archive one of the current user's item categories, which hides it from lists by default. Its active items and their active sizes are archived with it, with the same `archivedAt`. Its links to transaction categories are left as they are. Archiving an archived item category changes nothing and archives none of its items, so its `archivedAt` keeps its first value and the request is safe to repeat.",
+        "operationId": "archiveItemCategory",
+        "parameters": [
+          {
+            "name": "itemCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Itemcategoryid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The archived item category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCategoryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no item category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/item-categories/{itemCategoryId}/unarchive": {
+      "post": {
+        "tags": [
+          "item-categories"
+        ],
+        "summary": "Unarchive an item category",
+        "description": "Unarchive one of the current user's item categories, along with the items and sizes archived with it. Items and sizes archived on their own stay archived. An item category whose transaction categories are all archived can be unarchived, and lists none until one is unarchived or an update links another. Unarchiving an active item category changes nothing, so the request is safe to repeat.",
+        "operationId": "unarchiveItemCategory",
+        "parameters": [
+          {
+            "name": "itemCategoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Itemcategoryid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The active item category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemCategoryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no item category with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payees": {
       "get": {
         "tags": [

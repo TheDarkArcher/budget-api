@@ -5,3 +5,4 @@
 - [OpenAPI conventions test](project_openapi_conventions_test.md) — routes set operation_id, summary, client description; test derives responses
 - [Single-value route](project_single_value_route.md) — repeated query params; every v1 router needs route_class=SingleValueRoute
 - [SQL list helpers](project_sql_list_helpers.md) — paging, searching and sorting in sql_lists.py; what a list's query and criteria must provide
+- [Archive cascade](project_archive_cascade.md) — category archive/unarchive returns the cascade time; sizes scope through items; unarchive locks the category

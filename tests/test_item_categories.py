@@ -1,6 +1,6 @@
 """Tests for the ``/api/v1/item-categories`` endpoints."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
@@ -21,11 +21,17 @@ from problems import (
 from records import (
     ARCHIVED_AT,
     ITEM_CATEGORIES,
+    ITEM_SIZES,
+    ITEMS,
     World,
+    add_item,
     add_item_category,
+    add_size,
     add_transaction_category,
+    archive_item,
     archive_item_category,
     archive_link,
+    archive_size,
     archive_transaction_category,
     item_category_link_rows,
     link,
@@ -47,6 +53,9 @@ from app.core.dummy_user import DUMMY_USER_ID
 PATH = "/api/v1/item-categories"
 KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
 UNKNOWN_DETAIL = "There is no active transaction category with this id."
+# An archive time before `ARCHIVED_AT`, for records archived before their item
+# category was.
+EARLIER = datetime(2026, 10, 1, tzinfo=UTC)
 
 
 def post_category(
@@ -63,6 +72,8 @@ def put_category(
 
 
 archive_time = partial(table_archive_time, ITEM_CATEGORIES)
+item_archive_time = partial(table_archive_time, ITEMS)
+size_archive_time = partial(table_archive_time, ITEM_SIZES)
 category_id_named = partial(table_id_named, ITEM_CATEGORIES)
 categories_count = partial(table_rows_count, ITEM_CATEGORIES)
 
@@ -317,14 +328,13 @@ def test_get_returns_an_archived_category_with_its_transaction_categories(
     category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
     link(connection, groceries, category_id)
     archive_item_category(connection, category_id)
-    archived_at = archive_time(connection, category_id)
     response = client.get(f"{PATH}/{category_id}")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_category(
         category_id,
         "Snacks",
         [expected_reference(groceries, "Groceries")],
-        archived_at,
+        ARCHIVED_AT,
     )
 
 
@@ -442,7 +452,6 @@ def test_list_matches_links_whether_or_not_either_category_is_archived(
     link(connection, groceries, pantry)
     archive_item_category(connection, pantry)
     archive_transaction_category(connection, groceries)
-    archived_at = archive_time(connection, pantry)
     response = client.get(
         PATH, params={"transactionCategoryId": str(groceries), "archived": "all"}
     )
@@ -452,7 +461,7 @@ def test_list_matches_links_whether_or_not_either_category_is_archived(
     data = [with_parsed_archive_time(pantry_row), snacks_row]
     assert {**body, "data": data} == {
         "data": [
-            expected_list_row(pantry, "Pantry", archived_at),
+            expected_list_row(pantry, "Pantry", ARCHIVED_AT),
             expected_list_row(snacks, "Snacks"),
         ],
         "page": 1,
@@ -574,6 +583,23 @@ def test_update_archives_removed_links_and_unarchives_re_added_ones(
         (bills, None),
         (rent, None),
     }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_update_relinks_a_category_left_with_no_active_links(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    archive_transaction_category(connection, groceries)
+    response = put_category(
+        client, category_id, {"name": "Snacks", "transactionCategoryIds": [str(bills)]}
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_category(
+        category_id, "Snacks", [expected_reference(bills, "Bills")]
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -798,3 +824,245 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
     assert conflict["content"] == {
         "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
+
+
+# =============================
+# |   Archive and unarchive   |
+# =============================
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_returns_the_archived_category_with_its_transaction_categories(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    assert with_parsed_archive_time(response.json()) == expected_category(
+        category_id,
+        "Snacks",
+        [expected_reference(groceries, "Groceries")],
+        transaction_time(connection),
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_archives_the_active_items_and_sizes_at_the_categorys_archive_time(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    item_id = add_item(connection, DUMMY_USER_ID, category_id, "Crisps")
+    size_id = add_size(connection, item_id, "150", "g")
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    expected_archived_at = archive_time(connection, category_id)
+    assert item_archive_time(connection, item_id) == expected_archived_at
+    assert size_archive_time(connection, size_id) == expected_archived_at
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_leaves_other_categories_items_active(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    other_category_id = add_item_category(connection, DUMMY_USER_ID, "Drinks")
+    other_item_id = add_item(connection, DUMMY_USER_ID, other_category_id, "Cola")
+    other_size_id = add_size(connection, other_item_id, "2", "L")
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    assert item_archive_time(connection, other_item_id) is None
+    assert size_archive_time(connection, other_size_id) is None
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_leaves_archived_items_and_sizes_with_their_archive_time(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    archived_item_id = add_item(connection, DUMMY_USER_ID, category_id, "Crisps")
+    archived_item_size_id = add_size(connection, archived_item_id, "150", "g")
+    archive_size(connection, archived_item_size_id)
+    archive_item(connection, archived_item_id)
+    item_id = add_item(connection, DUMMY_USER_ID, category_id, "Nuts")
+    size_id = add_size(connection, item_id, "100", "g")
+    archived_size_id = add_size(connection, item_id, "200", "g")
+    archive_size(connection, archived_size_id)
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    expected_archived_at = archive_time(connection, category_id)
+    assert item_archive_time(connection, archived_item_id) == ARCHIVED_AT
+    assert size_archive_time(connection, archived_item_size_id) == ARCHIVED_AT
+    assert item_archive_time(connection, item_id) == expected_archived_at
+    assert size_archive_time(connection, size_id) == expected_archived_at
+    assert size_archive_time(connection, archived_size_id) == ARCHIVED_AT
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_leaves_the_categorys_links_as_they_are(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    link(connection, bills, category_id)
+    archive_link(connection, bills, category_id)
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    assert item_category_link_rows(connection, category_id) == {
+        (groceries, None),
+        (bills, ARCHIVED_AT),
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_archive_returns_an_archived_category_unchanged_with_its_items(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    item_id = add_item(connection, DUMMY_USER_ID, category_id, "Crisps")
+    size_id = add_size(connection, item_id, "150", "g")
+    archive_item_category(connection, category_id)
+    archive_size(connection, size_id)
+    archive_item(connection, item_id)
+    response = client.post(f"{PATH}/{category_id}/archive")
+    assert response.status_code == 200
+    assert with_parsed_archive_time(response.json()) == expected_category(
+        category_id, "Snacks", [], ARCHIVED_AT
+    )
+    assert archive_time(connection, category_id) == ARCHIVED_AT
+    assert item_archive_time(connection, item_id) == ARCHIVED_AT
+    assert size_archive_time(connection, size_id) == ARCHIVED_AT
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_returns_the_active_category_with_its_transaction_categories(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    archive_item_category(connection, category_id)
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert response.json() == expected_category(
+        category_id, "Snacks", [expected_reference(groceries, "Groceries")]
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_restores_the_items_and_sizes_archived_with_the_category(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    item_id = add_item(connection, DUMMY_USER_ID, category_id, "Crisps")
+    size_id = add_size(connection, item_id, "150", "g")
+    archive_item_category(connection, category_id)
+    archive_size(connection, size_id)
+    archive_item(connection, item_id)
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert item_archive_time(connection, item_id) is None
+    assert size_archive_time(connection, size_id) is None
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_leaves_items_and_sizes_archived_before_the_category(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    item_id = add_item(connection, DUMMY_USER_ID, category_id, "Crisps")
+    size_id = add_size(connection, item_id, "150", "g")
+    earlier_size_id = add_size(connection, item_id, "40", "g")
+    earlier_item_id = add_item(connection, DUMMY_USER_ID, category_id, "Nuts")
+    earlier_item_size_id = add_size(connection, earlier_item_id, "200", "g")
+    archive_size(connection, earlier_size_id, EARLIER)
+    archive_size(connection, earlier_item_size_id, EARLIER)
+    archive_item(connection, earlier_item_id, EARLIER)
+    archive_item_category(connection, category_id)
+    archive_size(connection, size_id)
+    archive_item(connection, item_id)
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert item_archive_time(connection, item_id) is None
+    assert size_archive_time(connection, size_id) is None
+    assert size_archive_time(connection, earlier_size_id) == EARLIER
+    assert item_archive_time(connection, earlier_item_id) == EARLIER
+    assert size_archive_time(connection, earlier_item_size_id) == EARLIER
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_leaves_other_categories_items_archived(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    other_category_id = add_item_category(connection, DUMMY_USER_ID, "Drinks")
+    other_item_id = add_item(connection, DUMMY_USER_ID, other_category_id, "Cola")
+    other_size_id = add_size(connection, other_item_id, "2", "L")
+    archive_item_category(connection, category_id)
+    archive_size(connection, other_size_id)
+    archive_item(connection, other_item_id)
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert item_archive_time(connection, other_item_id) == ARCHIVED_AT
+    assert size_archive_time(connection, other_size_id) == ARCHIVED_AT
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_leaves_the_categorys_links_as_they_are(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    link(connection, bills, category_id)
+    archive_link(connection, bills, category_id)
+    archive_item_category(connection, category_id)
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert item_category_link_rows(connection, category_id) == {
+        (groceries, None),
+        (bills, ARCHIVED_AT),
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_returns_an_active_category_unchanged(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert response.json() == expected_category(category_id, "Snacks", [])
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unarchive_accepts_a_category_with_no_active_links(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    archive_transaction_category(connection, groceries)
+    archive_item_category(connection, category_id)
+    response = client.post(f"{PATH}/{category_id}/unarchive")
+    assert response.status_code == 200
+    assert response.json() == expected_category(category_id, "Snacks", [])
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("action", ["archive", "unarchive"])
+def test_archive_actions_return_not_found_problem_for_another_users_category(
+    client: TestClient, alice: World, action: str
+) -> None:
+    response = client.post(f"{PATH}/{alice.item_category}/{action}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("action", ["archive", "unarchive"])
+def test_archive_actions_return_not_found_problem_for_a_malformed_id(
+    client: TestClient, action: str
+) -> None:
+    response = client.post(f"{PATH}/not-an-id/{action}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM

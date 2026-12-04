@@ -84,6 +84,40 @@ class ItemCategoryRepository(ABC):
         """
 
     @abstractmethod
+    def archive(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[ItemCategory, datetime] | None:
+        """Archive one of a user's active item categories, leaving its links.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to archive.
+
+        Returns:
+            The archived category and the time it was archived at, or ``None``
+            if the user has no active category with that id. The time is the
+            category's own ``archived_at``, returned separately in order to
+            guarantee type checkers a ``datetime`` and to match ``unarchive``.
+            The category's ``archived_at`` is typed ``datetime | None``, which
+            makes it unsuitable.
+        """
+
+    @abstractmethod
+    def unarchive(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[ItemCategory, datetime] | None:
+        """Unarchive one of a user's archived item categories, leaving its links.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to unarchive.
+
+        Returns:
+            The active category and the time it had been archived at, or
+            ``None`` if the user has no archived category with that id.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
     ) -> RecordPage[ItemCategory]:
@@ -243,6 +277,75 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
                 """)
             ).first()
         return None if row is None else self._item_category(row)
+
+    def archive(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[ItemCategory, datetime] | None:
+        """Archive one of a user's active item categories, leaving its links.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to archive.
+
+        Returns:
+            The archived category and the time it was archived at, or ``None``
+            if the user has no active category with that id. The time is the
+            category's own ``archived_at``, returned separately in order to
+            guarantee type checkers a ``datetime`` and to match ``unarchive``.
+            The category's ``archived_at`` is typed ``datetime | None``, which
+            makes it unsuitable.
+        """
+        row = self._connection.execute(
+            tstring(t"""
+                UPDATE item_categories
+                SET archived_at = now()
+                WHERE user_id = {user_id}
+                    AND id = {item_category_id}
+                    AND archived_at IS NULL
+                RETURNING id, name, archived_at
+            """)
+        ).first()
+        return None if row is None else (self._item_category(row), row.archived_at)
+
+    def unarchive(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[ItemCategory, datetime] | None:
+        """Unarchive one of a user's archived item categories, leaving its links.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to unarchive.
+
+        Returns:
+            The active category and the time it had been archived at, or
+            ``None`` if the user has no archived category with that id.
+        """
+        # Locking the category as it's found means that of two concurrent
+        # unarchives, only one finds it archived and returns its archive time.
+        row = self._connection.execute(
+            tstring(t"""
+                WITH archived_category AS (
+                    SELECT id, archived_at
+                    FROM item_categories
+                    WHERE user_id = {user_id}
+                        AND id = {item_category_id}
+                        AND archived_at IS NOT NULL
+                    FOR UPDATE
+                )
+                UPDATE item_categories
+                SET archived_at = NULL
+                FROM archived_category
+                WHERE item_categories.id = archived_category.id
+                RETURNING
+                    item_categories.id,
+                    item_categories.name,
+                    item_categories.archived_at,
+                    archived_category.archived_at AS previous_archived_at
+            """)
+        ).first()
+        if row is None:
+            return None
+        return self._item_category(row), row.previous_archived_at
 
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria

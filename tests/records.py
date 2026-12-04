@@ -30,12 +30,16 @@ class SizeUnit(StrEnum):
     PACK = "pack"
 
 
-# The time `archive_link` archives a link at, apart from the test's transaction
-# time, so a test can tell a link it archived from one a request archived.
+# The time `archive_link` and `archive_item_category` archive at, and that
+# `archive_item` and `archive_size` archive at by default, apart from the test's
+# transaction time, so a test can tell a record it archived from one a request
+# archived.
 ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
 
 # Tables for the helpers that read a record back from the table they're given.
 ITEM_CATEGORIES = text("item_categories")
+ITEM_SIZES = text("item_sizes")
+ITEMS = text("items")
 PAYEES = text("payees")
 TAGS = text("tags")
 TRANSACTION_CATEGORIES = text("transaction_categories")
@@ -154,12 +158,15 @@ def archive_transaction_category(connection: Connection, category: UUID) -> None
 
 
 def archive_item_category(connection: Connection, item_category: UUID) -> None:
-    """Archive an item category, leaving its links as they are."""
+    """Archive an item category, leaving its links and items as they are.
+
+    The category is archived at ``ARCHIVED_AT``.
+    """
     run(
         connection,
         tstring(t"""
             UPDATE item_categories
-            SET archived_at = now()
+            SET archived_at = {ARCHIVED_AT}
             WHERE id = {item_category}
         """),
     )
@@ -278,6 +285,23 @@ def add_item(
     return item
 
 
+def archive_item(
+    connection: Connection, item: UUID, archived_at: datetime = ARCHIVED_AT
+) -> None:
+    """Archive an item, leaving its sizes as they are.
+
+    The item is archived at ``ARCHIVED_AT`` unless another time is given.
+    """
+    run(
+        connection,
+        tstring(t"""
+            UPDATE items
+            SET archived_at = {archived_at}
+            WHERE id = {item}
+        """),
+    )
+
+
 def tag_item(connection: Connection, item: UUID, tag: UUID) -> None:
     """Give an item a tag."""
     run(
@@ -314,6 +338,23 @@ def add_size(connection: Connection, item: UUID, value: str, unit: str) -> UUID:
         """),
     )
     return size
+
+
+def archive_size(
+    connection: Connection, size: UUID, archived_at: datetime = ARCHIVED_AT
+) -> None:
+    """Archive one of an item's sizes.
+
+    The size is archived at ``ARCHIVED_AT`` unless another time is given.
+    """
+    run(
+        connection,
+        tstring(t"""
+            UPDATE item_sizes
+            SET archived_at = {archived_at}
+            WHERE id = {size}
+        """),
+    )
 
 
 def add_transaction(
@@ -372,9 +413,9 @@ def add_line(
 
 def table_archive_time(
     table: TextClause, connection: Connection, record: UUID
-) -> datetime:
-    """Return when a record in the table was archived."""
-    archived_at: datetime = one(
+) -> datetime | None:
+    """Return when a record in the table was archived, or ``None`` if it's active."""
+    archived_at: datetime | None = one(
         connection, tstring(t"SELECT archived_at FROM {table} WHERE id = {record}")
     )
     return archived_at
