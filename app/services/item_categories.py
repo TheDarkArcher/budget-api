@@ -249,6 +249,27 @@ def unarchive_item_category(
     return with_links(item_category_repo, user_id, category)
 
 
+def delete_item_category(
+    item_category_repo: ItemCategoryRepository, user_id: UUID, category_id: UUID
+) -> None:
+    """Delete one of a user's item categories, archived or not.
+
+    Its transaction category links are deleted with it.
+
+    Args:
+        item_category_repo: The repository the category is stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to delete.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+        InUseError: If an item uses the category, archived or not.
+    """
+    if not item_category_repo.delete(user_id, category_id):
+        raise NotFoundError
+
+
 def with_links(
     item_category_repo: ItemCategoryRepository, user_id: UUID, category: ItemCategory
 ) -> ItemCategoryWithLinks:

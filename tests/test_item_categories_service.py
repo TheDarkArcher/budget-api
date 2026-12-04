@@ -29,6 +29,7 @@ from app.services.item_categories import (
     ItemCategoryNameConflictError,
     archive_item_category,
     create_item_category,
+    delete_item_category,
     get_item_category,
     list_item_categories,
     unarchive_item_category,
@@ -639,3 +640,27 @@ def test_unarchive_item_category_raises_not_found_for_another_users_category(
             fake_item_category_repo, fake_item_repo, USER_ID, category.id
         )
     assert fake_item_category_repo.get(OTHER_USER_ID, category.id) == category
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_item_category_removes_the_users_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks")
+    delete_item_category(fake_item_category_repo, USER_ID, category.id)
+    assert fake_item_category_repo.item_categories == {}
+
+
+def test_delete_item_category_raises_not_found_for_another_users_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks", OTHER_USER_ID)
+    with pytest.raises(NotFoundError):
+        delete_item_category(fake_item_category_repo, USER_ID, category.id)
+    assert fake_item_category_repo.item_categories == {
+        category.id: (OTHER_USER_ID, category)
+    }

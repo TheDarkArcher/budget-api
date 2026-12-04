@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
+    IN_USE_ITEM_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
     body_validation_problem,
@@ -1066,3 +1067,90 @@ def test_archive_actions_return_not_found_problem_for_a_malformed_id(
     response = client.post(f"{PATH}/not-an-id/{action}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_the_category(
+    client: TestClient, connection: Connection
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    response = client.delete(f"{PATH}/{category_id}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert categories_count(connection) == 0
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_the_categorys_links(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills")
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    link(connection, bills, category_id)
+    archive_link(connection, bills, category_id)
+    response = client.delete(f"{PATH}/{category_id}")
+    assert response.status_code == 204
+    assert item_category_link_rows(connection, category_id) == set()
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_removes_the_links_of_an_archived_category(
+    client: TestClient, connection: Connection, groceries: UUID
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    link(connection, groceries, category_id)
+    archive_item_category(connection, category_id)
+    response = client.delete(f"{PATH}/{category_id}")
+    assert response.status_code == 204
+    assert item_category_link_rows(connection, category_id) == set()
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "archived", [pytest.param(False, id="active"), pytest.param(True, id="archived")]
+)
+def test_delete_returns_in_use_problem_for_a_category_an_item_uses(
+    client: TestClient, connection: Connection, archived: bool
+) -> None:
+    category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks")
+    item_id = add_item(
+        connection, DUMMY_USER_ID, category_id, "Crisps", archived=archived
+    )
+    add_size(connection, item_id, "150", "g", archived=archived)
+    response = client.delete(f"{PATH}/{category_id}")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == IN_USE_ITEM_PROBLEM
+    assert categories_count(connection) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_another_users_category(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    response = client.delete(f"{PATH}/{alice.item_category}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+    assert categories_count(connection, alice.user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.delete(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    conflict = paths[f"{PATH}/{{itemCategoryId}}"]["delete"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }
