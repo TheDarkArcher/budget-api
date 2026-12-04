@@ -14,6 +14,7 @@ from app.repositories.item_categories import (
     ItemCategoryRepository,
     SQLItemCategoryRepository,
 )
+from app.repositories.items import ItemRepository, SQLItemRepository
 from app.repositories.payees import PayeeRepository, SQLPayeeRepository
 from app.repositories.tags import SQLTagRepository, TagRepository
 from app.repositories.transaction_categories import (
@@ -74,6 +75,21 @@ def get_item_category_repository(connection: ConnectionDep) -> ItemCategoryRepos
 ItemCategoryRepositoryDep = Annotated[
     ItemCategoryRepository, Depends(get_item_category_repository)
 ]
+
+
+def get_item_repository(connection: ConnectionDep) -> ItemRepository:
+    """Provide the item repository for one request.
+
+    Args:
+        connection: The request's database connection.
+
+    Returns:
+        An item repository on that connection.
+    """
+    return SQLItemRepository(connection)
+
+
+ItemRepositoryDep = Annotated[ItemRepository, Depends(get_item_repository)]
 
 
 def get_payee_repository(connection: ConnectionDep) -> PayeeRepository:

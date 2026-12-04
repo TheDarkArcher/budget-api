@@ -17,6 +17,7 @@ from app.domain.item_categories import (
 )
 from app.domain.lists import RecordPage
 from app.repositories.item_categories import ItemCategoryRepository
+from app.repositories.items import ItemRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
 
 
@@ -177,6 +178,75 @@ def update_item_category(
         user_id, category_id, transaction_category_ids
     )
     return with_links(item_category_repo, user_id, updated)
+
+
+def archive_item_category(
+    item_category_repo: ItemCategoryRepository,
+    item_repo: ItemRepository,
+    user_id: UUID,
+    category_id: UUID,
+) -> ItemCategoryWithLinks:
+    """Archive one of a user's item categories, with its active items and sizes.
+
+    The items and sizes are archived at the category's archive time. An
+    archived category is left unchanged, with no cascade. Links are left as
+    they are.
+
+    Args:
+        item_category_repo: The repository the category is stored in.
+        item_repo: The repository the category's items are stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to archive.
+
+    Returns:
+        The archived category, with the transaction categories it's linked to.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+    """
+    archived = item_category_repo.archive(user_id, category_id)
+    # The repository archives only an active category, so any other is looked up.
+    if archived is None:
+        return get_item_category(item_category_repo, user_id, category_id)
+    category, archived_at = archived
+    item_repo.archive_in_category(user_id, category_id, archived_at)
+    return with_links(item_category_repo, user_id, category)
+
+
+def unarchive_item_category(
+    item_category_repo: ItemCategoryRepository,
+    item_repo: ItemRepository,
+    user_id: UUID,
+    category_id: UUID,
+) -> ItemCategoryWithLinks:
+    """Unarchive one of a user's item categories, with what was archived with it.
+
+    Only the items and sizes archived at the category's archive time are
+    unarchived. An active category is left unchanged, with no cascade. Links
+    are left as they are, so a category can be unarchived with none active.
+
+    Args:
+        item_category_repo: The repository the category is stored in.
+        item_repo: The repository the category's items are stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to unarchive.
+
+    Returns:
+        The active category, with the transaction categories it's linked to.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+    """
+    unarchived = item_category_repo.unarchive(user_id, category_id)
+    # The repository unarchives only an archived category, so any other is
+    # looked up.
+    if unarchived is None:
+        return get_item_category(item_category_repo, user_id, category_id)
+    category, archived_at = unarchived
+    item_repo.unarchive_in_category(user_id, category_id, archived_at)
+    return with_links(item_category_repo, user_id, category)
 
 
 def with_links(

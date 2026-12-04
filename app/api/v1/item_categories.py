@@ -10,6 +10,7 @@ from app.api.dependencies import (
     CurrentUserDep,
     IdempotentCreateDep,
     ItemCategoryRepositoryDep,
+    ItemRepositoryDep,
     TransactionCategoryRepositoryDep,
 )
 from app.api.idempotency import NewRecord
@@ -242,6 +243,78 @@ def update_item_category(
         raise invalid_reference_problem(error, body.transaction_category_ids) from error
     except item_categories.ItemCategoryNameConflictError as error:
         raise name_conflict_problem(error) from error
+    return ItemCategoryResponse.from_item_category(category)
+
+
+@router.post(
+    "/{itemCategoryId}/archive",
+    operation_id="archiveItemCategory",
+    summary="Archive an item category",
+    description="Archive one of the current user's item categories, which hides"
+    " it from lists by default. Its active items and their active sizes are"
+    " archived with it, with the same `archivedAt`. Its links to transaction"
+    " categories are left as they are. Archiving an archived item category"
+    " changes nothing and archives none of its items, so its `archivedAt` keeps"
+    " its first value and the request is safe to repeat.",
+    response_description="The archived item category",
+    responses={404: ITEM_CATEGORY_NOT_FOUND},
+)
+def archive_item_category(
+    category_id: ItemCategoryIdPath,
+    item_category_repo: ItemCategoryRepositoryDep,
+    item_repo: ItemRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemCategoryResponse:
+    """Archive one of the current user's item categories, with its active items.
+
+    Args:
+        category_id: The id of the item category to archive.
+        item_category_repo: The repository the category is stored in.
+        item_repo: The repository the category's items are stored in.
+        user: The current user.
+
+    Returns:
+        The archived item category.
+    """
+    category = item_categories.archive_item_category(
+        item_category_repo, item_repo, user.id, category_id
+    )
+    return ItemCategoryResponse.from_item_category(category)
+
+
+@router.post(
+    "/{itemCategoryId}/unarchive",
+    operation_id="unarchiveItemCategory",
+    summary="Unarchive an item category",
+    description="Unarchive one of the current user's item categories, along with"
+    " the items and sizes archived with it. Items and sizes archived on their own"
+    " stay archived. An item category whose transaction categories are all"
+    " archived can be unarchived, and lists none until one is unarchived or an"
+    " update links another. Unarchiving an active item category changes nothing,"
+    " so the request is safe to repeat.",
+    response_description="The active item category",
+    responses={404: ITEM_CATEGORY_NOT_FOUND},
+)
+def unarchive_item_category(
+    category_id: ItemCategoryIdPath,
+    item_category_repo: ItemCategoryRepositoryDep,
+    item_repo: ItemRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemCategoryResponse:
+    """Unarchive one of the current user's item categories, restoring its items.
+
+    Args:
+        category_id: The id of the item category to unarchive.
+        item_category_repo: The repository the category is stored in.
+        item_repo: The repository the category's items are stored in.
+        user: The current user.
+
+    Returns:
+        The active item category.
+    """
+    category = item_categories.unarchive_item_category(
+        item_category_repo, item_repo, user.id, category_id
+    )
     return ItemCategoryResponse.from_item_category(category)
 
 

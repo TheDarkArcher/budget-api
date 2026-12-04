@@ -18,6 +18,7 @@ from app.domain.transaction_categories import (
 )
 from app.domain.users import User
 from app.repositories.item_categories import ItemCategoryRepository
+from app.repositories.items import ItemRepository
 from app.repositories.payees import PayeeRepository
 from app.repositories.tags import TagRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
@@ -265,7 +266,8 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     category ids. Refuses a name the user already has, ignoring case, as the
     database does. Reads the linked transaction categories from the fake
     transaction category repository it's given. Refuses renaming an archived
-    category, as the database does, and archives links at ``now``.
+    category, as the database does, and archives categories and links at
+    ``now``.
     Lists every one of the user's categories on one page, recording the
     criteria it was given rather than applying them.
     """
@@ -314,6 +316,26 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         updated = replace(category, name=name)
         self.item_categories[item_category_id] = (user_id, updated)
         return updated
+
+    def archive(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[ItemCategory, datetime] | None:
+        category = self.get(user_id, item_category_id)
+        if category is None or category.archived_at is not None:
+            return None
+        archived = replace(category, archived_at=self.now)
+        self.item_categories[item_category_id] = (user_id, archived)
+        return archived, self.now
+
+    def unarchive(
+        self, user_id: UUID, item_category_id: UUID
+    ) -> tuple[ItemCategory, datetime] | None:
+        category = self.get(user_id, item_category_id)
+        if category is None or category.archived_at is None:
+            return None
+        unarchived = replace(category, archived_at=None)
+        self.item_categories[item_category_id] = (user_id, unarchived)
+        return unarchived, category.archived_at
 
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
@@ -370,6 +392,49 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
                 self.links[linked_id, transaction_category_id] = self.now
         for transaction_category_id in wanted:
             self.links[item_category_id, transaction_category_id] = None
+
+
+class FakeItemRepository(ItemRepository):
+    """Keeps items and their sizes in memory, by id, with their archive times.
+
+    Keeps each item with its owner's id and its item category's id, and each
+    size with its item's id. Archives and unarchives a category's items and
+    their sizes as the database does.
+    """
+
+    def __init__(self) -> None:
+        self.items: dict[UUID, tuple[UUID, UUID, datetime | None]] = {}
+        self.sizes: dict[UUID, tuple[UUID, datetime | None]] = {}
+
+    def archive_in_category(
+        self, user_id: UUID, item_category_id: UUID, archived_at: datetime
+    ) -> None:
+        self._move_archive_times(user_id, item_category_id, None, archived_at)
+
+    def unarchive_in_category(
+        self, user_id: UUID, item_category_id: UUID, archived_at: datetime
+    ) -> None:
+        self._move_archive_times(user_id, item_category_id, archived_at, None)
+
+    def _move_archive_times(
+        self,
+        user_id: UUID,
+        item_category_id: UUID,
+        old: datetime | None,
+        new: datetime | None,
+    ) -> None:
+        item_ids = {
+            item_id
+            for item_id, (owner, category_id, archived_at) in self.items.items()
+            if owner == user_id
+            and category_id == item_category_id
+            and archived_at == old
+        }
+        for size_id, (item_id, archived_at) in self.sizes.items():
+            if item_id in item_ids and archived_at == old:
+                self.sizes[size_id] = (item_id, new)
+        for item_id in item_ids:
+            self.items[item_id] = (user_id, item_category_id, new)
 
 
 class FakeUserRepository(UserRepository):

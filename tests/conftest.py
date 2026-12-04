@@ -9,6 +9,7 @@ from alembic import command
 from alembic.config import Config
 from fakes import (
     FakeItemCategoryRepository,
+    FakeItemRepository,
     FakePayeeRepository,
     FakeTagRepository,
     FakeTransactionCategoryRepository,
@@ -140,6 +141,11 @@ def fake_item_category_repo(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> FakeItemCategoryRepository:
     return FakeItemCategoryRepository(fake_transaction_category_repo)
+
+
+@pytest.fixture
+def fake_item_repo() -> FakeItemRepository:
+    return FakeItemRepository()
 
 
 @pytest.fixture

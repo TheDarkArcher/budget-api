@@ -2,10 +2,14 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
-from fakes import FakeItemCategoryRepository, FakeTransactionCategoryRepository
+from fakes import (
+    FakeItemCategoryRepository,
+    FakeItemRepository,
+    FakeTransactionCategoryRepository,
+)
 
 from app.core.errors import (
     ArchivedError,
@@ -23,9 +27,11 @@ from app.domain.references import Reference
 from app.domain.transaction_categories import CategoryType, TransactionCategory
 from app.services.item_categories import (
     ItemCategoryNameConflictError,
+    archive_item_category,
     create_item_category,
     get_item_category,
     list_item_categories,
+    unarchive_item_category,
     update_item_category,
 )
 
@@ -38,6 +44,7 @@ USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
 OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
 UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
 ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
+EARLIER = datetime(2026, 10, 1, tzinfo=UTC)
 CRITERIA = ItemCategoryCriteria(
     q="snack",
     archived=ArchivedFilter.ALL,
@@ -77,9 +84,38 @@ def add_item_category(
 ) -> ItemCategory:
     category = fake_item_category_repo.create(user_id, name)
     if archived:
-        category = replace(category, archived_at=ARCHIVED_AT)
-        fake_item_category_repo.item_categories[category.id] = (user_id, category)
+        category = archive_category(fake_item_category_repo, category, user_id)
     return category
+
+
+def archive_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    category: ItemCategory,
+    user_id: UUID = USER_ID,
+) -> ItemCategory:
+    archived = replace(category, archived_at=ARCHIVED_AT)
+    fake_item_category_repo.item_categories[category.id] = (user_id, archived)
+    return archived
+
+
+def add_item(
+    fake_item_repo: FakeItemRepository,
+    item_category: ItemCategory,
+    archived_at: datetime | None = None,
+) -> UUID:
+    item_id = uuid4()
+    fake_item_repo.items[item_id] = (USER_ID, item_category.id, archived_at)
+    return item_id
+
+
+def add_size(
+    fake_item_repo: FakeItemRepository,
+    item_id: UUID,
+    archived_at: datetime | None = None,
+) -> UUID:
+    size_id = uuid4()
+    fake_item_repo.sizes[size_id] = (item_id, archived_at)
+    return size_id
 
 
 @pytest.fixture
@@ -412,3 +448,194 @@ def test_update_item_category_raises_not_found_for_an_unknown_id(
             "Treats",
             [groceries.id],
         )
+
+
+# =============================
+# |   Archive and unarchive   |
+# =============================
+
+
+def test_archive_item_category_returns_it_with_its_transaction_categories(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+    groceries: TransactionCategory,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks")
+    fake_item_category_repo.set_transaction_categories(
+        USER_ID, category.id, [groceries.id]
+    )
+    archived = archive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    expected = replace(category, archived_at=fake_item_category_repo.now)
+    assert archived == ItemCategoryWithLinks(
+        expected, (Reference(id=groceries.id, name="Groceries", archived_at=None),)
+    )
+    assert fake_item_category_repo.get(USER_ID, category.id) == expected
+
+
+def test_archive_item_category_archives_active_items_and_sizes_at_its_archive_time(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks")
+    item_id = add_item(fake_item_repo, category)
+    size_id = add_size(fake_item_repo, item_id)
+    archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
+    expected_archived_at = fake_item_category_repo.now
+    assert fake_item_repo.items == {
+        item_id: (USER_ID, category.id, expected_archived_at)
+    }
+    assert fake_item_repo.sizes == {size_id: (item_id, expected_archived_at)}
+
+
+def test_archive_item_category_leaves_other_categories_items_active(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks")
+    other_category = add_item_category(fake_item_category_repo, "Drinks")
+    other_item_id = add_item(fake_item_repo, other_category)
+    other_size_id = add_size(fake_item_repo, other_item_id)
+    archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
+    assert fake_item_repo.items == {other_item_id: (USER_ID, other_category.id, None)}
+    assert fake_item_repo.sizes == {other_size_id: (other_item_id, None)}
+
+
+def test_archive_item_category_leaves_archived_items_and_sizes_with_their_archive_time(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks")
+    archived_item_id = add_item(fake_item_repo, category, EARLIER)
+    archived_item_size_id = add_size(fake_item_repo, archived_item_id, EARLIER)
+    item_id = add_item(fake_item_repo, category)
+    size_id = add_size(fake_item_repo, item_id)
+    archived_size_id = add_size(fake_item_repo, item_id, EARLIER)
+    archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
+    expected_archived_at = fake_item_category_repo.now
+    assert fake_item_repo.items == {
+        archived_item_id: (USER_ID, category.id, EARLIER),
+        item_id: (USER_ID, category.id, expected_archived_at),
+    }
+    assert fake_item_repo.sizes == {
+        archived_item_size_id: (archived_item_id, EARLIER),
+        size_id: (item_id, expected_archived_at),
+        archived_size_id: (item_id, EARLIER),
+    }
+
+
+def test_archive_item_category_leaves_an_archived_category_and_its_items_unchanged(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks", archived=True)
+    item_id = add_item(fake_item_repo, category, ARCHIVED_AT)
+    size_id = add_size(fake_item_repo, item_id, ARCHIVED_AT)
+    archived = archive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    assert archived == ItemCategoryWithLinks(category, ())
+    assert fake_item_category_repo.get(USER_ID, category.id) == category
+    assert fake_item_repo.items == {item_id: (USER_ID, category.id, ARCHIVED_AT)}
+    assert fake_item_repo.sizes == {size_id: (item_id, ARCHIVED_AT)}
+
+
+def test_archive_item_category_raises_not_found_for_another_users_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks", OTHER_USER_ID)
+    with pytest.raises(NotFoundError):
+        archive_item_category(
+            fake_item_category_repo, fake_item_repo, USER_ID, category.id
+        )
+    assert fake_item_category_repo.get(OTHER_USER_ID, category.id) == category
+
+
+def test_unarchive_item_category_returns_it_with_its_transaction_categories(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+    groceries: TransactionCategory,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks")
+    fake_item_category_repo.set_transaction_categories(
+        USER_ID, category.id, [groceries.id]
+    )
+    category = archive_category(fake_item_category_repo, category)
+    unarchived = unarchive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    expected = replace(category, archived_at=None)
+    assert unarchived == ItemCategoryWithLinks(
+        expected, (Reference(id=groceries.id, name="Groceries", archived_at=None),)
+    )
+    assert fake_item_category_repo.get(USER_ID, category.id) == expected
+
+
+def test_unarchive_item_category_restores_the_items_and_sizes_archived_with_it(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks", archived=True)
+    item_id = add_item(fake_item_repo, category, ARCHIVED_AT)
+    size_id = add_size(fake_item_repo, item_id, ARCHIVED_AT)
+    unarchive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    assert fake_item_repo.items == {item_id: (USER_ID, category.id, None)}
+    assert fake_item_repo.sizes == {size_id: (item_id, None)}
+
+
+def test_unarchive_item_category_leaves_items_and_sizes_archived_before_it(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks", archived=True)
+    item_id = add_item(fake_item_repo, category, ARCHIVED_AT)
+    size_id = add_size(fake_item_repo, item_id, ARCHIVED_AT)
+    earlier_size_id = add_size(fake_item_repo, item_id, EARLIER)
+    earlier_item_id = add_item(fake_item_repo, category, EARLIER)
+    earlier_item_size_id = add_size(fake_item_repo, earlier_item_id, EARLIER)
+    unarchive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    assert fake_item_repo.items == {
+        item_id: (USER_ID, category.id, None),
+        earlier_item_id: (USER_ID, category.id, EARLIER),
+    }
+    assert fake_item_repo.sizes == {
+        size_id: (item_id, None),
+        earlier_size_id: (item_id, EARLIER),
+        earlier_item_size_id: (earlier_item_id, EARLIER),
+    }
+
+
+def test_unarchive_item_category_leaves_an_active_category_unchanged(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(fake_item_category_repo, "Snacks")
+    item_id = add_item(fake_item_repo, category, EARLIER)
+    size_id = add_size(fake_item_repo, item_id, EARLIER)
+    unarchived = unarchive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    assert unarchived == ItemCategoryWithLinks(category, ())
+    assert fake_item_category_repo.get(USER_ID, category.id) == category
+    assert fake_item_repo.items == {item_id: (USER_ID, category.id, EARLIER)}
+    assert fake_item_repo.sizes == {size_id: (item_id, EARLIER)}
+
+
+def test_unarchive_item_category_raises_not_found_for_another_users_category(
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = add_item_category(
+        fake_item_category_repo, "Snacks", OTHER_USER_ID, archived=True
+    )
+    with pytest.raises(NotFoundError):
+        unarchive_item_category(
+            fake_item_category_repo, fake_item_repo, USER_ID, category.id
+        )
+    assert fake_item_category_repo.get(OTHER_USER_ID, category.id) == category
