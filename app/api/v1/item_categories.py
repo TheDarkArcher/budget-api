@@ -246,6 +246,38 @@ def update_item_category(
     return ItemCategoryResponse.from_item_category(category)
 
 
+@router.delete(
+    "/{itemCategoryId}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="deleteItemCategory",
+    summary="Delete an item category",
+    description="Delete one of the current user's item categories, archived or"
+    " not, along with its links to transaction categories. An item category that"
+    " an item uses, archived or not, can't be deleted; archive it instead.",
+    response_description="The item category was deleted",
+    responses={
+        404: ITEM_CATEGORY_NOT_FOUND,
+        409: documented_problem(
+            "An item uses the item category, archived or not"
+            " (`/problems/in-use/item`), so it can't be deleted; archive it instead"
+        ),
+    },
+)
+def delete_item_category(
+    category_id: ItemCategoryIdPath,
+    item_category_repo: ItemCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> None:
+    """Delete one of the current user's item categories, archived or not.
+
+    Args:
+        category_id: The id of the item category to delete.
+        item_category_repo: The repository the category is stored in.
+        user: The current user.
+    """
+    item_categories.delete_item_category(item_category_repo, user.id, category_id)
+
+
 @router.post(
     "/{itemCategoryId}/archive",
     operation_id="archiveItemCategory",

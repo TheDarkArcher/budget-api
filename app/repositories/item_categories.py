@@ -118,6 +118,22 @@ class ItemCategoryRepository(ABC):
         """
 
     @abstractmethod
+    def delete(self, user_id: UUID, item_category_id: UUID) -> bool:
+        """Delete one of a user's item categories, archived or not, with its links.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to delete.
+
+        Returns:
+            Whether the category was deleted, which it isn't if the user has no
+            category with that id.
+
+        Raises:
+            InUseError: If an item uses the category, archived or not.
+        """
+
+    @abstractmethod
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
     ) -> RecordPage[ItemCategory]:
@@ -346,6 +362,30 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
         if row is None:
             return None
         return self._item_category(row), row.previous_archived_at
+
+    def delete(self, user_id: UUID, item_category_id: UUID) -> bool:
+        """Delete one of a user's item categories, archived or not, with its links.
+
+        Args:
+            user_id: The id of the user who owns the category.
+            item_category_id: The id of the category to delete.
+
+        Returns:
+            Whether the category was deleted, which it isn't if the user has no
+            category with that id.
+
+        Raises:
+            InUseError: If an item uses the category, archived or not.
+        """
+        with translate_sql_constraint_errors(self._connection):
+            row = self._connection.execute(
+                tstring(t"""
+                    DELETE FROM item_categories
+                    WHERE user_id = {user_id} AND id = {item_category_id}
+                    RETURNING id
+                """)
+            ).first()
+        return row is not None
 
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria

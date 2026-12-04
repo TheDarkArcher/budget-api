@@ -42,6 +42,13 @@ IN_USE_TRANSACTION_PROBLEM = {
     "detail": "A transaction uses the record, so it can't be deleted;"
     " archive it instead.",
 }
+# The body of every 409 for deleting an item category an item uses.
+IN_USE_ITEM_PROBLEM = {
+    "type": "/problems/in-use/item",
+    "title": "In use by an item",
+    "status": 409,
+    "detail": "An item uses the record, so it can't be deleted; archive it instead.",
+}
 # The body of every 409 for deleting an active transaction category linked to an
 # active item category.
 IN_USE_ITEM_CATEGORY_PROBLEM = {

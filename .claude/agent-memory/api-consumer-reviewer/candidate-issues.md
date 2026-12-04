@@ -30,6 +30,14 @@ Open:
   and the `oneOf` 422s on every write that takes ids, so don't raise it again
   until those `oneOf` 422s are in the contract.
 
+- `DELETE /item-categories/{itemCategoryId}` 409 `/problems/in-use/item`
+  doesn't say how to find the blocking items, while the transaction category
+  delete 409 names its filter (`GET /item-categories?transactionCategoryId=`)
+  for its item-category case. Suggestion. Seen in 1 review (2026-12-04).
+  Deferred: `GET /items` doesn't exist yet, and the maintainer will add the
+  hint (`GET /items?itemCategoryId=` with `archived=all`) once the item list
+  endpoint is built, so don't raise it again until then.
+
 Accepted (don't raise again), from reviews of the 8.7 "Request bodies" and
 "Query parameters" rules:
 

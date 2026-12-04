@@ -30,10 +30,10 @@ class SizeUnit(StrEnum):
     PACK = "pack"
 
 
-# The time `archive_link` and `archive_item_category` archive at, and that
-# `archive_item` and `archive_size` archive at by default, apart from the test's
-# transaction time, so a test can tell a record it archived from one a request
-# archived.
+# The time `archive_link`, `archive_item_category` and the `archived` option of
+# `add_item` and `add_size` archive at, and that `archive_item` and `archive_size`
+# archive at by default, apart from the test's transaction time, so a test can
+# tell a record it archived from one a request archived.
 ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
 
 # Tables for the helpers that read a record back from the table they're given.
@@ -263,21 +263,31 @@ def add_tag(connection: Connection, user: UUID, name: str) -> UUID:
 
 
 def add_item(
-    connection: Connection, user: UUID, item_category: UUID, name: str
+    connection: Connection,
+    user: UUID,
+    item_category: UUID,
+    name: str,
+    *,
+    archived: bool = False,
 ) -> UUID:
-    """Insert an item in an item category and return its id."""
+    """Insert an item in an item category and return its id.
+
+    An archived item is archived at ``ARCHIVED_AT``.
+    """
     item: UUID = one(
         connection,
         tstring(t"""
             INSERT INTO items (
                 user_id,
                 name,
-                item_category_id
+                item_category_id,
+                archived_at
             )
             VALUES (
                 {user},
                 {name},
-                {item_category}
+                {item_category},
+                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
             )
             RETURNING id
         """),
@@ -319,20 +329,27 @@ def tag_item(connection: Connection, item: UUID, tag: UUID) -> None:
     )
 
 
-def add_size(connection: Connection, item: UUID, value: str, unit: str) -> UUID:
-    """Insert one of an item's sizes and return its id."""
+def add_size(
+    connection: Connection, item: UUID, value: str, unit: str, *, archived: bool = False
+) -> UUID:
+    """Insert one of an item's sizes and return its id.
+
+    An archived size is archived at ``ARCHIVED_AT``.
+    """
     size: UUID = one(
         connection,
         tstring(t"""
             INSERT INTO item_sizes (
                 item_id,
                 size_value,
-                size_unit
+                size_unit,
+                archived_at
             )
             VALUES (
                 {item},
                 {Decimal(value)},
-                {SizeUnit(unit)}
+                {SizeUnit(unit)},
+                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
             )
             RETURNING id
         """),

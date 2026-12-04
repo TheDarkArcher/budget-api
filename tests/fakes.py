@@ -337,6 +337,12 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         self.item_categories[item_category_id] = (user_id, unarchived)
         return unarchived, category.archived_at
 
+    def delete(self, user_id: UUID, item_category_id: UUID) -> bool:
+        if self.get(user_id, item_category_id) is None:
+            return False
+        del self.item_categories[item_category_id]
+        return True
+
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
     ) -> RecordPage[ItemCategory]:
