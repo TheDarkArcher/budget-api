@@ -39,7 +39,7 @@ def create_payee(payee_repo: PayeeRepository, user_id: UUID, name: str) -> Payee
     try:
         return payee_repo.create(user_id, name)
     except NameConflictError as error:
-        raise name_conflict(payee_repo, user_id, name, error) from error
+        raise _name_conflict(payee_repo, user_id, name, error) from error
 
 
 def get_payee(payee_repo: PayeeRepository, user_id: UUID, payee_id: UUID) -> Payee:
@@ -107,7 +107,7 @@ def update_payee(
     try:
         updated = payee_repo.update(user_id, payee_id, name)
     except NameConflictError as error:
-        raise name_conflict(payee_repo, user_id, name, error) from error
+        raise _name_conflict(payee_repo, user_id, name, error) from error
     # A payee deleted since it was found is reported as not found.
     if updated is None:
         raise NotFoundError
@@ -173,7 +173,7 @@ def delete_payee(payee_repo: PayeeRepository, user_id: UUID, payee_id: UUID) -> 
         raise NotFoundError
 
 
-def name_conflict(
+def _name_conflict(
     payee_repo: PayeeRepository,
     user_id: UUID,
     name: str,

@@ -77,7 +77,7 @@ def _start(name: str, check: HealthCheck) -> Future[None]:
     return future
 
 
-async def run_check(name: str, check: HealthCheck) -> CheckResult:
+async def _run_check(name: str, check: HealthCheck) -> CheckResult:
     """Run one check in its own thread, with a deadline.
 
     If an earlier run of the same check is still in progress, it is
@@ -134,7 +134,7 @@ async def get_readiness(checks: Mapping[str, HealthCheck]) -> ReadinessResponse:
         The overall readiness, which is ``ok`` only if every check is ``ok``.
     """
     names = list(checks)
-    results = await asyncio.gather(*(run_check(name, checks[name]) for name in names))
+    results = await asyncio.gather(*(_run_check(name, checks[name]) for name in names))
     healthy = all(result.status is HealthStatus.OK for result in results)
     return ReadinessResponse(
         status=HealthStatus.OK if healthy else HealthStatus.ERROR,
@@ -145,7 +145,7 @@ async def get_readiness(checks: Mapping[str, HealthCheck]) -> ReadinessResponse:
 
 
 @health_check("database")
-def check_database() -> None:
+def _check_database() -> None:
     """Check that the database answers within the timeout.
 
     Raises:

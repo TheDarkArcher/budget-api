@@ -39,7 +39,7 @@ def create_tag(tag_repo: TagRepository, user_id: UUID, name: str) -> Tag:
     try:
         return tag_repo.create(user_id, name)
     except NameConflictError as error:
-        raise name_conflict(tag_repo, user_id, name, error) from error
+        raise _name_conflict(tag_repo, user_id, name, error) from error
 
 
 def get_tag(tag_repo: TagRepository, user_id: UUID, tag_id: UUID) -> Tag:
@@ -102,7 +102,7 @@ def update_tag(tag_repo: TagRepository, user_id: UUID, tag_id: UUID, name: str) 
     try:
         updated = tag_repo.update(user_id, tag_id, name)
     except NameConflictError as error:
-        raise name_conflict(tag_repo, user_id, name, error) from error
+        raise _name_conflict(tag_repo, user_id, name, error) from error
     if updated is None:
         raise NotFoundError
     return updated
@@ -124,7 +124,7 @@ def delete_tag(tag_repo: TagRepository, user_id: UUID, tag_id: UUID) -> None:
         raise NotFoundError
 
 
-def name_conflict(
+def _name_conflict(
     tag_repo: TagRepository,
     user_id: UUID,
     name: str,

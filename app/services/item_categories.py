@@ -67,17 +67,17 @@ def create_item_category(
         ItemCategoryNameConflictError: If the user has another item category
             with the name, ignoring case, archived or not.
     """
-    check_transaction_categories(
+    _check_transaction_categories(
         transaction_category_repo, user_id, transaction_category_ids
     )
     try:
         category = item_category_repo.create(user_id, name)
     except NameConflictError as error:
-        raise name_conflict(item_category_repo, user_id, name, error) from error
+        raise _name_conflict(item_category_repo, user_id, name, error) from error
     item_category_repo.set_transaction_categories(
         user_id, category.id, transaction_category_ids
     )
-    return with_links(item_category_repo, user_id, category)
+    return _with_links(item_category_repo, user_id, category)
 
 
 def get_item_category(
@@ -100,7 +100,7 @@ def get_item_category(
     category = item_category_repo.get(user_id, category_id)
     if category is None:
         raise NotFoundError
-    return with_links(item_category_repo, user_id, category)
+    return _with_links(item_category_repo, user_id, category)
 
 
 def list_item_categories(
@@ -164,20 +164,20 @@ def update_item_category(
         raise NotFoundError
     if category.archived_at is not None:
         raise ArchivedError
-    check_transaction_categories(
+    _check_transaction_categories(
         transaction_category_repo, user_id, transaction_category_ids
     )
     try:
         updated = item_category_repo.update(user_id, category_id, name)
     except NameConflictError as error:
-        raise name_conflict(item_category_repo, user_id, name, error) from error
+        raise _name_conflict(item_category_repo, user_id, name, error) from error
     # A category deleted since it was found is reported as not found.
     if updated is None:
         raise NotFoundError
     item_category_repo.set_transaction_categories(
         user_id, category_id, transaction_category_ids
     )
-    return with_links(item_category_repo, user_id, updated)
+    return _with_links(item_category_repo, user_id, updated)
 
 
 def archive_item_category(
@@ -211,7 +211,7 @@ def archive_item_category(
         return get_item_category(item_category_repo, user_id, category_id)
     category, archived_at = archived
     item_repo.archive_in_category(user_id, category_id, archived_at)
-    return with_links(item_category_repo, user_id, category)
+    return _with_links(item_category_repo, user_id, category)
 
 
 def unarchive_item_category(
@@ -246,7 +246,7 @@ def unarchive_item_category(
         return get_item_category(item_category_repo, user_id, category_id)
     category, archived_at = unarchived
     item_repo.unarchive_in_category(user_id, category_id, archived_at)
-    return with_links(item_category_repo, user_id, category)
+    return _with_links(item_category_repo, user_id, category)
 
 
 def delete_item_category(
@@ -270,7 +270,7 @@ def delete_item_category(
         raise NotFoundError
 
 
-def with_links(
+def _with_links(
     item_category_repo: ItemCategoryRepository, user_id: UUID, category: ItemCategory
 ) -> ItemCategoryWithLinks:
     """Pair an item category with the transaction categories its links apply to.
@@ -288,7 +288,7 @@ def with_links(
     )
 
 
-def check_transaction_categories(
+def _check_transaction_categories(
     transaction_category_repo: TransactionCategoryRepository,
     user_id: UUID,
     transaction_category_ids: Sequence[UUID],
@@ -313,7 +313,7 @@ def check_transaction_categories(
         raise InvalidReferenceError(invalid)
 
 
-def name_conflict(
+def _name_conflict(
     item_category_repo: ItemCategoryRepository,
     user_id: UUID,
     name: str,

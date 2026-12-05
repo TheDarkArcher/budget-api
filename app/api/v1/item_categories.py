@@ -145,11 +145,11 @@ def create_item_category(
                 body.transaction_category_ids,
             )
         except InvalidReferenceError as error:
-            raise invalid_reference_problem(
+            raise _invalid_reference_problem(
                 error, body.transaction_category_ids
             ) from error
         except item_categories.ItemCategoryNameConflictError as error:
-            raise name_conflict_problem(error) from error
+            raise _name_conflict_problem(error) from error
         location = request.app.url_path_for(
             "get_item_category", itemCategoryId=str(created.category.id)
         )
@@ -240,9 +240,11 @@ def update_item_category(
             body.transaction_category_ids,
         )
     except InvalidReferenceError as error:
-        raise invalid_reference_problem(error, body.transaction_category_ids) from error
+        raise _invalid_reference_problem(
+            error, body.transaction_category_ids
+        ) from error
     except item_categories.ItemCategoryNameConflictError as error:
-        raise name_conflict_problem(error) from error
+        raise _name_conflict_problem(error) from error
     return ItemCategoryResponse.from_item_category(category)
 
 
@@ -350,7 +352,7 @@ def unarchive_item_category(
     return ItemCategoryResponse.from_item_category(category)
 
 
-def invalid_reference_problem(
+def _invalid_reference_problem(
     error: InvalidReferenceError, transaction_category_ids: Sequence[UUID]
 ) -> ProblemError:
     """Build the invalid reference problem for a body's transaction categories.
@@ -373,7 +375,7 @@ def invalid_reference_problem(
     return ProblemError(INVALID_REFERENCE, INVALID_REFERENCE_DETAIL, errors=errors)
 
 
-def name_conflict_problem(
+def _name_conflict_problem(
     error: item_categories.ItemCategoryNameConflictError,
 ) -> ProblemError:
     """Build the name conflict problem for an item category's name.

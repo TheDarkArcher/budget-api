@@ -68,7 +68,7 @@ def document_problem_responses(document: dict[str, Any]) -> dict[str, Any]:
                 elif content.get(JSON_MEDIA_TYPE, {}).get("schema") == (
                     validation_schema
                 ):
-                    if has_only_path_input(operation):
+                    if _has_only_path_input(operation):
                         del responses[status]
                     else:
                         response["content"] = {
@@ -76,13 +76,13 @@ def document_problem_responses(document: dict[str, Any]) -> dict[str, Any]:
                         }
                         replaced_validation = True
     if replaced_validation:
-        add_problem_schemas(schemas)
+        _add_problem_schemas(schemas)
     for unused in ("HTTPValidationError", "ValidationError"):
         schemas.pop(unused, None)
     return document
 
 
-def has_only_path_input(operation: dict[str, Any]) -> bool:
+def _has_only_path_input(operation: dict[str, Any]) -> bool:
     """Tell whether an OpenAPI operation's only input is its path.
 
     Args:
@@ -97,7 +97,7 @@ def has_only_path_input(operation: dict[str, Any]) -> bool:
     )
 
 
-def add_problem_schemas(schemas: dict[str, Any]) -> None:
+def _add_problem_schemas(schemas: dict[str, Any]) -> None:
     """Add the problem schemas to an OpenAPI document's, unless already there.
 
     Args:

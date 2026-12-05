@@ -78,7 +78,7 @@ Name = Annotated[
 ]
 
 
-def parse_decimal_string(value: Any) -> str | Decimal:
+def _parse_decimal_string(value: Any) -> str | Decimal:
     """Check a request's decimal is a plain decimal string and trim it.
 
     A `Decimal` from Python code, such as a stored value, is passed through.
@@ -106,7 +106,7 @@ def parse_decimal_string(value: Any) -> str | Decimal:
     )
 
 
-def format_decimal(value: Decimal) -> str:
+def _format_decimal(value: Decimal) -> str:
     """Format a decimal for a response, without trailing zeros.
 
     Args:
@@ -138,8 +138,8 @@ def drop_null_branch(schema: dict[str, Any]) -> None:
 # Limits, such as a size value's, are set with `Field` where the type is used.
 DecimalString = Annotated[
     Decimal,
-    BeforeValidator(parse_decimal_string),
-    PlainSerializer(format_decimal, return_type=str, when_used="json"),
+    BeforeValidator(_parse_decimal_string),
+    PlainSerializer(_format_decimal, return_type=str, when_used="json"),
     WithJsonSchema(
         {"type": "string", "format": "decimal", "pattern": DECIMAL_STRING_PATTERN}
     ),

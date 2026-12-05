@@ -113,7 +113,7 @@ def create_payee(
         try:
             payee = payees.create_payee(payee_repo, user.id, body.name)
         except payees.PayeeNameConflictError as error:
-            raise name_conflict_problem(error) from error
+            raise _name_conflict_problem(error) from error
         location = request.app.url_path_for("get_payee", payeeId=str(payee.id))
         return NewRecord(PayeeResponse.from_payee(payee), location)
 
@@ -184,7 +184,7 @@ def update_payee(
     try:
         payee = payees.update_payee(payee_repo, user.id, payee_id, body.name)
     except payees.PayeeNameConflictError as error:
-        raise name_conflict_problem(error) from error
+        raise _name_conflict_problem(error) from error
     return PayeeResponse.from_payee(payee)
 
 
@@ -270,7 +270,7 @@ def unarchive_payee(
     )
 
 
-def name_conflict_problem(error: payees.PayeeNameConflictError) -> ProblemError:
+def _name_conflict_problem(error: payees.PayeeNameConflictError) -> ProblemError:
     """Build the name conflict problem for a payee's name.
 
     Args:
