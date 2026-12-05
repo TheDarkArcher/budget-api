@@ -1,11 +1,10 @@
 """Tests for the payee business rules, with fake data access."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
-from uuid import UUID
 
 import pytest
-from fakes import FakePayeeRepository
+from constants import ARCHIVED_AT
+from fakes import OTHER_USER_ID, UNKNOWN_ID, USER_ID, FakePayeeRepository
 
 from app.core.errors import ArchivedError, NotFoundError
 from app.domain.lists import (
@@ -32,10 +31,6 @@ from app.services.payees import (
 # ============================
 
 
-USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
-OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
-UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
-ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
 CRITERIA = LookupResourceCriteria(
     q="store",
     archived=ArchivedFilter.ALL,

@@ -1,11 +1,15 @@
 """Tests for the item category business rules, with fake data access."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
+from constants import ARCHIVED_AT, EARLIER
 from fakes import (
+    OTHER_USER_ID,
+    UNKNOWN_ID,
+    USER_ID,
     FakeItemCategoryRepository,
     FakeItemRepository,
     FakeTransactionCategoryRepository,
@@ -41,11 +45,6 @@ from app.services.item_categories import (
 # ============================
 
 
-USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
-OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
-UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
-ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
-EARLIER = datetime(2026, 10, 1, tzinfo=UTC)
 CRITERIA = ItemCategoryCriteria(
     q="snack",
     archived=ArchivedFilter.ALL,

@@ -1,12 +1,13 @@
 """Tests for the ``/api/v1/item-categories`` endpoints."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from constants import ARCHIVED_AT, EARLIER, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
@@ -20,7 +21,6 @@ from problems import (
     without_error_details,
 )
 from records import (
-    ARCHIVED_AT,
     ITEM_CATEGORIES,
     ITEM_SIZES,
     ITEMS,
@@ -52,11 +52,7 @@ from app.core.dummy_user import DUMMY_USER_ID
 
 
 PATH = "/api/v1/item-categories"
-KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
 UNKNOWN_DETAIL = "There is no active transaction category with this id."
-# An archive time before `ARCHIVED_AT`, for records archived before their item
-# category was.
-EARLIER = datetime(2026, 10, 1, tzinfo=UTC)
 
 
 def post_category(
@@ -155,8 +151,8 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     client: TestClient, connection: Connection, groceries: UUID
 ) -> None:
     body = {"name": "Snacks", "transactionCategoryIds": [str(groceries)]}
-    first = post_category(client, body, KEY)
-    repeat = post_category(client, body, KEY)
+    first = post_category(client, body, IDEMPOTENCY_KEY)
+    repeat = post_category(client, body, IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
     assert categories_count(connection) == 1
 

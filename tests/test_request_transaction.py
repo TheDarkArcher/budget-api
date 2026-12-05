@@ -2,9 +2,9 @@
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from uuid import UUID
 
 import pytest
+from constants import WRITTEN_USER_ID
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from problems import INTERNAL_ERROR_PROBLEM, assert_problem
@@ -16,8 +16,6 @@ from app.api.dependencies import ConnectionDep
 from app.database.engine import ConnectionOpener
 from app.main import create_app
 from app.repositories.users import SQLUserRepository
-
-WRITTEN_USER_ID = UUID("00000000-0000-7000-8000-0000000000c1")
 
 
 class ResponseStartRecorder:

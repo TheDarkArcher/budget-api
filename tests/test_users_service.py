@@ -1,9 +1,8 @@
 """Tests for the user business rules, with fake data access."""
 
-from uuid import UUID
-
 import pytest
 from fakes import (
+    USER_ID,
     FakeItemCategoryRepository,
     FakeTransactionCategoryRepository,
     FakeUserRepository,
@@ -16,9 +15,6 @@ from app.services.users import get_user, provision_user
 # ============================
 # |   Helpers and fixtures   |
 # ============================
-
-
-USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
 
 
 # ====================

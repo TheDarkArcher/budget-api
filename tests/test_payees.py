@@ -7,6 +7,7 @@ from uuid import UUID
 
 import httpx2
 import pytest
+from constants import ARCHIVED_AT, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
@@ -19,7 +20,6 @@ from problems import (
     without_error_details,
 )
 from records import (
-    ARCHIVED_AT,
     PAYEES,
     World,
     add_payee,
@@ -41,7 +41,6 @@ from app.core.dummy_user import DUMMY_USER_ID
 
 
 PATH = "/api/v1/payees"
-KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
 
 
 def post_payee(
@@ -88,8 +87,8 @@ def test_create_returns_the_new_payee_with_its_location(
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
     client: TestClient, connection: Connection
 ) -> None:
-    first = post_payee(client, "Corner Store", KEY)
-    repeat = post_payee(client, "Corner Store", KEY)
+    first = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
+    repeat = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
     assert payees_count(connection) == 1
 
