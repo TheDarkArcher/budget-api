@@ -1,15 +1,16 @@
 ---
 name: tests
-description: Conventions for this repository's pytest tests - which behaviour to test and in which layer, comparing whole bodies, the shared helpers in tests/, naming, module order and regression tests. Use whenever writing, changing or reviewing a test or a test helper.
+description: Conventions for this repository's pytest tests - which behaviour to test and in which layer, comparing whole bodies, the shared helpers in tests/, parametrizing, naming, module order and regression tests. Use whenever writing, changing or reviewing a test or a test helper.
 ---
 
 # Writing tests
 
-What to test, and how regression tests are written, is set by the Tests section of `AGENTS.md` and the Testing section of `docs/DESIGN.md`. This skill follows them; where it differs from either, they win. The conventions for assertions, helpers, names and module layout are this skill's own.
+What to test, and how regression tests are written, is set by the Tests section of `AGENTS.md` and the Testing section of `docs/DESIGN.md`. This skill follows them; where it differs from either, they win. The conventions for how much one test covers, assertions, helpers, parametrizing, names and module layout are this skill's own.
 
 ## What to test
 - Before writing a test, name the rule in `docs/DESIGN.md` it covers and the layer that enforces it: the rule's *Enforced in* note, or for a rule without one, the layer its section describes. If no rule covers the behaviour, leave the test out, or ask whether the design should state it.
 - Test each rule in the layer that enforces it, with the kind of test the Testing section describes for that layer, covering only what that layer decides.
+- Each test covers one rule, and its name says which rule it covers. Other records the test sets up may only show that rule applying, such as a record a cascade changes beside one it must leave alone. A second rule, such as what a call returns besides what it changes, gets its own test.
 - A guard test adds to the tests of a rule in `docs/DESIGN.md` by covering the data that supplies the rule, such as the default categories. It makes a mistake in that data, such as a misspelt entry, fail loudly instead of passing unnoticed. It either checks the data itself, or feeds the code a mistaken entry and checks that it raises an error. The rule's own tests still check that the rule holds.
 - Apply the same check to a suggestion, from a reviewer or anyone else, to add coverage.
 - Write a regression test as the Regression tests entry in the Testing section describes. Put the mark on the test, since pytest ignores marks on fixtures.
@@ -30,6 +31,13 @@ A helper module that uses `assert` is registered in `tests/conftest.py` with `py
 ## Names
 - A test of an error names the problem it returns, such as `..._returns_not_found_problem` or `..._returns_validation_problem`, since several problem types share a status. Where one error wins over another, the name says so with `..._even_if_...`.
 - A helper's name says what kind of value it returns: `expected_...` for a value a test expects, `..._count` for a count.
+- A value a test builds to compare against is named `expected`, or `expected_...` when there are several. A value the code under test returns is named for what it is, such as `renamed`, and is compared against the expected value, never used as its own expected value. The exception is a returned value read back as the reference for other values, such as an archive time a cascade's records must share: name it `expected_...`.
+
+## Parametrizing
+- Parametrize cases that test one rule, enforced in one place, and differ only in their data. Cases that test different rules get separate tests, even when the response is the same, so each test's name says which rule it covers.
+- When each value reads well as a test id, such as `"GET"` or `"Dairy"`, list the values plainly: `@pytest.mark.parametrize("method", ["GET", "POST"])`.
+- For other values, such as a dict body, a long string, an exception or several arguments, wrap each case in `pytest.param(..., id="...")`, so its id sits beside its value.
+- When a case needs records the fixtures insert, such as another user's id, parametrize a plain label and build the value with a helper function in the module. Call that helper from every test parametrized over those labels.
 
 ## Module layout
 Order a test module's top-level code as constants, helper classes, helper functions, fixtures, then tests. A constant built from a helper class follows that class.
