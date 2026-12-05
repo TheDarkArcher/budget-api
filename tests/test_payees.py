@@ -19,6 +19,7 @@ from problems import (
     without_error_details,
 )
 from records import (
+    ARCHIVED_AT,
     PAYEES,
     World,
     add_payee,
@@ -29,6 +30,7 @@ from records import (
     table_rows_count,
 )
 from responses import expected_reference, response_parts, with_parsed_archive_time
+from sql import transaction_time
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -110,12 +112,11 @@ def test_create_returns_name_conflict_problem_for_an_archived_payees_name(
     client: TestClient, connection: Connection
 ) -> None:
     payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
-    archived_at = archive_time(connection, payee_id)
     response = post_payee(client, "Corner Store")
     problem_body = assert_problem(response, 409)
     existing = with_parsed_archive_time(problem_body["existing"])
     assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
-        "payee", expected_reference(payee_id, "Corner Store", archived_at)
+        "payee", expected_reference(payee_id, "Corner Store", ARCHIVED_AT)
     )
 
 
@@ -161,11 +162,10 @@ def test_get_returns_an_archived_payee_with_its_archive_time(
     client: TestClient, connection: Connection
 ) -> None:
     payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
-    archived_at = archive_time(connection, payee_id)
     response = client.get(f"{PATH}/{payee_id}")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_payee(
-        payee_id, "Corner Store", archived_at
+        payee_id, "Corner Store", ARCHIVED_AT
     )
 
 
@@ -220,13 +220,12 @@ def test_list_returns_only_archived_payees_when_asked_for(
 ) -> None:
     add_payee(connection, DUMMY_USER_ID, "Supermarket")
     bakery = add_payee(connection, DUMMY_USER_ID, "Bakery", archived=True)
-    archived_at = archive_time(connection, bakery)
     response = client.get(PATH, params={"archived": "true"})
     assert response.status_code == 200
     body = response.json()
     data = [with_parsed_archive_time(payee) for payee in body["data"]]
     assert {**body, "data": data} == {
-        "data": [expected_payee(bakery, "Bakery", archived_at)],
+        "data": [expected_payee(bakery, "Bakery", ARCHIVED_AT)],
         "page": 1,
         "pageSize": 25,
         "totalItems": 1,
@@ -372,7 +371,7 @@ def test_archive_returns_the_archived_payee(
     response = client.post(f"{PATH}/{payee_id}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_payee(
-        payee_id, "Corner Store", archive_time(connection, payee_id)
+        payee_id, "Corner Store", transaction_time(connection)
     )
 
 
@@ -381,13 +380,12 @@ def test_archive_returns_an_archived_payee_unchanged(
     client: TestClient, connection: Connection
 ) -> None:
     payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
-    archived_at = archive_time(connection, payee_id)
     response = client.post(f"{PATH}/{payee_id}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_payee(
-        payee_id, "Corner Store", archived_at
+        payee_id, "Corner Store", ARCHIVED_AT
     )
-    assert archive_time(connection, payee_id) == archived_at
+    assert archive_time(connection, payee_id) == ARCHIVED_AT
 
 
 @pytest.mark.usefixtures("dummy_user")

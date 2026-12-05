@@ -20,6 +20,7 @@ from problems import (
     without_error_details,
 )
 from records import (
+    ARCHIVED_AT,
     TRANSACTION_CATEGORIES,
     World,
     add_item_category,
@@ -36,6 +37,7 @@ from records import (
     transaction_category_link_rows,
 )
 from responses import expected_reference, response_parts, with_parsed_archive_time
+from sql import transaction_time
 from sqlalchemy import Connection
 
 from app.core.dummy_user import DUMMY_USER_ID
@@ -156,12 +158,11 @@ def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
     category_id = add_transaction_category(
         connection, DUMMY_USER_ID, "Gifts", archived=True
     )
-    archived_at = archive_time(connection, category_id)
     response = post_category(client, {"name": "Gifts", "type": "expense"})
     problem_body = assert_problem(response, 409)
     existing = with_parsed_archive_time(problem_body["existing"])
     assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
-        "transaction category", expected_reference(category_id, "Gifts", archived_at)
+        "transaction category", expected_reference(category_id, "Gifts", ARCHIVED_AT)
     )
 
 
@@ -212,11 +213,10 @@ def test_get_returns_an_archived_category_with_its_archive_time(
     category_id = add_transaction_category(
         connection, DUMMY_USER_ID, "Gifts", "income", archived=True
     )
-    archived_at = archive_time(connection, category_id)
     response = client.get(f"{PATH}/{category_id}")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_category(
-        category_id, "Gifts", "income", archived_at
+        category_id, "Gifts", "income", ARCHIVED_AT
     )
 
 
@@ -271,13 +271,12 @@ def test_list_returns_only_archived_categories_when_asked_for(
 ) -> None:
     add_transaction_category(connection, DUMMY_USER_ID, "Salary", "income")
     bills = add_transaction_category(connection, DUMMY_USER_ID, "Bills", archived=True)
-    archived_at = archive_time(connection, bills)
     response = client.get(PATH, params={"archived": "true"})
     assert response.status_code == 200
     body = response.json()
     data = [with_parsed_archive_time(category) for category in body["data"]]
     assert {**body, "data": data} == {
-        "data": [expected_category(bills, "Bills", "expense", archived_at)],
+        "data": [expected_category(bills, "Bills", "expense", ARCHIVED_AT)],
         "page": 1,
         "pageSize": 25,
         "totalItems": 1,
@@ -478,7 +477,7 @@ def test_archive_returns_the_archived_category(
     response = client.post(f"{PATH}/{category_id}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_category(
-        category_id, "Gifts", "income", archive_time(connection, category_id)
+        category_id, "Gifts", "income", transaction_time(connection)
     )
 
 
@@ -489,13 +488,12 @@ def test_archive_returns_an_archived_category_unchanged(
     category_id = add_transaction_category(
         connection, DUMMY_USER_ID, "Gifts", archived=True
     )
-    archived_at = archive_time(connection, category_id)
     response = client.post(f"{PATH}/{category_id}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_category(
-        category_id, "Gifts", "expense", archived_at
+        category_id, "Gifts", "expense", ARCHIVED_AT
     )
-    assert archive_time(connection, category_id) == archived_at
+    assert archive_time(connection, category_id) == ARCHIVED_AT
 
 
 @pytest.mark.usefixtures("dummy_user")
