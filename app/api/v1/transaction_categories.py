@@ -126,7 +126,7 @@ def create_transaction_category(
                 transaction_category_repo, user.id, body.name, body.type
             )
         except transaction_categories.TransactionCategoryNameConflictError as error:
-            raise name_conflict_problem(error) from error
+            raise _name_conflict_problem(error) from error
         location = request.app.url_path_for(
             "get_transaction_category", transactionCategoryId=str(category.id)
         )
@@ -210,7 +210,7 @@ def update_transaction_category(
             transaction_category_repo, user.id, category_id, body.name
         )
     except transaction_categories.TransactionCategoryNameConflictError as error:
-        raise name_conflict_problem(error) from error
+        raise _name_conflict_problem(error) from error
     return TransactionCategoryResponse.from_transaction_category(category)
 
 
@@ -322,7 +322,7 @@ def unarchive_transaction_category(
     return TransactionCategoryResponse.from_transaction_category(category)
 
 
-def name_conflict_problem(
+def _name_conflict_problem(
     error: transaction_categories.TransactionCategoryNameConflictError,
 ) -> ProblemError:
     """Build the name conflict problem for a transaction category's name.

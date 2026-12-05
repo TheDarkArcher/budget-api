@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 VERSIONED_API_PATH = re.compile(r"/api/v\d+(/|$)")
 
 
-def find_current_user(connection: Connection) -> User | None:
+def _find_current_user(connection: Connection) -> User | None:
     """Find the user a request acts as.
 
     Every request acts as the dummy user until real authentication exists.
@@ -67,7 +67,7 @@ class CurrentUserMiddleware:
             receive: The ASGI receive channel.
             send: The ASGI send channel.
         """
-        if scope["type"] != "http" or not VERSIONED_API_PATH.match(route_path(scope)):
+        if scope["type"] != "http" or not VERSIONED_API_PATH.match(_route_path(scope)):
             await self.app(scope, receive, send)
             return
         user = await run_in_threadpool(self.look_up_user)
@@ -96,10 +96,10 @@ class CurrentUserMiddleware:
             The current user, or None if there isn't one.
         """
         with self.open_connection() as connection:
-            return find_current_user(connection)
+            return _find_current_user(connection)
 
 
-def route_path(scope: Scope) -> str:
+def _route_path(scope: Scope) -> str:
     """Give a request's path without the root path a proxy mounts the app at.
 
     Args:

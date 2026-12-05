@@ -112,7 +112,7 @@ def create_tag(
         try:
             tag = tags.create_tag(tag_repo, user.id, body.name)
         except tags.TagNameConflictError as error:
-            raise name_conflict_problem(error) from error
+            raise _name_conflict_problem(error) from error
         location = request.app.url_path_for("get_tag", tagId=str(tag.id))
         return NewRecord(TagResponse.from_tag(tag), location)
 
@@ -182,7 +182,7 @@ def update_tag(
     try:
         tag = tags.update_tag(tag_repo, user.id, tag_id, body.name)
     except tags.TagNameConflictError as error:
-        raise name_conflict_problem(error) from error
+        raise _name_conflict_problem(error) from error
     return TagResponse.from_tag(tag)
 
 
@@ -209,7 +209,7 @@ def delete_tag(
     tags.delete_tag(tag_repo, user.id, tag_id)
 
 
-def name_conflict_problem(error: tags.TagNameConflictError) -> ProblemError:
+def _name_conflict_problem(error: tags.TagNameConflictError) -> ProblemError:
     """Build the name conflict problem for a tag's name.
 
     Args:

@@ -168,7 +168,7 @@ def problem_response(
 # ====================================
 
 
-def escape_pointer_token(token: str | int) -> str:
+def _escape_pointer_token(token: str | int) -> str:
     """Escape one reference token of a JSON Pointer (RFC 6901).
 
     Args:
@@ -180,7 +180,7 @@ def escape_pointer_token(token: str | int) -> str:
     return str(token).replace("~", "~0").replace("/", "~1")
 
 
-def error_entry(error: Mapping[str, Any]) -> ProblemErrorEntry:
+def _error_entry(error: Mapping[str, Any]) -> ProblemErrorEntry:
     """Turn one request validation error into an ``errors`` entry.
 
     Args:
@@ -199,11 +199,11 @@ def error_entry(error: Mapping[str, Any]) -> ProblemErrorEntry:
     # A body that isn't valid JSON has no fields, so the error is the whole body.
     if error["type"] == "json_invalid":
         location = []
-    pointer = "".join(f"/{escape_pointer_token(token)}" for token in location)
+    pointer = "".join(f"/{_escape_pointer_token(token)}" for token in location)
     return ProblemErrorEntry(detail=error["msg"], pointer=pointer)
 
 
-def domain_problem(error: DomainError) -> ProblemError:
+def _domain_problem(error: DomainError) -> ProblemError:
     """Return the problem a domain error is reported as.
 
     Args:
@@ -307,7 +307,7 @@ def add_problem_handlers(app: FastAPI) -> None:
         Returns:
             The problem response for the domain error.
         """
-        return await handle_problem_error(request, domain_problem(exc))
+        return await handle_problem_error(request, _domain_problem(exc))
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
@@ -334,7 +334,7 @@ def add_problem_handlers(app: FastAPI) -> None:
             title=VALIDATION.title,
             status=VALIDATION.status,
             detail=VALIDATION_DETAIL,
-            errors=[error_entry(error) for error in errors],
+            errors=[_error_entry(error) for error in errors],
         )
         return problem_response(problem)
 

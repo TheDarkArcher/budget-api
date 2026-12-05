@@ -98,23 +98,23 @@ class IdempotentCreate:
             ProblemError: If the key was used with a different request.
         """
         if self._key is None:
-            return send(storable_response(create()))
+            return _send(_storable_response(create()))
 
-        request_hash = hash_request(self._method, self._path, body)
+        request_hash = _hash_request(self._method, self._path, body)
         self._key_repo.delete_older_than(KEY_LIFETIME)
         earlier = self._key_repo.claim(self._user_id, self._key, request_hash)
 
         if earlier is None:
-            response = storable_response(create())
+            response = _storable_response(create())
             self._key_repo.store_response(self._user_id, self._key, response)
-            return send(response)
+            return _send(response)
 
         if earlier.request_hash != request_hash:
             raise ProblemError(IDEMPOTENCY_KEY_MISMATCH, MISMATCH_DETAIL)
-        return send(earlier.response)
+        return _send(earlier.response)
 
 
-def hash_request(method: str, path: str, body: ApiModel) -> str:
+def _hash_request(method: str, path: str, body: ApiModel) -> str:
     """Hash what makes two requests the same.
 
     Fields left at their defaults aren't hashed, so a field added to a body
@@ -133,7 +133,7 @@ def hash_request(method: str, path: str, body: ApiModel) -> str:
     return hashlib.sha256(request.encode()).hexdigest()
 
 
-def storable_response(new_record: NewRecord) -> StoredResponse:
+def _storable_response(new_record: NewRecord) -> StoredResponse:
     """Build the response for a new record, ready to store.
 
     Args:
@@ -149,7 +149,7 @@ def storable_response(new_record: NewRecord) -> StoredResponse:
     )
 
 
-def send(response: StoredResponse) -> Response:
+def _send(response: StoredResponse) -> Response:
     """Build the HTTP response for a create.
 
     Args:

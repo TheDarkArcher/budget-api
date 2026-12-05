@@ -52,7 +52,7 @@ def create_transaction_category(
     try:
         return transaction_category_repo.create(user_id, name, category_type)
     except NameConflictError as error:
-        raise name_conflict(transaction_category_repo, user_id, name, error) from error
+        raise _name_conflict(transaction_category_repo, user_id, name, error) from error
 
 
 def get_transaction_category(
@@ -130,7 +130,7 @@ def update_transaction_category(
     try:
         updated = transaction_category_repo.update(user_id, category_id, name)
     except NameConflictError as error:
-        raise name_conflict(transaction_category_repo, user_id, name, error) from error
+        raise _name_conflict(transaction_category_repo, user_id, name, error) from error
     # A category deleted since it was found is reported as not found.
     if updated is None:
         raise NotFoundError
@@ -220,7 +220,7 @@ def delete_transaction_category(
         raise NotFoundError
 
 
-def name_conflict(
+def _name_conflict(
     transaction_category_repo: TransactionCategoryRepository,
     user_id: UUID,
     name: str,
