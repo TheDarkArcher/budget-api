@@ -30,6 +30,8 @@ Follow the subject and body rules in AGENTS.md. Structure the body as:
 
 Never describe how something is implemented; the code shows that. Name places and things explicitly rather than "there" or "it". End with the trailer AGENTS.md requires.
 
+Leave changes to `.claude/agent-memory/` out of the message, unless the commit holds nothing else.
+
 First check the approved patterns listed under Git in AGENTS.md. If the commit fits one, use that pattern exactly, including its rules on the subject and body, instead of the structure above.
 
 ## 5. Get approval
