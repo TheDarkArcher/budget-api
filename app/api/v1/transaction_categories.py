@@ -48,21 +48,21 @@ TRANSACTION_CATEGORY_NOT_FOUND = documented_problem(
 )
 def list_transaction_categories(
     parameters: Annotated[TransactionCategoryParameters, Query()],
-    category_repo: TransactionCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
     user: CurrentUserDep,
 ) -> TransactionCategoryPage:
     """Return one page of the current user's transaction categories.
 
     Args:
         parameters: Which categories to list, and which page of them.
-        category_repo: The repository to list the categories from.
+        transaction_category_repo: The repository to list the categories from.
         user: The current user.
 
     Returns:
         The page of transaction categories.
     """
     page = transaction_categories.list_transaction_categories(
-        category_repo, user.id, parameters.criteria()
+        transaction_category_repo, user.id, parameters.criteria()
     )
     records = [
         TransactionCategoryResponse.from_transaction_category(category)
@@ -100,7 +100,7 @@ def create_transaction_category(
     body: TransactionCategoryCreateRequest,
     request: Request,
     creation: IdempotentCreateDep,
-    category_repo: TransactionCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
     user: CurrentUserDep,
 ) -> Response:
     """Create an active transaction category for the current user.
@@ -109,7 +109,7 @@ def create_transaction_category(
         body: The transaction category to create.
         request: The request, to build the new category's path.
         creation: The create request, replayed if it repeats an earlier one.
-        category_repo: The repository to store the category in.
+        transaction_category_repo: The repository to store the category in.
         user: The current user.
 
     Returns:
@@ -123,7 +123,7 @@ def create_transaction_category(
     def create() -> NewRecord:
         try:
             category = transaction_categories.create_transaction_category(
-                category_repo, user.id, body.name, body.type
+                transaction_category_repo, user.id, body.name, body.type
             )
         except transaction_categories.TransactionCategoryNameConflictError as error:
             raise name_conflict_problem(error) from error
@@ -147,21 +147,21 @@ def create_transaction_category(
 )
 def get_transaction_category(
     category_id: TransactionCategoryIdPath,
-    category_repo: TransactionCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
     user: CurrentUserDep,
 ) -> TransactionCategoryResponse:
     """Return one of the current user's transaction categories, archived or not.
 
     Args:
         category_id: The id of the transaction category to return.
-        category_repo: The repository to look the category up in.
+        transaction_category_repo: The repository to look the category up in.
         user: The current user.
 
     Returns:
         The transaction category.
     """
     category = transaction_categories.get_transaction_category(
-        category_repo, user.id, category_id
+        transaction_category_repo, user.id, category_id
     )
     return TransactionCategoryResponse.from_transaction_category(category)
 
@@ -187,7 +187,7 @@ def get_transaction_category(
 def update_transaction_category(
     category_id: TransactionCategoryIdPath,
     body: TransactionCategoryUpdateRequest,
-    category_repo: TransactionCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
     user: CurrentUserDep,
 ) -> TransactionCategoryResponse:
     """Update the entire transaction category, one of the current user's active ones.
@@ -195,7 +195,7 @@ def update_transaction_category(
     Args:
         category_id: The id of the transaction category to update.
         body: The category's new values.
-        category_repo: The repository the category is stored in.
+        transaction_category_repo: The repository the category is stored in.
         user: The current user.
 
     Returns:
@@ -207,7 +207,7 @@ def update_transaction_category(
     """
     try:
         category = transaction_categories.update_transaction_category(
-            category_repo, user.id, category_id, body.name
+            transaction_category_repo, user.id, category_id, body.name
         )
     except transaction_categories.TransactionCategoryNameConflictError as error:
         raise name_conflict_problem(error) from error
@@ -239,18 +239,18 @@ def update_transaction_category(
 )
 def delete_transaction_category(
     category_id: TransactionCategoryIdPath,
-    category_repo: TransactionCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
     user: CurrentUserDep,
 ) -> None:
     """Delete one of the current user's transaction categories, archived or not.
 
     Args:
         category_id: The id of the transaction category to delete.
-        category_repo: The repository the category is stored in.
+        transaction_category_repo: The repository the category is stored in.
         user: The current user.
     """
     transaction_categories.delete_transaction_category(
-        category_repo, user.id, category_id
+        transaction_category_repo, user.id, category_id
     )
 
 
@@ -268,7 +268,7 @@ def delete_transaction_category(
 )
 def archive_transaction_category(
     category_id: TransactionCategoryIdPath,
-    category_repo: TransactionCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
     user: CurrentUserDep,
 ) -> TransactionCategoryResponse:
     """Archive one of the current user's transaction categories.
@@ -277,14 +277,14 @@ def archive_transaction_category(
 
     Args:
         category_id: The id of the transaction category to archive.
-        category_repo: The repository the category is stored in.
+        transaction_category_repo: The repository the category is stored in.
         user: The current user.
 
     Returns:
         The archived transaction category.
     """
     category = transaction_categories.archive_transaction_category(
-        category_repo, user.id, category_id
+        transaction_category_repo, user.id, category_id
     )
     return TransactionCategoryResponse.from_transaction_category(category)
 
@@ -301,7 +301,7 @@ def archive_transaction_category(
 )
 def unarchive_transaction_category(
     category_id: TransactionCategoryIdPath,
-    category_repo: TransactionCategoryRepositoryDep,
+    transaction_category_repo: TransactionCategoryRepositoryDep,
     user: CurrentUserDep,
 ) -> TransactionCategoryResponse:
     """Unarchive one of the current user's transaction categories.
@@ -310,14 +310,14 @@ def unarchive_transaction_category(
 
     Args:
         category_id: The id of the transaction category to unarchive.
-        category_repo: The repository the category is stored in.
+        transaction_category_repo: The repository the category is stored in.
         user: The current user.
 
     Returns:
         The active transaction category.
     """
     category = transaction_categories.unarchive_transaction_category(
-        category_repo, user.id, category_id
+        transaction_category_repo, user.id, category_id
     )
     return TransactionCategoryResponse.from_transaction_category(category)
 
