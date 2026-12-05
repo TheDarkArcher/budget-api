@@ -12,12 +12,12 @@ from app.repositories.users import SQLUserRepository
 
 PATH = "/api/v1/me"
 # Sorts before the dummy user's id.
-OTHER_USER_ID = UUID("00000000-0000-7000-8000-000000000000")
+LOWER_USER_ID = UUID("00000000-0000-7000-8000-000000000000")
 
 
 @pytest.fixture
 def other_user(connection: Connection) -> None:
-    SQLUserRepository(connection).create(OTHER_USER_ID, "Other user")
+    SQLUserRepository(connection).create(LOWER_USER_ID, "Other user")
 
 
 # The fixtures have been ordered to create the other_user before the dummy

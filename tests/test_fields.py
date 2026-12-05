@@ -21,7 +21,7 @@ from app.schemas.fields import DecimalString, Name, Reference
 
 ACTIVE_ID = UUID("00000000-0000-7000-8000-00000000000a")
 ARCHIVED_ID = UUID("00000000-0000-7000-8000-00000000000b")
-ARCHIVED_AT = datetime(2026, 11, 24, 9, 30, tzinfo=UTC)
+REFERENCE_ARCHIVED_AT = datetime(2026, 11, 24, 9, 30, tzinfo=UTC)
 VALID_BODY = {"name": "Corner Store", "value": "500"}
 
 
@@ -45,7 +45,9 @@ def get_stored_fields() -> ProbeFields:
 def list_references() -> list[ProbeReference]:
     return [
         ProbeReference(id=ACTIVE_ID, name="Corner Store", archived_at=None),
-        ProbeReference(id=ARCHIVED_ID, name="Old Market", archived_at=ARCHIVED_AT),
+        ProbeReference(
+            id=ARCHIVED_ID, name="Old Market", archived_at=REFERENCE_ARCHIVED_AT
+        ),
     ]
 
 

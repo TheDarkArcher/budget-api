@@ -24,6 +24,15 @@ from app.repositories.tags import TagRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
 from app.repositories.users import UserRepository
 
+# The user the service tests act for, another user whose records that user can't
+# reach, and an id no record has.
+USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
+OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
+UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
+
+# The time the fake repositories archive records at.
+NOW = datetime(2026, 11, 2, tzinfo=UTC)
+
 
 class FakePayeeRepository(PayeeRepository):
     """Keeps payees in memory, by id, with the id of the user who owns each.
@@ -37,7 +46,7 @@ class FakePayeeRepository(PayeeRepository):
     def __init__(self) -> None:
         self.payees: dict[UUID, tuple[UUID, Payee]] = {}
         self.list_criteria: LookupResourceCriteria[NameSort] | None = None
-        self.now = datetime(2026, 11, 2, tzinfo=UTC)
+        self.now = NOW
 
     def create(self, user_id: UUID, name: str) -> Payee:
         if self.get_by_name(user_id, name) is not None:
@@ -173,7 +182,7 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     def __init__(self) -> None:
         self.transaction_categories: dict[UUID, tuple[UUID, TransactionCategory]] = {}
         self.list_criteria: TransactionCategoryCriteria | None = None
-        self.now = datetime(2026, 11, 2, tzinfo=UTC)
+        self.now = NOW
 
     def create(
         self, user_id: UUID, name: str, category_type: CategoryType
@@ -279,7 +288,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         self.links: dict[tuple[UUID, UUID], datetime | None] = {}
         self.list_criteria: ItemCategoryCriteria | None = None
         self.transaction_category_repo = transaction_category_repo
-        self.now = datetime(2026, 11, 2, tzinfo=UTC)
+        self.now = NOW
 
     def create(self, user_id: UUID, name: str) -> ItemCategory:
         if self.get_by_name(user_id, name) is not None:

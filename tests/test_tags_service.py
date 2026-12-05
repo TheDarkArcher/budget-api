@@ -1,9 +1,7 @@
 """Tests for the tag business rules, with fake data access."""
 
-from uuid import UUID
-
 import pytest
-from fakes import FakeTagRepository
+from fakes import OTHER_USER_ID, UNKNOWN_ID, USER_ID, FakeTagRepository
 
 from app.core.errors import NotFoundError
 from app.domain.lists import (
@@ -28,9 +26,6 @@ from app.services.tags import (
 # ============================
 
 
-USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
-OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
-UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
 CRITERIA = LookupResourceCriteria(
     q="free",
     archived=ArchivedFilter.ALL,

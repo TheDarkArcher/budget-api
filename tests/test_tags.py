@@ -6,6 +6,7 @@ from uuid import UUID
 
 import httpx2
 import pytest
+from constants import IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     NOT_FOUND_PROBLEM,
@@ -37,7 +38,6 @@ from app.core.dummy_user import DUMMY_USER_ID
 
 
 PATH = "/api/v1/tags"
-KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
 
 
 def post_tag(client: TestClient, name: str, key: str | None = None) -> httpx2.Response:
@@ -86,8 +86,8 @@ def test_create_returns_the_new_tag_with_its_location(
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
     client: TestClient, connection: Connection
 ) -> None:
-    first = post_tag(client, "Dairy", KEY)
-    repeat = post_tag(client, "Dairy", KEY)
+    first = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
+    repeat = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
     assert tags_count(connection) == 1
 

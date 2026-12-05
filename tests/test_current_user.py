@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from uuid import UUID
 
 import pytest
+from constants import ALLOWED_ORIGIN, WRITTEN_USER_ID
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from problems import FORBIDDEN_PROBLEM, NOT_FOUND_PROBLEM, assert_problem
@@ -22,10 +23,6 @@ from app.services.users import get_user
 # ====================
 # |   Probe routes   |
 # ====================
-
-
-ORIGIN = "http://frontend.test"
-WRITTEN_USER_ID = UUID("00000000-0000-7000-8000-0000000000c1")
 
 
 def open_endpoint() -> dict[str, bool]:
@@ -52,7 +49,7 @@ def probe_client(
     make_app: Callable[[], FastAPI],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[TestClient]:
-    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", ORIGIN)
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", ALLOWED_ORIGIN)
     get_settings.cache_clear()
     probe_router.add_api_route("/test/open", open_endpoint)
     probe_router.add_api_route("/test/whoami", whoami)
@@ -137,9 +134,9 @@ def test_requests_return_forbidden_problem_without_the_dummy_user(
 
 
 def test_forbidden_problem_carries_cors_headers(probe_client: TestClient) -> None:
-    response = probe_client.get("/api/v1/test/open", headers={"Origin": ORIGIN})
+    response = probe_client.get("/api/v1/test/open", headers={"Origin": ALLOWED_ORIGIN})
     assert response.status_code == 403
-    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
 
 
 # =================================

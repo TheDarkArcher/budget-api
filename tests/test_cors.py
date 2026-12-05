@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
+from constants import ALLOWED_ORIGIN
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
@@ -14,7 +15,6 @@ from app.main import create_app
 # ============================
 
 
-ALLOWED = "http://frontend.test"
 SECOND = "http://second.test"
 OTHER = "http://elsewhere.test"
 
@@ -36,7 +36,7 @@ def cors_client() -> Iterator[TestClient]:
     with pytest.MonkeyPatch.context() as mp:
         # Settings require a database URL, but these requests never connect.
         mp.setenv("DATABASE_URL", "postgresql://user:password@db.test/budget")
-        mp.setenv("CORS_ALLOWED_ORIGINS", f"{ALLOWED}, {SECOND}")
+        mp.setenv("CORS_ALLOWED_ORIGINS", f"{ALLOWED_ORIGIN}, {SECOND}")
         get_settings.cache_clear()
         with TestClient(create_app()) as client:
             yield client
@@ -49,9 +49,9 @@ def cors_client() -> Iterator[TestClient]:
 
 
 def test_preflight_from_allowed_origin(cors_client: TestClient) -> None:
-    response = preflight(cors_client, ALLOWED)
+    response = preflight(cors_client, ALLOWED_ORIGIN)
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == ALLOWED
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
     assert "access-control-allow-credentials" not in response.headers
 
 
@@ -64,40 +64,40 @@ def test_preflight_from_other_origin_is_refused(cors_client: TestClient) -> None
 def test_preflight_to_the_api_needs_no_current_user(cors_client: TestClient) -> None:
     response = cors_client.options(
         "/api/v1/me",
-        headers={"Origin": ALLOWED, "Access-Control-Request-Method": "GET"},
+        headers={"Origin": ALLOWED_ORIGIN, "Access-Control-Request-Method": "GET"},
     )
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == ALLOWED
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
 
 
 @pytest.mark.parametrize("method", ["GET", "POST", "PUT", "DELETE"])
 def test_preflight_for_method_in_the_api_is_allowed(
     cors_client: TestClient, method: str
 ) -> None:
-    assert preflight(cors_client, ALLOWED, method=method).status_code == 200
+    assert preflight(cors_client, ALLOWED_ORIGIN, method=method).status_code == 200
 
 
 @pytest.mark.parametrize("method", ["PATCH", "TRACE"])
 def test_preflight_for_method_not_in_the_api_is_refused(
     cors_client: TestClient, method: str
 ) -> None:
-    assert preflight(cors_client, ALLOWED, method=method).status_code == 400
+    assert preflight(cors_client, ALLOWED_ORIGIN, method=method).status_code == 400
 
 
 @pytest.mark.parametrize("header", ["Content-Type", "Idempotency-Key"])
 def test_preflight_for_header_in_the_api_is_allowed(
     cors_client: TestClient, header: str
 ) -> None:
-    response = preflight(cors_client, ALLOWED, request_headers=header)
+    response = preflight(cors_client, ALLOWED_ORIGIN, request_headers=header)
     assert response.status_code == 200
 
 
 def test_preflight_for_unlisted_header_is_refused(cors_client: TestClient) -> None:
-    response = preflight(cors_client, ALLOWED, request_headers="Authorization")
+    response = preflight(cors_client, ALLOWED_ORIGIN, request_headers="Authorization")
     assert response.status_code == 400
 
 
-@pytest.mark.parametrize("origin", [ALLOWED, SECOND])
+@pytest.mark.parametrize("origin", [ALLOWED_ORIGIN, SECOND])
 def test_every_listed_origin_is_allowed_after_trimming(
     cors_client: TestClient, origin: str
 ) -> None:
@@ -111,8 +111,8 @@ def test_every_listed_origin_is_allowed_after_trimming(
 
 
 def test_response_exposes_location_to_allowed_origin(cors_client: TestClient) -> None:
-    response = cors_client.get("/health/live", headers={"Origin": ALLOWED})
-    assert response.headers["access-control-allow-origin"] == ALLOWED
+    response = cors_client.get("/health/live", headers={"Origin": ALLOWED_ORIGIN})
+    assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
     assert response.headers["access-control-expose-headers"] == "Location"
 
 

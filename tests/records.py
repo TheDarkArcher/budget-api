@@ -5,12 +5,13 @@ record's archive time, id or count from the table a test names.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
+from constants import ARCHIVED_AT
 from sql import count, one, rows, run
 from sqlalchemy import Connection, TextClause, text, tstring
 
@@ -29,11 +30,6 @@ class SizeUnit(StrEnum):
     UNIT = "unit"
     PACK = "pack"
 
-
-# The time the helpers here archive records at, apart from the test's transaction
-# time, so a test can tell a record it archived from one a request archived.
-# `archive_item` and `archive_size` can be given another time.
-ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
 
 # Tables for the helpers that read a record back from the table they're given.
 ITEM_CATEGORIES = text("item_categories")
