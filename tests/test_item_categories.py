@@ -248,14 +248,13 @@ def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
     client: TestClient, connection: Connection, groceries: UUID
 ) -> None:
     category_id = add_item_category(connection, DUMMY_USER_ID, "Snacks", archived=True)
-    archived_at = archive_time(connection, category_id)
     response = post_category(
         client, {"name": "Snacks", "transactionCategoryIds": [str(groceries)]}
     )
     problem_body = assert_problem(response, 409)
     existing = with_parsed_archive_time(problem_body["existing"])
     assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
-        "item category", expected_reference(category_id, "Snacks", archived_at)
+        "item category", expected_reference(category_id, "Snacks", ARCHIVED_AT)
     )
 
 
@@ -387,13 +386,12 @@ def test_list_returns_only_archived_categories_when_asked_for(
 ) -> None:
     add_item_category(connection, DUMMY_USER_ID, "Snacks")
     pantry = add_item_category(connection, DUMMY_USER_ID, "Pantry", archived=True)
-    archived_at = archive_time(connection, pantry)
     response = client.get(PATH, params={"archived": "true"})
     assert response.status_code == 200
     body = response.json()
     data = [with_parsed_archive_time(category) for category in body["data"]]
     assert {**body, "data": data} == {
-        "data": [expected_list_row(pantry, "Pantry", archived_at)],
+        "data": [expected_list_row(pantry, "Pantry", ARCHIVED_AT)],
         "page": 1,
         "pageSize": 25,
         "totalItems": 1,

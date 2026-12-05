@@ -30,10 +30,9 @@ class SizeUnit(StrEnum):
     PACK = "pack"
 
 
-# The time `archive_link`, `archive_item_category` and the `archived` option of
-# `add_item` and `add_size` archive at, and that `archive_item` and `archive_size`
-# archive at by default, apart from the test's transaction time, so a test can
-# tell a record it archived from one a request archived.
+# The time the helpers here archive records at, apart from the test's transaction
+# time, so a test can tell a record it archived from one a request archived.
+# `archive_item` and `archive_size` can be given another time.
 ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
 
 # Tables for the helpers that read a record back from the table they're given.
@@ -91,7 +90,10 @@ def add_transaction_category(
     *,
     archived: bool = False,
 ) -> UUID:
-    """Insert a transaction category and return its id."""
+    """Insert a transaction category and return its id.
+
+    An archived category is archived at ``ARCHIVED_AT``.
+    """
     category: UUID = one(
         connection,
         tstring(t"""
@@ -105,7 +107,7 @@ def add_transaction_category(
                 {user},
                 {name},
                 {CategoryType(category_type)},
-                CASE WHEN {archived} THEN now() END
+                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
             )
             RETURNING id
         """),
@@ -116,12 +118,19 @@ def add_transaction_category(
 def add_item_category(
     connection: Connection, user: UUID, name: str, *, archived: bool = False
 ) -> UUID:
-    """Insert an item category and return its id."""
+    """Insert an item category and return its id.
+
+    An archived category is archived at ``ARCHIVED_AT``.
+    """
     item_category: UUID = one(
         connection,
         tstring(t"""
             INSERT INTO item_categories (user_id, name, archived_at)
-            VALUES ({user}, {name}, CASE WHEN {archived} THEN now() END)
+            VALUES (
+                {user},
+                {name},
+                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
+            )
             RETURNING id
         """),
     )
@@ -146,12 +155,15 @@ def link(connection: Connection, category: UUID, item_category: UUID) -> None:
 
 
 def archive_transaction_category(connection: Connection, category: UUID) -> None:
-    """Archive a transaction category, leaving its links as they are."""
+    """Archive a transaction category, leaving its links as they are.
+
+    The category is archived at ``ARCHIVED_AT``.
+    """
     run(
         connection,
         tstring(t"""
             UPDATE transaction_categories
-            SET archived_at = now()
+            SET archived_at = {ARCHIVED_AT}
             WHERE id = {category}
         """),
     )
@@ -223,7 +235,10 @@ def item_category_link_rows(
 def add_payee(
     connection: Connection, user: UUID, name: str, *, archived: bool = False
 ) -> UUID:
-    """Insert a payee and return its id."""
+    """Insert a payee and return its id.
+
+    An archived payee is archived at ``ARCHIVED_AT``.
+    """
     payee: UUID = one(
         connection,
         tstring(t"""
@@ -235,7 +250,7 @@ def add_payee(
             VALUES (
                 {user},
                 {name},
-                CASE WHEN {archived} THEN now() END
+                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
             )
             RETURNING id
         """),
