@@ -3,6 +3,7 @@
 import pytest
 from fakes import (
     USER_ID,
+    FakeDatabase,
     FakeItemCategoryRepository,
     FakeTransactionCategoryRepository,
     FakeUserRepository,
@@ -23,15 +24,14 @@ from app.services.users import get_user, provision_user
 
 
 def test_creates_the_default_transaction_categories(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
     created = [
         (owner, category.name, category.type)
-        for owner, category in (
-            fake_transaction_category_repo.transaction_categories.values()
-        )
+        for owner, category in fake_database.transaction_categories.values()
     ]
     assert sorted(created) == sorted(
         [
@@ -44,13 +44,14 @@ def test_creates_the_default_transaction_categories(
 
 
 def test_creates_the_default_item_categories(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
     created = [
         (owner, category.name)
-        for owner, category in fake_item_category_repo.item_categories.values()
+        for owner, category in fake_database.item_categories.values()
     ]
     assert sorted(created) == sorted(
         [
@@ -63,18 +64,19 @@ def test_creates_the_default_item_categories(
 
 
 def test_links_the_default_categories(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
-    repo_transaction_categories = fake_transaction_category_repo.transaction_categories
-    repo_item_categories = fake_item_category_repo.item_categories
+    transaction_categories = fake_database.transaction_categories
+    item_categories = fake_database.item_categories
     links = [
         (
-            repo_transaction_categories[transaction_category][1].name,
-            repo_item_categories[item_category][1].name,
+            transaction_categories[link.transaction_category_id].record.name,
+            item_categories[link.item_category_id].record.name,
         )
-        for item_category, transaction_category in fake_item_category_repo.links
+        for link in fake_database.category_links
     ]
     assert sorted(links) == sorted(
         [
@@ -90,6 +92,7 @@ def test_links_the_default_categories(
 
 
 def test_a_misspelt_item_category_link_fails_instead_of_adding_a_category(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     monkeypatch: pytest.MonkeyPatch,
@@ -98,12 +101,12 @@ def test_a_misspelt_item_category_link_fails_instead_of_adding_a_category(
     with pytest.raises(KeyError, match="Food and Drink"):
         provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
     assert "Food and Drink" not in {
-        category.name
-        for _, category in fake_item_category_repo.item_categories.values()
+        category.name for _, category in fake_database.item_categories.values()
     }
 
 
 def test_a_misspelt_transaction_category_link_fails_instead_of_adding_a_category(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     monkeypatch: pytest.MonkeyPatch,
@@ -113,7 +116,7 @@ def test_a_misspelt_transaction_category_link_fails_instead_of_adding_a_category
     monkeypatch.setattr(users, "DEFAULT_CATEGORY_LINKS", links)
     with pytest.raises(KeyError, match="Groceries"):
         provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
-    categories = fake_transaction_category_repo.transaction_categories.values()
+    categories = fake_database.transaction_categories.values()
     assert "Grocerise" not in {category.name for _, category in categories}
 
 

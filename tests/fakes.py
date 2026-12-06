@@ -1,9 +1,12 @@
-"""Fake data-access repositories that record what is written, for service tests."""
+"""Fake data-access repositories and the fake database they share, for service tests."""
 
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import NamedTuple
 from uuid import UUID, uuid4
+
+from constants import ARCHIVED_AT
 
 from app.core.errors import ArchivedError, NameConflictError
 from app.domain.item_categories import ItemCategory, ItemCategoryCriteria
@@ -34,29 +37,170 @@ UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
 NOW = datetime(2026, 11, 2, tzinfo=UTC)
 
 
-class FakePayeeRepository(PayeeRepository):
-    """Keeps payees in memory, by id, with the id of the user who owns each.
+class Owned[RecordT](NamedTuple):
+    """A record kept with the id of the user who owns it."""
 
-    Refuses a name the user already has, ignoring case, and any change to an
-    archived payee, as the database does. Archives payees at ``now``. Lists
-    every one of the user's payees on one page, recording the criteria it was
-    given rather than applying them.
+    user_id: UUID
+    record: RecordT
+
+
+class StoredItem(NamedTuple):
+    """An item kept with its owner's id, its item category's id and archive time."""
+
+    user_id: UUID
+    item_category_id: UUID
+    archived_at: datetime | None
+
+
+class StoredSize(NamedTuple):
+    """A size kept with its item's id and its archive time."""
+
+    item_id: UUID
+    archived_at: datetime | None
+
+
+class CategoryLink(NamedTuple):
+    """The pair of ids that keys a link between item and transaction categories."""
+
+    item_category_id: UUID
+    transaction_category_id: UUID
+
+
+@dataclass
+class FakeDatabase:
+    """Keeps the records the fake repositories share in memory, by id.
+
+    Each fake repository is given the same database, as the SQL repositories
+    share a connection, so any of them can read the records the others keep.
+    Also holds each category link's archive time, keyed by its pair of category
+    ids, and ``now``, the time the fake repositories archive records at. Its
+    ``add_*`` and ``archive_*`` methods set up records for tests directly.
     """
 
-    def __init__(self) -> None:
-        self.payees: dict[UUID, tuple[UUID, Payee]] = {}
+    payees: dict[UUID, Owned[Payee]] = field(default_factory=dict)
+    tags: dict[UUID, Owned[Tag]] = field(default_factory=dict)
+    transaction_categories: dict[UUID, Owned[TransactionCategory]] = field(
+        default_factory=dict
+    )
+    item_categories: dict[UUID, Owned[ItemCategory]] = field(default_factory=dict)
+    category_links: dict[CategoryLink, datetime | None] = field(default_factory=dict)
+    items: dict[UUID, StoredItem] = field(default_factory=dict)
+    sizes: dict[UUID, StoredSize] = field(default_factory=dict)
+    users: dict[UUID, User] = field(default_factory=dict)
+    now: datetime = NOW
+
+    def add_transaction_category(
+        self, name: str, user_id: UUID = USER_ID, *, archived: bool = False
+    ) -> TransactionCategory:
+        """Add an expense category, archived at ``ARCHIVED_AT`` if asked.
+
+        Refuses a name the user already has, ignoring case, as the database does.
+        """
+        if self.find_by_name(self.transaction_categories, user_id, name) is not None:
+            raise NameConflictError
+        category = TransactionCategory(
+            id=uuid4(),
+            name=name,
+            type=CategoryType.EXPENSE,
+            archived_at=ARCHIVED_AT if archived else None,
+        )
+        self.transaction_categories[category.id] = Owned(user_id, category)
+        return category
+
+    def add_item_category(
+        self, name: str, user_id: UUID = USER_ID, *, archived: bool = False
+    ) -> ItemCategory:
+        """Add an item category, archived at ``ARCHIVED_AT`` if asked.
+
+        Refuses a name the user already has, ignoring case, as the database does.
+        """
+        if self.find_by_name(self.item_categories, user_id, name) is not None:
+            raise NameConflictError
+        category = ItemCategory(
+            id=uuid4(), name=name, archived_at=ARCHIVED_AT if archived else None
+        )
+        self.item_categories[category.id] = Owned(user_id, category)
+        return category
+
+    def add_item(
+        self,
+        item_category: ItemCategory,
+        user_id: UUID = USER_ID,
+        *,
+        archived_at: datetime | None = None,
+    ) -> UUID:
+        """Add an item to an item category, archived at ``archived_at`` if given."""
+        item_id = uuid4()
+        self.items[item_id] = StoredItem(
+            user_id=user_id, item_category_id=item_category.id, archived_at=archived_at
+        )
+        return item_id
+
+    def add_size(self, item_id: UUID, *, archived_at: datetime | None = None) -> UUID:
+        """Add a size to an item, archived at ``archived_at`` if given."""
+        size_id = uuid4()
+        self.sizes[size_id] = StoredSize(item_id=item_id, archived_at=archived_at)
+        return size_id
+
+    def archive_payee(self, payee: Payee) -> Payee:
+        """Archive a stored payee at ``ARCHIVED_AT``."""
+        return self._archive(self.payees, payee)
+
+    def archive_transaction_category(
+        self, category: TransactionCategory
+    ) -> TransactionCategory:
+        """Archive a stored transaction category at ``ARCHIVED_AT``."""
+        return self._archive(self.transaction_categories, category)
+
+    def archive_item_category(self, category: ItemCategory) -> ItemCategory:
+        """Archive a stored item category at ``ARCHIVED_AT``."""
+        return self._archive(self.item_categories, category)
+
+    @staticmethod
+    def find_by_name[RecordT: (Payee, Tag, TransactionCategory, ItemCategory)](
+        table: dict[UUID, Owned[RecordT]], user_id: UUID, name: str
+    ) -> RecordT | None:
+        """Find the user's record in a table with a name, ignoring case."""
+        return next(
+            (
+                record
+                for owner, record in table.values()
+                if owner == user_id and record.name.lower() == name.lower()
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _archive[RecordT: (Payee, TransactionCategory, ItemCategory)](
+        table: dict[UUID, Owned[RecordT]], record: RecordT
+    ) -> RecordT:
+        archived = replace(record, archived_at=ARCHIVED_AT)
+        table[record.id] = table[record.id]._replace(record=archived)
+        return archived
+
+
+class FakePayeeRepository(PayeeRepository):
+    """Keeps payees in the fake database it's given.
+
+    Refuses a name the user already has, ignoring case, and any change to an
+    archived payee, as the database does. Archives payees at the database's
+    ``now``. Lists every one of the user's payees on one page, recording the
+    criteria it was given rather than applying them.
+    """
+
+    def __init__(self, database: FakeDatabase) -> None:
+        self.database = database
         self.list_criteria: LookupResourceCriteria[NameSort] | None = None
-        self.now = NOW
 
     def create(self, user_id: UUID, name: str) -> Payee:
         if self.get_by_name(user_id, name) is not None:
             raise NameConflictError
         payee = Payee(id=uuid4(), name=name, archived_at=None)
-        self.payees[payee.id] = (user_id, payee)
+        self.database.payees[payee.id] = Owned(user_id, payee)
         return payee
 
     def get(self, user_id: UUID, payee_id: UUID) -> Payee | None:
-        owner, payee = self.payees.get(payee_id, (None, None))
+        owner, payee = self.database.payees.get(payee_id, (None, None))
         return payee if owner == user_id else None
 
     def update(self, user_id: UUID, payee_id: UUID, name: str) -> Payee | None:
@@ -69,15 +213,15 @@ class FakePayeeRepository(PayeeRepository):
         if clash is not None and clash.id != payee_id:
             raise NameConflictError
         updated = replace(payee, name=name)
-        self.payees[payee_id] = (user_id, updated)
+        self.database.payees[payee_id] = Owned(user_id, updated)
         return updated
 
     def archive(self, user_id: UUID, payee_id: UUID) -> Payee | None:
         payee = self.get(user_id, payee_id)
         if payee is None or payee.archived_at is not None:
             return None
-        archived = replace(payee, archived_at=self.now)
-        self.payees[payee_id] = (user_id, archived)
+        archived = replace(payee, archived_at=self.database.now)
+        self.database.payees[payee_id] = Owned(user_id, archived)
         return archived
 
     def unarchive(self, user_id: UUID, payee_id: UUID) -> Payee | None:
@@ -85,54 +229,49 @@ class FakePayeeRepository(PayeeRepository):
         if payee is None or payee.archived_at is None:
             return None
         unarchived = replace(payee, archived_at=None)
-        self.payees[payee_id] = (user_id, unarchived)
+        self.database.payees[payee_id] = Owned(user_id, unarchived)
         return unarchived
 
     def delete(self, user_id: UUID, payee_id: UUID) -> bool:
         if self.get(user_id, payee_id) is None:
             return False
-        del self.payees[payee_id]
+        del self.database.payees[payee_id]
         return True
 
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Payee]:
         self.list_criteria = criteria
-        payees = [payee for owner, payee in self.payees.values() if owner == user_id]
+        payees = [
+            payee for owner, payee in self.database.payees.values() if owner == user_id
+        ]
         return RecordPage(payees, len(payees))
 
     def get_by_name(self, user_id: UUID, name: str) -> Payee | None:
-        return next(
-            (
-                payee
-                for owner, payee in self.payees.values()
-                if owner == user_id and payee.name.lower() == name.lower()
-            ),
-            None,
-        )
+        return self.database.find_by_name(self.database.payees, user_id, name)
 
 
 class FakeTagRepository(TagRepository):
-    """Keeps tags in memory, by id, with the id of the user who owns each.
+    """Keeps tags in the fake database it's given.
 
     Refuses a name the user already has, ignoring case, as the database does.
     Lists every one of the user's tags on one page, recording the criteria it
     was given rather than applying them.
     """
 
-    def __init__(self) -> None:
-        self.tags: dict[UUID, tuple[UUID, Tag]] = {}
+    def __init__(self, database: FakeDatabase) -> None:
+        self.database = database
         self.list_criteria: LookupResourceCriteria[NameSort] | None = None
 
     def create(self, user_id: UUID, name: str) -> Tag:
         if self.get_by_name(user_id, name) is not None:
             raise NameConflictError
         tag = Tag(id=uuid4(), name=name)
-        self.tags[tag.id] = (user_id, tag)
+        self.database.tags[tag.id] = Owned(user_id, tag)
         return tag
 
     def get(self, user_id: UUID, tag_id: UUID) -> Tag | None:
-        owner, tag = self.tags.get(tag_id, (None, None))
+        owner, tag = self.database.tags.get(tag_id, (None, None))
         return tag if owner == user_id else None
 
     def update(self, user_id: UUID, tag_id: UUID, name: str) -> Tag | None:
@@ -143,46 +282,38 @@ class FakeTagRepository(TagRepository):
         if clash is not None and clash.id != tag_id:
             raise NameConflictError
         updated = replace(tag, name=name)
-        self.tags[tag_id] = (user_id, updated)
+        self.database.tags[tag_id] = Owned(user_id, updated)
         return updated
 
     def delete(self, user_id: UUID, tag_id: UUID) -> bool:
         if self.get(user_id, tag_id) is None:
             return False
-        del self.tags[tag_id]
+        del self.database.tags[tag_id]
         return True
 
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Tag]:
         self.list_criteria = criteria
-        tags = [tag for owner, tag in self.tags.values() if owner == user_id]
+        tags = [tag for owner, tag in self.database.tags.values() if owner == user_id]
         return RecordPage(tags, len(tags))
 
     def get_by_name(self, user_id: UUID, name: str) -> Tag | None:
-        return next(
-            (
-                tag
-                for owner, tag in self.tags.values()
-                if owner == user_id and tag.name.lower() == name.lower()
-            ),
-            None,
-        )
+        return self.database.find_by_name(self.database.tags, user_id, name)
 
 
 class FakeTransactionCategoryRepository(TransactionCategoryRepository):
-    """Keeps transaction categories in memory, by id, with each owner's id.
+    """Keeps transaction categories in the fake database it's given.
 
     Refuses a name the user already has, ignoring case, and any change to an
-    archived category, as the database does. Archives categories at ``now``.
-    Lists every one of the user's categories on one page, recording the
-    criteria it was given rather than applying them.
+    archived category, as the database does. Archives categories at the
+    database's ``now``. Lists every one of the user's categories on one page,
+    recording the criteria it was given rather than applying them.
     """
 
-    def __init__(self) -> None:
-        self.transaction_categories: dict[UUID, tuple[UUID, TransactionCategory]] = {}
+    def __init__(self, database: FakeDatabase) -> None:
+        self.database = database
         self.list_criteria: TransactionCategoryCriteria | None = None
-        self.now = NOW
 
     def create(
         self, user_id: UUID, name: str, category_type: CategoryType
@@ -192,15 +323,15 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         category = TransactionCategory(
             id=uuid4(), name=name, type=category_type, archived_at=None
         )
-        self.transaction_categories[category.id] = (user_id, category)
+        self.database.transaction_categories[category.id] = Owned(user_id, category)
         return category
 
     def archive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
         category = self.get(user_id, category_id)
         if category is None or category.archived_at is not None:
             return None
-        archived = replace(category, archived_at=self.now)
-        self.transaction_categories[category_id] = (user_id, archived)
+        archived = replace(category, archived_at=self.database.now)
+        self.database.transaction_categories[category_id] = Owned(user_id, archived)
         return archived
 
     def unarchive(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
@@ -208,13 +339,13 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         if category is None or category.archived_at is None:
             return None
         unarchived = replace(category, archived_at=None)
-        self.transaction_categories[category_id] = (user_id, unarchived)
+        self.database.transaction_categories[category_id] = Owned(user_id, unarchived)
         return unarchived
 
     def delete(self, user_id: UUID, category_id: UUID) -> bool:
         if self.get(user_id, category_id) is None:
             return False
-        del self.transaction_categories[category_id]
+        del self.database.transaction_categories[category_id]
         return True
 
     def list(
@@ -223,13 +354,15 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         self.list_criteria = criteria
         categories = [
             category
-            for owner, category in self.transaction_categories.values()
+            for owner, category in self.database.transaction_categories.values()
             if owner == user_id
         ]
         return RecordPage(categories, len(categories))
 
     def get(self, user_id: UUID, category_id: UUID) -> TransactionCategory | None:
-        owner, category = self.transaction_categories.get(category_id, (None, None))
+        owner, category = self.database.transaction_categories.get(
+            category_id, (None, None)
+        )
         return category if owner == user_id else None
 
     def invalid_ids(
@@ -254,62 +387,45 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         if clash is not None and clash.id != category_id:
             raise NameConflictError
         updated = replace(category, name=name)
-        self.transaction_categories[category_id] = (user_id, updated)
+        self.database.transaction_categories[category_id] = Owned(user_id, updated)
         return updated
 
     def get_by_name(self, user_id: UUID, name: str) -> TransactionCategory | None:
-        return next(
-            (
-                category
-                for owner, category in self.transaction_categories.values()
-                if owner == user_id and category.name.lower() == name.lower()
-            ),
-            None,
+        return self.database.find_by_name(
+            self.database.transaction_categories, user_id, name
         )
 
 
 class FakeItemCategoryRepository(ItemCategoryRepository):
-    """Keeps item categories in memory, by id, with each owner's id.
+    """Keeps item categories and their links in the fake database it's given.
 
-    Keeps each transaction category link with its archive time, by its pair of
-    category ids. Refuses a name the user already has, ignoring case, as the
-    database does. Reads the linked transaction categories from the fake
-    transaction category repository it's given. Refuses renaming an archived
-    category, as the database does, and archives categories and links at
-    ``now``.
-    Lists every one of the user's categories on one page, recording the
-    criteria it was given rather than applying them.
+    Refuses a name the user already has, ignoring case, as the database does.
+    Reads the linked transaction categories from the same database. Refuses
+    renaming an archived category, as the database does, and archives
+    categories and links at the database's ``now``. Lists every one of the
+    user's categories on one page, recording the criteria it was given rather
+    than applying them.
     """
 
-    def __init__(
-        self, transaction_category_repo: FakeTransactionCategoryRepository
-    ) -> None:
-        self.item_categories: dict[UUID, tuple[UUID, ItemCategory]] = {}
-        self.links: dict[tuple[UUID, UUID], datetime | None] = {}
+    def __init__(self, database: FakeDatabase) -> None:
+        self.database = database
         self.list_criteria: ItemCategoryCriteria | None = None
-        self.transaction_category_repo = transaction_category_repo
-        self.now = NOW
 
     def create(self, user_id: UUID, name: str) -> ItemCategory:
         if self.get_by_name(user_id, name) is not None:
             raise NameConflictError
         category = ItemCategory(id=uuid4(), name=name, archived_at=None)
-        self.item_categories[category.id] = (user_id, category)
+        self.database.item_categories[category.id] = Owned(user_id, category)
         return category
 
     def get(self, user_id: UUID, item_category_id: UUID) -> ItemCategory | None:
-        owner, category = self.item_categories.get(item_category_id, (None, None))
+        owner, category = self.database.item_categories.get(
+            item_category_id, (None, None)
+        )
         return category if owner == user_id else None
 
     def get_by_name(self, user_id: UUID, name: str) -> ItemCategory | None:
-        return next(
-            (
-                category
-                for owner, category in self.item_categories.values()
-                if owner == user_id and category.name.lower() == name.lower()
-            ),
-            None,
-        )
+        return self.database.find_by_name(self.database.item_categories, user_id, name)
 
     def update(
         self, user_id: UUID, item_category_id: UUID, name: str
@@ -323,7 +439,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         if clash is not None and clash.id != item_category_id:
             raise NameConflictError
         updated = replace(category, name=name)
-        self.item_categories[item_category_id] = (user_id, updated)
+        self.database.item_categories[item_category_id] = Owned(user_id, updated)
         return updated
 
     def archive(
@@ -332,9 +448,9 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         category = self.get(user_id, item_category_id)
         if category is None or category.archived_at is not None:
             return None
-        archived = replace(category, archived_at=self.now)
-        self.item_categories[item_category_id] = (user_id, archived)
-        return archived, self.now
+        archived = replace(category, archived_at=self.database.now)
+        self.database.item_categories[item_category_id] = Owned(user_id, archived)
+        return archived, self.database.now
 
     def unarchive(
         self, user_id: UUID, item_category_id: UUID
@@ -343,13 +459,13 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         if category is None or category.archived_at is None:
             return None
         unarchived = replace(category, archived_at=None)
-        self.item_categories[item_category_id] = (user_id, unarchived)
+        self.database.item_categories[item_category_id] = Owned(user_id, unarchived)
         return unarchived, category.archived_at
 
     def delete(self, user_id: UUID, item_category_id: UUID) -> bool:
         if self.get(user_id, item_category_id) is None:
             return False
-        del self.item_categories[item_category_id]
+        del self.database.item_categories[item_category_id]
         return True
 
     def list(
@@ -358,7 +474,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         self.list_criteria = criteria
         categories = [
             category
-            for owner, category in self.item_categories.values()
+            for owner, category in self.database.item_categories.values()
             if owner == user_id
         ]
         return RecordPage(categories, len(categories))
@@ -368,13 +484,11 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     ) -> tuple[Reference, ...]:
         if self.get(user_id, item_category_id) is None:
             return ()
-        categories = self.transaction_category_repo.transaction_categories
+        categories = self.database.transaction_categories
         linked = (
-            categories[transaction_category_id][1]
-            for (linked_id, transaction_category_id), archived_at in (
-                self.links.items()
-            )
-            if linked_id == item_category_id and archived_at is None
+            categories[link.transaction_category_id].record
+            for link, archived_at in self.database.category_links.items()
+            if link.item_category_id == item_category_id and archived_at is None
         )
         active = sorted(
             (category for category in linked if category.archived_at is None),
@@ -394,32 +508,29 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         if self.get(user_id, item_category_id) is None:
             return
         wanted = set(transaction_category_ids)
-        categories = self.transaction_category_repo.transaction_categories
-        for (linked_id, transaction_category_id), archived_at in list(
-            self.links.items()
-        ):
+        categories = self.database.transaction_categories
+        links = self.database.category_links
+        for link, archived_at in list(links.items()):
             if (
-                linked_id == item_category_id
-                and transaction_category_id not in wanted
+                link.item_category_id == item_category_id
+                and link.transaction_category_id not in wanted
                 and archived_at is None
-                and categories[transaction_category_id][1].archived_at is None
+                and categories[link.transaction_category_id].record.archived_at is None
             ):
-                self.links[linked_id, transaction_category_id] = self.now
+                links[link] = self.database.now
         for transaction_category_id in wanted:
-            self.links[item_category_id, transaction_category_id] = None
+            links[CategoryLink(item_category_id, transaction_category_id)] = None
 
 
 class FakeItemRepository(ItemRepository):
-    """Keeps items and their sizes in memory, by id, with their archive times.
+    """Keeps items and their sizes in the fake database it's given.
 
-    Keeps each item with its owner's id and its item category's id, and each
-    size with its item's id. Archives and unarchives a category's items and
-    their sizes as the database does.
+    Archives and unarchives a category's items and their sizes as the database
+    does.
     """
 
-    def __init__(self) -> None:
-        self.items: dict[UUID, tuple[UUID, UUID, datetime | None]] = {}
-        self.sizes: dict[UUID, tuple[UUID, datetime | None]] = {}
+    def __init__(self, database: FakeDatabase) -> None:
+        self.database = database
 
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
@@ -438,31 +549,33 @@ class FakeItemRepository(ItemRepository):
         old: datetime | None,
         new: datetime | None,
     ) -> None:
+        items = self.database.items
+        sizes = self.database.sizes
         item_ids = {
             item_id
-            for item_id, (owner, category_id, archived_at) in self.items.items()
-            if owner == user_id
-            and category_id == item_category_id
-            and archived_at == old
+            for item_id, item in items.items()
+            if item.user_id == user_id
+            and item.item_category_id == item_category_id
+            and item.archived_at == old
         }
-        for size_id, (item_id, archived_at) in self.sizes.items():
-            if item_id in item_ids and archived_at == old:
-                self.sizes[size_id] = (item_id, new)
+        for size_id, size in sizes.items():
+            if size.item_id in item_ids and size.archived_at == old:
+                sizes[size_id] = size._replace(archived_at=new)
         for item_id in item_ids:
-            self.items[item_id] = (user_id, item_category_id, new)
+            items[item_id] = items[item_id]._replace(archived_at=new)
 
 
 class FakeUserRepository(UserRepository):
-    """Keeps users in memory, by id."""
+    """Keeps users in the fake database it's given."""
 
-    def __init__(self) -> None:
-        self.users: dict[UUID, User] = {}
+    def __init__(self, database: FakeDatabase) -> None:
+        self.database = database
 
     def get(self, user_id: UUID) -> User | None:
-        return self.users.get(user_id)
+        return self.database.users.get(user_id)
 
     def create(self, user_id: UUID, name: str) -> bool:
-        if user_id in self.users:
+        if user_id in self.database.users:
             return False
-        self.users[user_id] = User(id=user_id, name=name)
+        self.database.users[user_id] = User(id=user_id, name=name)
         return True

@@ -3,8 +3,14 @@
 from dataclasses import replace
 
 import pytest
-from constants import ARCHIVED_AT
-from fakes import OTHER_USER_ID, UNKNOWN_ID, USER_ID, FakePayeeRepository
+from fakes import (
+    OTHER_USER_ID,
+    UNKNOWN_ID,
+    USER_ID,
+    FakeDatabase,
+    FakePayeeRepository,
+    Owned,
+)
 
 from app.core.errors import ArchivedError, NotFoundError
 from app.domain.lists import (
@@ -41,24 +47,20 @@ CRITERIA = LookupResourceCriteria(
 )
 
 
-def archive(fake_payee_repo: FakePayeeRepository, payee: Payee) -> Payee:
-    owner, _ = fake_payee_repo.payees[payee.id]
-    archived = replace(payee, archived_at=ARCHIVED_AT)
-    fake_payee_repo.payees[payee.id] = (owner, archived)
-    return archived
-
-
 # ==============
 # |   Create   |
 # ==============
 
 
 def test_create_payee_stores_an_active_payee_for_the_user(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = create_payee(fake_payee_repo, USER_ID, "Corner Store")
-    assert fake_payee_repo.payees == {
-        payee.id: (USER_ID, Payee(id=payee.id, name="Corner Store", archived_at=None))
+    assert fake_database.payees == {
+        payee.id: Owned(
+            USER_ID, Payee(id=payee.id, name="Corner Store", archived_at=None)
+        )
     }
 
 
@@ -118,13 +120,14 @@ def test_list_payees_returns_the_repositorys_page_for_the_users_criteria(
 
 
 def test_update_payee_renames_the_users_payee(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
     renamed = update_payee(fake_payee_repo, USER_ID, payee.id, "Corner Shop")
     expected = Payee(id=payee.id, name="Corner Shop", archived_at=None)
     assert renamed == expected
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, expected)}
+    assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
 def test_update_payee_raises_not_found_for_another_users_payee(
@@ -136,10 +139,11 @@ def test_update_payee_raises_not_found_for_another_users_payee(
 
 
 def test_update_payee_raises_archived_for_an_archived_payee_even_if_the_name_is_used(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     fake_payee_repo.create(USER_ID, "Supermarket")
-    payee = archive(fake_payee_repo, fake_payee_repo.create(USER_ID, "Corner Store"))
+    payee = fake_database.archive_payee(fake_payee_repo.create(USER_ID, "Corner Store"))
     with pytest.raises(ArchivedError):
         update_payee(fake_payee_repo, USER_ID, payee.id, "Supermarket")
 
@@ -160,21 +164,23 @@ def test_update_payee_raises_name_conflict_naming_the_payee_with_the_name(
 
 
 def test_archive_payee_archives_the_users_payee(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
     archived = archive_payee(fake_payee_repo, USER_ID, payee.id)
-    expected = replace(payee, archived_at=fake_payee_repo.now)
+    expected = replace(payee, archived_at=fake_database.now)
     assert archived == expected
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, expected)}
+    assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
 def test_archive_payee_leaves_an_archived_payee_unchanged(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
-    payee = archive(fake_payee_repo, fake_payee_repo.create(USER_ID, "Corner Store"))
+    payee = fake_database.archive_payee(fake_payee_repo.create(USER_ID, "Corner Store"))
     assert archive_payee(fake_payee_repo, USER_ID, payee.id) == payee
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, payee)}
+    assert fake_database.payees == {payee.id: Owned(USER_ID, payee)}
 
 
 def test_archive_payee_raises_not_found_for_another_users_payee(
@@ -186,28 +192,31 @@ def test_archive_payee_raises_not_found_for_another_users_payee(
 
 
 def test_unarchive_payee_unarchives_the_users_payee(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
-    payee = archive(fake_payee_repo, fake_payee_repo.create(USER_ID, "Corner Store"))
+    payee = fake_database.archive_payee(fake_payee_repo.create(USER_ID, "Corner Store"))
     unarchived = unarchive_payee(fake_payee_repo, USER_ID, payee.id)
     expected = replace(payee, archived_at=None)
     assert unarchived == expected
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, expected)}
+    assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
 def test_unarchive_payee_leaves_an_active_payee_unchanged(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
     assert unarchive_payee(fake_payee_repo, USER_ID, payee.id) == payee
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, payee)}
+    assert fake_database.payees == {payee.id: Owned(USER_ID, payee)}
 
 
 def test_unarchive_payee_raises_not_found_for_another_users_payee(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
-    payee = archive(
-        fake_payee_repo, fake_payee_repo.create(OTHER_USER_ID, "Corner Store")
+    payee = fake_database.archive_payee(
+        fake_payee_repo.create(OTHER_USER_ID, "Corner Store")
     )
     with pytest.raises(NotFoundError):
         unarchive_payee(fake_payee_repo, USER_ID, payee.id)
@@ -219,17 +228,19 @@ def test_unarchive_payee_raises_not_found_for_another_users_payee(
 
 
 def test_delete_payee_removes_the_users_payee(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
     delete_payee(fake_payee_repo, USER_ID, payee.id)
-    assert fake_payee_repo.payees == {}
+    assert fake_database.payees == {}
 
 
 def test_delete_payee_raises_not_found_for_another_users_payee(
+    fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_payee_repo.create(OTHER_USER_ID, "Corner Store")
     with pytest.raises(NotFoundError):
         delete_payee(fake_payee_repo, USER_ID, payee.id)
-    assert fake_payee_repo.payees == {payee.id: (OTHER_USER_ID, payee)}
+    assert fake_database.payees == {payee.id: Owned(OTHER_USER_ID, payee)}

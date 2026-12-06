@@ -1,7 +1,14 @@
 """Tests for the tag business rules, with fake data access."""
 
 import pytest
-from fakes import OTHER_USER_ID, UNKNOWN_ID, USER_ID, FakeTagRepository
+from fakes import (
+    OTHER_USER_ID,
+    UNKNOWN_ID,
+    USER_ID,
+    FakeDatabase,
+    FakeTagRepository,
+    Owned,
+)
 
 from app.core.errors import NotFoundError
 from app.domain.lists import (
@@ -42,10 +49,11 @@ CRITERIA = LookupResourceCriteria(
 
 
 def test_create_tag_stores_a_tag_for_the_user(
+    fake_database: FakeDatabase,
     fake_tag_repo: FakeTagRepository,
 ) -> None:
     tag = create_tag(fake_tag_repo, USER_ID, "Dairy")
-    assert fake_tag_repo.tags == {tag.id: (USER_ID, Tag(id=tag.id, name="Dairy"))}
+    assert fake_database.tags == {tag.id: Owned(USER_ID, Tag(id=tag.id, name="Dairy"))}
 
 
 def test_create_tag_raises_name_conflict_naming_the_tag_with_the_name(
@@ -101,21 +109,24 @@ def test_list_tags_returns_the_repositorys_page_for_the_users_criteria(
 # ==============
 
 
-def test_update_tag_renames_the_users_tag(fake_tag_repo: FakeTagRepository) -> None:
+def test_update_tag_renames_the_users_tag(
+    fake_database: FakeDatabase, fake_tag_repo: FakeTagRepository
+) -> None:
     tag = fake_tag_repo.create(USER_ID, "Dairy")
     renamed = update_tag(fake_tag_repo, USER_ID, tag.id, "Dairy Free")
     expected = Tag(id=tag.id, name="Dairy Free")
     assert renamed == expected
-    assert fake_tag_repo.tags == {tag.id: (USER_ID, expected)}
+    assert fake_database.tags == {tag.id: Owned(USER_ID, expected)}
 
 
 def test_update_tag_raises_not_found_for_another_users_tag(
+    fake_database: FakeDatabase,
     fake_tag_repo: FakeTagRepository,
 ) -> None:
     tag = fake_tag_repo.create(OTHER_USER_ID, "Dairy")
     with pytest.raises(NotFoundError):
         update_tag(fake_tag_repo, USER_ID, tag.id, "Dairy Free")
-    assert fake_tag_repo.tags == {tag.id: (OTHER_USER_ID, tag)}
+    assert fake_database.tags == {tag.id: Owned(OTHER_USER_ID, tag)}
 
 
 def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
@@ -133,16 +144,19 @@ def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
 # ==============
 
 
-def test_delete_tag_removes_the_users_tag(fake_tag_repo: FakeTagRepository) -> None:
+def test_delete_tag_removes_the_users_tag(
+    fake_database: FakeDatabase, fake_tag_repo: FakeTagRepository
+) -> None:
     tag = fake_tag_repo.create(USER_ID, "Dairy")
     delete_tag(fake_tag_repo, USER_ID, tag.id)
-    assert fake_tag_repo.tags == {}
+    assert fake_database.tags == {}
 
 
 def test_delete_tag_raises_not_found_for_another_users_tag(
+    fake_database: FakeDatabase,
     fake_tag_repo: FakeTagRepository,
 ) -> None:
     tag = fake_tag_repo.create(OTHER_USER_ID, "Dairy")
     with pytest.raises(NotFoundError):
         delete_tag(fake_tag_repo, USER_ID, tag.id)
-    assert fake_tag_repo.tags == {tag.id: (OTHER_USER_ID, tag)}
+    assert fake_database.tags == {tag.id: Owned(OTHER_USER_ID, tag)}
