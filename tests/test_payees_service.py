@@ -122,8 +122,9 @@ def test_update_payee_renames_the_users_payee(
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
     renamed = update_payee(fake_payee_repo, USER_ID, payee.id, "Corner Shop")
-    assert renamed == Payee(id=payee.id, name="Corner Shop", archived_at=None)
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, renamed)}
+    expected = Payee(id=payee.id, name="Corner Shop", archived_at=None)
+    assert renamed == expected
+    assert fake_payee_repo.payees == {payee.id: (USER_ID, expected)}
 
 
 def test_update_payee_raises_not_found_for_another_users_payee(
@@ -163,8 +164,9 @@ def test_archive_payee_archives_the_users_payee(
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
     archived = archive_payee(fake_payee_repo, USER_ID, payee.id)
-    assert archived == replace(payee, archived_at=fake_payee_repo.now)
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, archived)}
+    expected = replace(payee, archived_at=fake_payee_repo.now)
+    assert archived == expected
+    assert fake_payee_repo.payees == {payee.id: (USER_ID, expected)}
 
 
 def test_archive_payee_leaves_an_archived_payee_unchanged(
@@ -188,8 +190,9 @@ def test_unarchive_payee_unarchives_the_users_payee(
 ) -> None:
     payee = archive(fake_payee_repo, fake_payee_repo.create(USER_ID, "Corner Store"))
     unarchived = unarchive_payee(fake_payee_repo, USER_ID, payee.id)
-    assert unarchived == replace(payee, archived_at=None)
-    assert fake_payee_repo.payees == {payee.id: (USER_ID, unarchived)}
+    expected = replace(payee, archived_at=None)
+    assert unarchived == expected
+    assert fake_payee_repo.payees == {payee.id: (USER_ID, expected)}
 
 
 def test_unarchive_payee_leaves_an_active_payee_unchanged(

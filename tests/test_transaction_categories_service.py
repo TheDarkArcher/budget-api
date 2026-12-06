@@ -156,9 +156,10 @@ def test_update_transaction_category_renames_the_users_category(
     renamed = update_transaction_category(
         fake_transaction_category_repo, USER_ID, category.id, "Presents"
     )
-    assert renamed == replace(category, name="Presents")
+    expected = replace(category, name="Presents")
+    assert renamed == expected
     assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, renamed)
+        category.id: (USER_ID, expected)
     }
 
 
@@ -218,9 +219,10 @@ def test_archive_transaction_category_archives_the_users_category(
     archived = archive_transaction_category(
         fake_transaction_category_repo, USER_ID, category.id
     )
-    assert archived == replace(category, archived_at=fake_transaction_category_repo.now)
+    expected = replace(category, archived_at=fake_transaction_category_repo.now)
+    assert archived == expected
     assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, archived)
+        category.id: (USER_ID, expected)
     }
 
 
@@ -264,9 +266,10 @@ def test_unarchive_transaction_category_unarchives_the_users_category(
     unarchived = unarchive_transaction_category(
         fake_transaction_category_repo, USER_ID, category.id
     )
-    assert unarchived == replace(category, archived_at=None)
+    expected = replace(category, archived_at=None)
+    assert unarchived == expected
     assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, unarchived)
+        category.id: (USER_ID, expected)
     }
 
 
