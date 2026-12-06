@@ -104,8 +104,9 @@ def test_list_tags_returns_the_repositorys_page_for_the_users_criteria(
 def test_update_tag_renames_the_users_tag(fake_tag_repo: FakeTagRepository) -> None:
     tag = fake_tag_repo.create(USER_ID, "Dairy")
     renamed = update_tag(fake_tag_repo, USER_ID, tag.id, "Dairy Free")
-    assert renamed == Tag(id=tag.id, name="Dairy Free")
-    assert fake_tag_repo.tags == {tag.id: (USER_ID, renamed)}
+    expected = Tag(id=tag.id, name="Dairy Free")
+    assert renamed == expected
+    assert fake_tag_repo.tags == {tag.id: (USER_ID, expected)}
 
 
 def test_update_tag_raises_not_found_for_another_users_tag(
