@@ -178,10 +178,10 @@ def test_list_defaults_to_the_first_page_of_active_records_by_name(
 @pytest.mark.parametrize(
     ("page", "listed"),
     [
-        (1, ["Apple", "banana"]),
-        (3, ["Elder"]),
-        (4, []),
-        (10**30, []),
+        pytest.param(1, ["Apple", "banana"], id="first page"),
+        pytest.param(3, ["Elder"], id="last page"),
+        pytest.param(4, [], id="just past the last page"),
+        pytest.param(10**30, [], id="far past the last page"),
     ],
 )
 def test_page_holds_its_records_and_the_totals(
@@ -232,9 +232,16 @@ def test_empty_result_has_no_pages(probe_client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("archived", "listed", "total_items"),
     [
-        ("false", ["Apple", "banana", "cherry", "Damson", "Elder"], 5),
-        ("true", ["Archived"], 1),
-        ("all", ["Apple", "Archived", "banana", "cherry", "Damson", "Elder"], 6),
+        pytest.param(
+            "false", ["Apple", "banana", "cherry", "Damson", "Elder"], 5, id="false"
+        ),
+        pytest.param("true", ["Archived"], 1, id="true"),
+        pytest.param(
+            "all",
+            ["Apple", "Archived", "banana", "cherry", "Damson", "Elder"],
+            6,
+            id="all",
+        ),
     ],
 )
 def test_archived_chooses_which_records_are_listed(
@@ -263,16 +270,18 @@ def test_records_that_are_never_archived_take_no_archived_filter(
 @pytest.mark.parametrize(
     ("q", "listed", "total_items", "total_pages"),
     [
-        ("CORNER", ["Corner Store"], 1, 1),
-        ("ner st", ["Corner Store"], 1, 1),
-        ("  corner \t", ["Corner Store"], 1, 1),
-        ("é", ["CAFÉ"], 1, 1),
-        ("%", ["50% Off"], 1, 1),
-        ("_", ["snake_case"], 1, 1),
-        ("/", ["and/or"], 1, 1),
-        ("\\", ["back\\slash"], 1, 1),
-        ("missing", [], 0, 0),
-        (f" {'x' * 100} ", [], 0, 0),
+        pytest.param("CORNER", ["Corner Store"], 1, 1, id="different case"),
+        pytest.param("ner st", ["Corner Store"], 1, 1, id="middle of a name"),
+        pytest.param(
+            "  corner \t", ["Corner Store"], 1, 1, id="surrounding whitespace"
+        ),
+        pytest.param("é", ["CAFÉ"], 1, 1, id="accented letter"),
+        pytest.param("%", ["50% Off"], 1, 1, id="percent sign"),
+        pytest.param("_", ["snake_case"], 1, 1, id="underscore"),
+        pytest.param("/", ["and/or"], 1, 1, id="slash"),
+        pytest.param("\\", ["back\\slash"], 1, 1, id="backslash"),
+        pytest.param("missing", [], 0, 0, id="no match"),
+        pytest.param(f" {'x' * 100} ", [], 0, 0, id="longest after trimming"),
     ],
 )
 def test_q_matches_names_that_contain_it(
@@ -300,7 +309,9 @@ def test_q_matches_names_that_contain_it(
 
 
 @pytest.mark.usefixtures("payees")
-@pytest.mark.parametrize("q", ["", "   "])
+@pytest.mark.parametrize(
+    "q", [pytest.param("", id="empty"), pytest.param("   ", id="spaces")]
+)
 def test_blank_q_is_ignored(probe_client: TestClient, q: str) -> None:
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
@@ -396,20 +407,20 @@ def test_order_reverses_every_key_of_a_sort(
 @pytest.mark.parametrize(
     ("parameter", "value"),
     [
-        ("q", "x" * 101),
-        ("q", "nul\x00"),
-        ("archived", "maybe"),
-        ("archived", ""),
-        ("sort", "archivedAt"),
-        ("sort", "itemCategory"),
-        ("order", "up"),
-        ("order", "DESC"),
-        ("page", "0"),
-        ("page", "-1"),
-        ("page", "first"),
-        ("pageSize", "0"),
-        ("pageSize", "201"),
-        ("pageSize", "many"),
+        pytest.param("q", "x" * 101, id="q too long"),
+        pytest.param("q", "nul\x00", id="q with a nul"),
+        pytest.param("archived", "maybe", id="archived not a choice"),
+        pytest.param("archived", "", id="archived empty"),
+        pytest.param("sort", "archivedAt", id="sort key not offered"),
+        pytest.param("sort", "itemCategory", id="sort only for items"),
+        pytest.param("order", "up", id="order not a choice"),
+        pytest.param("order", "DESC", id="order in capitals"),
+        pytest.param("page", "0", id="page zero"),
+        pytest.param("page", "-1", id="page negative"),
+        pytest.param("page", "first", id="page not a number"),
+        pytest.param("pageSize", "0", id="pageSize zero"),
+        pytest.param("pageSize", "201", id="pageSize over the limit"),
+        pytest.param("pageSize", "many", id="pageSize not a number"),
     ],
 )
 def test_parameter_outside_its_allowed_values_returns_validation_problem(
