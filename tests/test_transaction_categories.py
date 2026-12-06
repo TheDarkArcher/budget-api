@@ -36,7 +36,12 @@ from records import (
     table_rows_count,
     transaction_category_link_rows,
 )
-from responses import expected_reference, response_parts, with_parsed_archive_time
+from responses import (
+    expected_page,
+    expected_reference,
+    response_parts,
+    with_parsed_archive_time,
+)
 from sql import transaction_time
 from sqlalchemy import Connection
 
@@ -252,16 +257,14 @@ def test_list_returns_the_users_active_categories_by_name(
     add_transaction_category(connection, DUMMY_USER_ID, "Bills", archived=True)
     response = client.get(PATH)
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [
+    assert response.json() == expected_page(
+        [
             expected_category(gifts, "gifts", "expense"),
             expected_category(salary, "Salary", "income"),
         ],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 2,
-        "totalPages": 1,
-    }
+        total_items=2,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -274,13 +277,11 @@ def test_list_returns_only_archived_categories_when_asked_for(
     assert response.status_code == 200
     body = response.json()
     data = [with_parsed_archive_time(category) for category in body["data"]]
-    assert {**body, "data": data} == {
-        "data": [expected_category(bills, "Bills", "expense", ARCHIVED_AT)],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 1,
-        "totalPages": 1,
-    }
+    assert {**body, "data": data} == expected_page(
+        [expected_category(bills, "Bills", "expense", ARCHIVED_AT)],
+        total_items=1,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -293,13 +294,13 @@ def test_list_returns_the_page_of_matching_categories_asked_for(
     home_costs = add_transaction_category(connection, DUMMY_USER_ID, "Home Costs")
     response = client.get(PATH, params={"q": "costs", "page": 2, "pageSize": 1})
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [expected_category(home_costs, "Home Costs", "expense")],
-        "page": 2,
-        "pageSize": 1,
-        "totalItems": 3,
-        "totalPages": 3,
-    }
+    assert response.json() == expected_page(
+        [expected_category(home_costs, "Home Costs", "expense")],
+        page=2,
+        page_size=1,
+        total_items=3,
+        total_pages=3,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -314,13 +315,11 @@ def test_list_returns_only_categories_of_the_type_asked_for(
     )
     response = client.get(PATH, params={"type": category_type})
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [expected_category(category_id, name, category_type)],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 1,
-        "totalPages": 1,
-    }
+    assert response.json() == expected_page(
+        [expected_category(category_id, name, category_type)],
+        total_items=1,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")

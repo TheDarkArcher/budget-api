@@ -14,6 +14,7 @@ from problems import (
     without_error_details,
 )
 from records import add_item, add_item_category, add_payee, add_tag, add_user
+from responses import expected_page
 from sql import run
 from sqlalchemy import Connection, text, tstring
 
@@ -130,15 +131,9 @@ def list_items(
 # ============================
 
 
-def expected_single_page(listed: list[str], page_size: int = 25) -> dict[str, Any]:
-    """The body of a list whose records, in order, all fit on one page."""
-    return {
-        "data": [{"recordName": name} for name in listed],
-        "page": 1,
-        "pageSize": page_size,
-        "totalItems": len(listed),
-        "totalPages": 1 if listed else 0,
-    }
+def expected_records(listed: list[str]) -> list[dict[str, Any]]:
+    """The probe's rows for the record names, in order."""
+    return [{"recordName": name} for name in listed]
 
 
 @pytest.fixture
@@ -172,19 +167,11 @@ def test_list_defaults_to_the_first_page_of_active_records_by_name(
 ) -> None:
     response = probe_client.get("/api/v1/test/payees")
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [
-            {"recordName": "Apple"},
-            {"recordName": "banana"},
-            {"recordName": "cherry"},
-            {"recordName": "Damson"},
-            {"recordName": "Elder"},
-        ],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 5,
-        "totalPages": 1,
-    }
+    assert response.json() == expected_page(
+        expected_records(["Apple", "banana", "cherry", "Damson", "Elder"]),
+        total_items=5,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("payees")
@@ -204,38 +191,36 @@ def test_page_holds_its_records_and_the_totals(
         "/api/v1/test/payees", params={"page": page, "pageSize": 2}
     )
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [{"recordName": name} for name in listed],
-        "page": page,
-        "pageSize": 2,
-        "totalItems": 5,
-        "totalPages": 3,
-    }
+    assert response.json() == expected_page(
+        expected_records(listed),
+        page=page,
+        page_size=2,
+        total_items=5,
+        total_pages=3,
+    )
 
 
 @pytest.mark.usefixtures("payees")
 def test_last_page_is_full_when_the_total_is_a_multiple_of_the_page_size(
     probe_client: TestClient,
 ) -> None:
-    listed = ["Apple", "banana", "cherry", "Damson", "Elder"]
     response = probe_client.get(
         "/api/v1/test/payees", params={"page": 1, "pageSize": 5}
     )
     assert response.status_code == 200
-    assert response.json() == expected_single_page(listed, page_size=5)
+    assert response.json() == expected_page(
+        expected_records(["Apple", "banana", "cherry", "Damson", "Elder"]),
+        page_size=5,
+        total_items=5,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_empty_result_has_no_pages(probe_client: TestClient) -> None:
     response = probe_client.get("/api/v1/test/payees")
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 0,
-        "totalPages": 0,
-    }
+    assert response.json() == expected_page([], total_items=0, total_pages=0)
 
 
 # ===============================
@@ -245,19 +230,21 @@ def test_empty_result_has_no_pages(probe_client: TestClient) -> None:
 
 @pytest.mark.usefixtures("payees")
 @pytest.mark.parametrize(
-    ("archived", "listed"),
+    ("archived", "listed", "total_items"),
     [
-        ("false", ["Apple", "banana", "cherry", "Damson", "Elder"]),
-        ("true", ["Archived"]),
-        ("all", ["Apple", "Archived", "banana", "cherry", "Damson", "Elder"]),
+        ("false", ["Apple", "banana", "cherry", "Damson", "Elder"], 5),
+        ("true", ["Archived"], 1),
+        ("all", ["Apple", "Archived", "banana", "cherry", "Damson", "Elder"], 6),
     ],
 )
 def test_archived_chooses_which_records_are_listed(
-    probe_client: TestClient, archived: str, listed: list[str]
+    probe_client: TestClient, archived: str, listed: list[str], total_items: int
 ) -> None:
     response = probe_client.get("/api/v1/test/payees", params={"archived": archived})
     assert response.status_code == 200
-    assert response.json() == expected_single_page(listed)
+    assert response.json() == expected_page(
+        expected_records(listed), total_items=total_items, total_pages=1
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -267,27 +254,34 @@ def test_records_that_are_never_archived_take_no_archived_filter(
     add_tag(connection, DUMMY_USER_ID, "Snack")
     response = probe_client.get("/api/v1/test/tags", params={"archived": "true"})
     assert response.status_code == 200
-    assert response.json() == expected_single_page(["Snack"])
+    assert response.json() == expected_page(
+        expected_records(["Snack"]), total_items=1, total_pages=1
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize(
-    ("q", "listed"),
+    ("q", "listed", "total_items", "total_pages"),
     [
-        ("CORNER", ["Corner Store"]),
-        ("ner st", ["Corner Store"]),
-        ("  corner \t", ["Corner Store"]),
-        ("é", ["CAFÉ"]),
-        ("%", ["50% Off"]),
-        ("_", ["snake_case"]),
-        ("/", ["and/or"]),
-        ("\\", ["back\\slash"]),
-        ("missing", []),
-        (f" {'x' * 100} ", []),
+        ("CORNER", ["Corner Store"], 1, 1),
+        ("ner st", ["Corner Store"], 1, 1),
+        ("  corner \t", ["Corner Store"], 1, 1),
+        ("é", ["CAFÉ"], 1, 1),
+        ("%", ["50% Off"], 1, 1),
+        ("_", ["snake_case"], 1, 1),
+        ("/", ["and/or"], 1, 1),
+        ("\\", ["back\\slash"], 1, 1),
+        ("missing", [], 0, 0),
+        (f" {'x' * 100} ", [], 0, 0),
     ],
 )
 def test_q_matches_names_that_contain_it(
-    probe_client: TestClient, connection: Connection, q: str, listed: list[str]
+    probe_client: TestClient,
+    connection: Connection,
+    q: str,
+    listed: list[str],
+    total_items: int,
+    total_pages: int,
 ) -> None:
     for name in (
         "Corner Store",
@@ -300,16 +294,21 @@ def test_q_matches_names_that_contain_it(
         add_payee(connection, DUMMY_USER_ID, name)
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
-    assert response.json() == expected_single_page(listed)
+    assert response.json() == expected_page(
+        expected_records(listed), total_items=total_items, total_pages=total_pages
+    )
 
 
 @pytest.mark.usefixtures("payees")
 @pytest.mark.parametrize("q", ["", "   "])
 def test_blank_q_is_ignored(probe_client: TestClient, q: str) -> None:
-    listed = ["Apple", "banana", "cherry", "Damson", "Elder"]
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
-    assert response.json() == expected_single_page(listed)
+    assert response.json() == expected_page(
+        expected_records(["Apple", "banana", "cherry", "Damson", "Elder"]),
+        total_items=5,
+        total_pages=1,
+    )
 
 
 # ===============
@@ -319,12 +318,15 @@ def test_blank_q_is_ignored(probe_client: TestClient, q: str) -> None:
 
 @pytest.mark.usefixtures("payees")
 def test_order_desc_lists_names_in_reverse(probe_client: TestClient) -> None:
-    listed = ["Elder", "Damson", "cherry", "banana", "Apple"]
     response = probe_client.get(
         "/api/v1/test/payees", params={"sort": "name", "order": "desc"}
     )
     assert response.status_code == 200
-    assert response.json() == expected_single_page(listed)
+    assert response.json() == expected_page(
+        expected_records(["Elder", "Damson", "cherry", "banana", "Apple"]),
+        total_items=5,
+        total_pages=1,
+    )
 
 
 def test_equal_sort_keys_are_ordered_by_id_in_the_same_order(
@@ -373,12 +375,16 @@ def test_order_reverses_every_key_of_a_sort(
             add_item(connection, DUMMY_USER_ID, category_id, item)
     ascending = probe_client.get("/api/v1/test/items", params={"sort": "itemCategory"})
     assert ascending.status_code == 200
-    assert ascending.json() == expected_single_page(["Milk", "rice", "Zest"])
+    assert ascending.json() == expected_page(
+        expected_records(["Milk", "rice", "Zest"]), total_items=3, total_pages=1
+    )
     descending = probe_client.get(
         "/api/v1/test/items", params={"sort": "itemCategory", "order": "desc"}
     )
     assert descending.status_code == 200
-    assert descending.json() == expected_single_page(["Zest", "rice", "Milk"])
+    assert descending.json() == expected_page(
+        expected_records(["Zest", "rice", "Milk"]), total_items=3, total_pages=1
+    )
 
 
 # ==========================
@@ -421,11 +427,13 @@ def test_parameter_outside_its_allowed_values_returns_validation_problem(
 def test_page_size_accepts_its_limits(probe_client: TestClient, page_size: int) -> None:
     response = probe_client.get("/api/v1/test/payees", params={"pageSize": page_size})
     assert response.status_code == 200
-    assert response.json() == expected_single_page([], page_size=page_size)
+    assert response.json() == expected_page(
+        [], page_size=page_size, total_items=0, total_pages=0
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_snake_case_parameter_name_is_ignored(probe_client: TestClient) -> None:
     response = probe_client.get("/api/v1/test/payees", params={"page_size": 5})
     assert response.status_code == 200
-    assert response.json() == expected_single_page([])
+    assert response.json() == expected_page([], total_items=0, total_pages=0)
