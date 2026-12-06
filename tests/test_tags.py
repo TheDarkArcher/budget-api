@@ -26,7 +26,7 @@ from records import (
     table_rows_count,
     tag_item,
 )
-from responses import response_parts
+from responses import expected_page, response_parts
 from sql import count
 from sqlalchemy import Connection, tstring
 
@@ -172,13 +172,11 @@ def test_list_returns_the_users_tags_by_name(
     bulk = add_tag(connection, DUMMY_USER_ID, "bulk")
     response = client.get(PATH)
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [expected_tag(bulk, "bulk"), expected_tag(organic, "Organic")],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 2,
-        "totalPages": 1,
-    }
+    assert response.json() == expected_page(
+        [expected_tag(bulk, "bulk"), expected_tag(organic, "Organic")],
+        total_items=2,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -188,13 +186,9 @@ def test_list_ignores_an_archived_parameter(
     dairy = add_tag(connection, DUMMY_USER_ID, "Dairy")
     response = client.get(PATH, params={"archived": "true"})
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [expected_tag(dairy, "Dairy")],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 1,
-        "totalPages": 1,
-    }
+    assert response.json() == expected_page(
+        [expected_tag(dairy, "Dairy")], total_items=1, total_pages=1
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -207,13 +201,13 @@ def test_list_returns_the_page_of_matching_tags_asked_for(
     gluten_free = add_tag(connection, DUMMY_USER_ID, "Gluten Free")
     response = client.get(PATH, params={"q": "free", "page": 2, "pageSize": 1})
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [expected_tag(gluten_free, "Gluten Free")],
-        "page": 2,
-        "pageSize": 1,
-        "totalItems": 3,
-        "totalPages": 3,
-    }
+    assert response.json() == expected_page(
+        [expected_tag(gluten_free, "Gluten Free")],
+        page=2,
+        page_size=1,
+        total_items=3,
+        total_pages=3,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")

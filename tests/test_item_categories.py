@@ -40,7 +40,12 @@ from records import (
     table_id_named,
     table_rows_count,
 )
-from responses import expected_reference, response_parts, with_parsed_archive_time
+from responses import (
+    expected_page,
+    expected_reference,
+    response_parts,
+    with_parsed_archive_time,
+)
 from sql import transaction_time
 from sqlalchemy import Connection
 
@@ -364,16 +369,14 @@ def test_list_returns_the_users_active_categories_by_name(
     add_item_category(connection, DUMMY_USER_ID, "Pantry", archived=True)
     response = client.get(PATH)
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [
+    assert response.json() == expected_page(
+        [
             expected_list_row(drinks, "drinks"),
             expected_list_row(snacks, "Snacks"),
         ],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 2,
-        "totalPages": 1,
-    }
+        total_items=2,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -386,13 +389,9 @@ def test_list_returns_only_archived_categories_when_asked_for(
     assert response.status_code == 200
     body = response.json()
     data = [with_parsed_archive_time(category) for category in body["data"]]
-    assert {**body, "data": data} == {
-        "data": [expected_list_row(pantry, "Pantry", ARCHIVED_AT)],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 1,
-        "totalPages": 1,
-    }
+    assert {**body, "data": data} == expected_page(
+        [expected_list_row(pantry, "Pantry", ARCHIVED_AT)], total_items=1, total_pages=1
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -405,13 +404,13 @@ def test_list_returns_the_page_of_matching_categories_asked_for(
     home_parts = add_item_category(connection, DUMMY_USER_ID, "Home Parts")
     response = client.get(PATH, params={"q": "parts", "page": 2, "pageSize": 1})
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [expected_list_row(home_parts, "Home Parts")],
-        "page": 2,
-        "pageSize": 1,
-        "totalItems": 3,
-        "totalPages": 3,
-    }
+    assert response.json() == expected_page(
+        [expected_list_row(home_parts, "Home Parts")],
+        page=2,
+        page_size=1,
+        total_items=3,
+        total_pages=3,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -428,13 +427,9 @@ def test_list_returns_only_categories_linked_to_the_transaction_category_asked_f
     archive_link(connection, groceries, pantry)
     response = client.get(PATH, params={"transactionCategoryId": str(groceries)})
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [expected_list_row(snacks, "Snacks")],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 1,
-        "totalPages": 1,
-    }
+    assert response.json() == expected_page(
+        [expected_list_row(snacks, "Snacks")], total_items=1, total_pages=1
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -454,16 +449,14 @@ def test_list_matches_links_whether_or_not_either_category_is_archived(
     body = response.json()
     pantry_row, snacks_row = body["data"]
     data = [with_parsed_archive_time(pantry_row), snacks_row]
-    assert {**body, "data": data} == {
-        "data": [
+    assert {**body, "data": data} == expected_page(
+        [
             expected_list_row(pantry, "Pantry", ARCHIVED_AT),
             expected_list_row(snacks, "Snacks"),
         ],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 2,
-        "totalPages": 1,
-    }
+        total_items=2,
+        total_pages=1,
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -488,13 +481,7 @@ def test_list_returns_no_categories_for_a_transaction_category_the_user_lacks(
         },
     )
     assert response.status_code == 200
-    assert response.json() == {
-        "data": [],
-        "page": 1,
-        "pageSize": 25,
-        "totalItems": 0,
-        "totalPages": 0,
-    }
+    assert response.json() == expected_page([], total_items=0, total_pages=0)
 
 
 @pytest.mark.usefixtures("dummy_user")
