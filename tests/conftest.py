@@ -8,6 +8,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fakes import (
+    FakeDatabase,
     FakeItemCategoryRepository,
     FakeItemRepository,
     FakePayeeRepository,
@@ -137,32 +138,37 @@ def alice(connection: Connection) -> World:
 
 
 @pytest.fixture
-def fake_item_category_repo(
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> FakeItemCategoryRepository:
-    return FakeItemCategoryRepository(fake_transaction_category_repo)
+def fake_database() -> FakeDatabase:
+    return FakeDatabase()
 
 
 @pytest.fixture
-def fake_item_repo() -> FakeItemRepository:
-    return FakeItemRepository()
+def fake_item_category_repo(fake_database: FakeDatabase) -> FakeItemCategoryRepository:
+    return FakeItemCategoryRepository(fake_database)
 
 
 @pytest.fixture
-def fake_payee_repo() -> FakePayeeRepository:
-    return FakePayeeRepository()
+def fake_item_repo(fake_database: FakeDatabase) -> FakeItemRepository:
+    return FakeItemRepository(fake_database)
 
 
 @pytest.fixture
-def fake_tag_repo() -> FakeTagRepository:
-    return FakeTagRepository()
+def fake_payee_repo(fake_database: FakeDatabase) -> FakePayeeRepository:
+    return FakePayeeRepository(fake_database)
 
 
 @pytest.fixture
-def fake_transaction_category_repo() -> FakeTransactionCategoryRepository:
-    return FakeTransactionCategoryRepository()
+def fake_tag_repo(fake_database: FakeDatabase) -> FakeTagRepository:
+    return FakeTagRepository(fake_database)
 
 
 @pytest.fixture
-def fake_user_repo() -> FakeUserRepository:
-    return FakeUserRepository()
+def fake_transaction_category_repo(
+    fake_database: FakeDatabase,
+) -> FakeTransactionCategoryRepository:
+    return FakeTransactionCategoryRepository(fake_database)
+
+
+@pytest.fixture
+def fake_user_repo(fake_database: FakeDatabase) -> FakeUserRepository:
+    return FakeUserRepository(fake_database)

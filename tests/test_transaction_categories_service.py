@@ -3,8 +3,14 @@
 from dataclasses import replace
 
 import pytest
-from constants import ARCHIVED_AT
-from fakes import OTHER_USER_ID, UNKNOWN_ID, USER_ID, FakeTransactionCategoryRepository
+from fakes import (
+    OTHER_USER_ID,
+    UNKNOWN_ID,
+    USER_ID,
+    FakeDatabase,
+    FakeTransactionCategoryRepository,
+    Owned,
+)
 
 from app.core.errors import ArchivedError, NotFoundError
 from app.domain.lists import ArchivedFilter, NameSort, RecordPage, SortOrder
@@ -40,32 +46,20 @@ CRITERIA = TransactionCategoryCriteria(
 )
 
 
-def archive(
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-    category: TransactionCategory,
-) -> TransactionCategory:
-    owner, _ = fake_transaction_category_repo.transaction_categories[category.id]
-    archived = replace(category, archived_at=ARCHIVED_AT)
-    fake_transaction_category_repo.transaction_categories[category.id] = (
-        owner,
-        archived,
-    )
-    return archived
-
-
 # ==============
 # |   Create   |
 # ==============
 
 
 def test_create_transaction_category_stores_an_active_category_for_the_user(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     category = create_transaction_category(
         fake_transaction_category_repo, USER_ID, "Gifts", CategoryType.INCOME
     )
-    assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (
+    assert fake_database.transaction_categories == {
+        category.id: Owned(
             USER_ID,
             TransactionCategory(
                 id=category.id,
@@ -148,6 +142,7 @@ def test_list_transaction_categories_returns_the_repositorys_page_for_the_criter
 
 
 def test_update_transaction_category_renames_the_users_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     category = fake_transaction_category_repo.create(
@@ -158,8 +153,8 @@ def test_update_transaction_category_renames_the_users_category(
     )
     expected = replace(category, name="Presents")
     assert renamed == expected
-    assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, expected)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(USER_ID, expected)
     }
 
 
@@ -176,11 +171,11 @@ def test_update_transaction_category_raises_not_found_for_another_users_category
 
 
 def test_update_transaction_category_raises_archived_even_if_the_name_is_used(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     fake_transaction_category_repo.create(USER_ID, "Salary", CategoryType.INCOME)
-    category = archive(
-        fake_transaction_category_repo,
+    category = fake_database.archive_transaction_category(
         fake_transaction_category_repo.create(USER_ID, "Gifts", CategoryType.EXPENSE),
     )
     with pytest.raises(ArchivedError):
@@ -211,6 +206,7 @@ def test_update_transaction_category_raises_name_conflict_naming_the_category(
 
 
 def test_archive_transaction_category_archives_the_users_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     category = fake_transaction_category_repo.create(
@@ -219,18 +215,18 @@ def test_archive_transaction_category_archives_the_users_category(
     archived = archive_transaction_category(
         fake_transaction_category_repo, USER_ID, category.id
     )
-    expected = replace(category, archived_at=fake_transaction_category_repo.now)
+    expected = replace(category, archived_at=fake_database.now)
     assert archived == expected
-    assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, expected)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(USER_ID, expected)
     }
 
 
 def test_archive_transaction_category_leaves_an_archived_category_unchanged(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
-    category = archive(
-        fake_transaction_category_repo,
+    category = fake_database.archive_transaction_category(
         fake_transaction_category_repo.create(USER_ID, "Gifts", CategoryType.EXPENSE),
     )
     assert (
@@ -239,8 +235,8 @@ def test_archive_transaction_category_leaves_an_archived_category_unchanged(
         )
         == category
     )
-    assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, category)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(USER_ID, category)
     }
 
 
@@ -257,10 +253,10 @@ def test_archive_transaction_category_raises_not_found_for_another_users_categor
 
 
 def test_unarchive_transaction_category_unarchives_the_users_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
-    category = archive(
-        fake_transaction_category_repo,
+    category = fake_database.archive_transaction_category(
         fake_transaction_category_repo.create(USER_ID, "Gifts", CategoryType.EXPENSE),
     )
     unarchived = unarchive_transaction_category(
@@ -268,12 +264,13 @@ def test_unarchive_transaction_category_unarchives_the_users_category(
     )
     expected = replace(category, archived_at=None)
     assert unarchived == expected
-    assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, expected)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(USER_ID, expected)
     }
 
 
 def test_unarchive_transaction_category_leaves_an_active_category_unchanged(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     category = fake_transaction_category_repo.create(
@@ -285,16 +282,16 @@ def test_unarchive_transaction_category_leaves_an_active_category_unchanged(
         )
         == category
     )
-    assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (USER_ID, category)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(USER_ID, category)
     }
 
 
 def test_unarchive_transaction_category_raises_not_found_for_another_users_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
-    category = archive(
-        fake_transaction_category_repo,
+    category = fake_database.archive_transaction_category(
         fake_transaction_category_repo.create(
             OTHER_USER_ID, "Gifts", CategoryType.EXPENSE
         ),
@@ -311,16 +308,18 @@ def test_unarchive_transaction_category_raises_not_found_for_another_users_categ
 
 
 def test_delete_transaction_category_removes_the_users_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     category = fake_transaction_category_repo.create(
         USER_ID, "Gifts", CategoryType.EXPENSE
     )
     delete_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
-    assert fake_transaction_category_repo.transaction_categories == {}
+    assert fake_database.transaction_categories == {}
 
 
 def test_delete_transaction_category_raises_not_found_for_another_users_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     category = fake_transaction_category_repo.create(
@@ -330,6 +329,6 @@ def test_delete_transaction_category_raises_not_found_for_another_users_category
         delete_transaction_category(
             fake_transaction_category_repo, USER_ID, category.id
         )
-    assert fake_transaction_category_repo.transaction_categories == {
-        category.id: (OTHER_USER_ID, category)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(OTHER_USER_ID, category)
     }
