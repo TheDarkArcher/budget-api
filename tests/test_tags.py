@@ -30,8 +30,6 @@ from responses import expected_page, response_parts
 from sql import count
 from sqlalchemy import Connection, tstring
 
-from app.core.dummy_user import DUMMY_USER_ID
-
 # ============================
 # |   Helpers and fixtures   |
 # ============================
@@ -71,47 +69,43 @@ def item_tags_count(connection: Connection, item_id: UUID) -> int:
 # ==============
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_the_new_tag_with_its_location(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     response = post_tag(client, "Dairy")
-    tag_id = tag_id_named(connection, "Dairy")
+    tag_id = tag_id_named(connection, "Dairy", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{tag_id}"
     assert response.json() == expected_tag(tag_id, "Dairy")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     first = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
     repeat = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
-    assert tags_count(connection) == 1
+    assert tags_count(connection, dummy_user) == 1
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     response = post_tag(client, "DAIRY")
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
         "tag", expected_tag(tag_id, "Dairy")
     )
-    assert tags_count(connection) == 1
+    assert tags_count(connection, dummy_user) == 1
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_accepts_a_name_another_user_has(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
     add_tag(connection, alice.user, "Organic")
     response = post_tag(client, "Organic")
-    tag_id = tag_id_named(connection, "Organic")
+    tag_id = tag_id_named(connection, "Organic", dummy_user)
     assert response.status_code == 201
     assert response.json() == expected_tag(tag_id, "Organic")
 
@@ -132,9 +126,10 @@ def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
 # ===========
 
 
-@pytest.mark.usefixtures("dummy_user")
-def test_get_returns_the_tag(client: TestClient, connection: Connection) -> None:
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+def test_get_returns_the_tag(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     response = client.get(f"{PATH}/{tag_id}")
     assert response.status_code == 200
     assert response.json() == expected_tag(tag_id, "Dairy")
@@ -163,13 +158,12 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
 # ============
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_list_returns_the_users_tags_by_name(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
     add_tag(connection, alice.user, "Bulk")
-    organic = add_tag(connection, DUMMY_USER_ID, "Organic")
-    bulk = add_tag(connection, DUMMY_USER_ID, "bulk")
+    organic = add_tag(connection, dummy_user, "Organic")
+    bulk = add_tag(connection, dummy_user, "bulk")
     response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -179,11 +173,10 @@ def test_list_returns_the_users_tags_by_name(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_list_ignores_an_archived_parameter(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    dairy = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    dairy = add_tag(connection, dummy_user, "Dairy")
     response = client.get(PATH, params={"archived": "true"})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -191,14 +184,13 @@ def test_list_ignores_an_archived_parameter(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_list_returns_the_page_of_matching_tags_asked_for(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    add_tag(connection, DUMMY_USER_ID, "Bulk")
-    add_tag(connection, DUMMY_USER_ID, "Dairy Free")
-    add_tag(connection, DUMMY_USER_ID, "Sugar Free")
-    gluten_free = add_tag(connection, DUMMY_USER_ID, "Gluten Free")
+    add_tag(connection, dummy_user, "Bulk")
+    add_tag(connection, dummy_user, "Dairy Free")
+    add_tag(connection, dummy_user, "Sugar Free")
+    gluten_free = add_tag(connection, dummy_user, "Gluten Free")
     response = client.get(PATH, params={"q": "free", "page": 2, "pageSize": 1})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -224,44 +216,40 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 # ==============
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_the_renamed_tag(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     response = put_tag(client, tag_id, {"name": "Dairy Free"})
     assert response.status_code == 200
     assert response.json() == expected_tag(tag_id, "Dairy Free")
 
 
-@pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize("name", ["Dairy", "DAIRY"])
 def test_update_accepts_the_tags_own_name_in_any_case(
-    client: TestClient, connection: Connection, name: str
+    client: TestClient, connection: Connection, name: str, dummy_user: UUID
 ) -> None:
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     response = put_tag(client, tag_id, {"name": name})
     assert response.status_code == 200
     assert response.json() == expected_tag(tag_id, name)
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_validation_problem_for_archived_at_in_the_body(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     body = {"name": "Dairy Free", "archivedAt": "2026-11-01T00:00:00Z"}
     response = put_tag(client, tag_id, body)
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_name_conflict_problem_for_another_tags_name(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    organic_id = add_tag(connection, DUMMY_USER_ID, "Organic")
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+    organic_id = add_tag(connection, dummy_user, "Organic")
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     response = put_tag(client, tag_id, {"name": "organic"})
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
@@ -302,22 +290,22 @@ def test_update_documents_its_name_conflict_problem(client: TestClient) -> None:
 # ==============
 
 
-@pytest.mark.usefixtures("dummy_user")
-def test_delete_removes_the_tag(client: TestClient, connection: Connection) -> None:
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
+def test_delete_removes_the_tag(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     response = client.delete(f"{PATH}/{tag_id}")
     assert response.status_code == 204
     assert response.content == b""
-    assert tags_count(connection) == 0
+    assert tags_count(connection, dummy_user) == 0
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_delete_removes_the_tag_from_its_items(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    tag_id = add_tag(connection, DUMMY_USER_ID, "Dairy")
-    item_category_id = add_item_category(connection, DUMMY_USER_ID, "Food & Drink")
-    item_id = add_item(connection, DUMMY_USER_ID, item_category_id, "Milk")
+    tag_id = add_tag(connection, dummy_user, "Dairy")
+    item_category_id = add_item_category(connection, dummy_user, "Food & Drink")
+    item_id = add_item(connection, dummy_user, item_category_id, "Milk")
     tag_item(connection, item_id, tag_id)
     response = client.delete(f"{PATH}/{tag_id}")
     assert response.status_code == 204

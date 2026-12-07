@@ -39,8 +39,6 @@ from responses import (
 from sql import transaction_time
 from sqlalchemy import Connection
 
-from app.core.dummy_user import DUMMY_USER_ID
-
 # ============================
 # |   Helpers and fixtures   |
 # ============================
@@ -78,45 +76,41 @@ def expected_payee(
 # ==============
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_the_new_payee_with_its_location(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     response = post_payee(client, "Corner Store")
-    payee_id = payee_id_named(connection, "Corner Store")
+    payee_id = payee_id_named(connection, "Corner Store", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{payee_id}"
     assert response.json() == expected_payee(payee_id, "Corner Store")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     first = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
     repeat = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
-    assert payees_count(connection) == 1
+    assert payees_count(connection, dummy_user) == 1
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = post_payee(client, "CORNER STORE")
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
         "payee", expected_reference(payee_id, "Corner Store")
     )
-    assert payees_count(connection) == 1
+    assert payees_count(connection, dummy_user) == 1
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_name_conflict_problem_for_an_archived_payees_name(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
+    payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
     response = post_payee(client, "Corner Store")
     problem_body = with_parsed_existing_archive_time(assert_problem(response, 409))
     assert problem_body == expected_name_conflict_problem(
@@ -124,13 +118,12 @@ def test_create_returns_name_conflict_problem_for_an_archived_payees_name(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_accepts_a_name_another_user_has(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
     add_payee(connection, alice.user, "Corner Store")
     response = post_payee(client, "Corner Store")
-    payee_id = payee_id_named(connection, "Corner Store")
+    payee_id = payee_id_named(connection, "Corner Store", dummy_user)
     assert response.status_code == 201
     assert response.json() == expected_payee(payee_id, "Corner Store")
 
@@ -153,19 +146,19 @@ def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
 # ===========
 
 
-@pytest.mark.usefixtures("dummy_user")
-def test_get_returns_the_payee(client: TestClient, connection: Connection) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+def test_get_returns_the_payee(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = client.get(f"{PATH}/{payee_id}")
     assert response.status_code == 200
     assert response.json() == expected_payee(payee_id, "Corner Store")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_get_returns_an_archived_payee_with_its_archive_time(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
+    payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
     response = client.get(f"{PATH}/{payee_id}")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_payee(
@@ -196,14 +189,13 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
 # ============
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_list_returns_the_users_active_payees_by_name(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
     add_payee(connection, alice.user, "Corner Store")
-    supermarket = add_payee(connection, DUMMY_USER_ID, "Supermarket")
-    corner_store = add_payee(connection, DUMMY_USER_ID, "corner store")
-    add_payee(connection, DUMMY_USER_ID, "Bakery", archived=True)
+    supermarket = add_payee(connection, dummy_user, "Supermarket")
+    corner_store = add_payee(connection, dummy_user, "corner store")
+    add_payee(connection, dummy_user, "Bakery", archived=True)
     response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -216,12 +208,11 @@ def test_list_returns_the_users_active_payees_by_name(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_list_returns_only_archived_payees_when_asked_for(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    add_payee(connection, DUMMY_USER_ID, "Supermarket")
-    bakery = add_payee(connection, DUMMY_USER_ID, "Bakery", archived=True)
+    add_payee(connection, dummy_user, "Supermarket")
+    bakery = add_payee(connection, dummy_user, "Bakery", archived=True)
     response = client.get(PATH, params={"archived": "true"})
     assert response.status_code == 200
     body = response.json()
@@ -231,14 +222,13 @@ def test_list_returns_only_archived_payees_when_asked_for(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_list_returns_the_page_of_matching_payees_asked_for(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    add_payee(connection, DUMMY_USER_ID, "Bakery")
-    add_payee(connection, DUMMY_USER_ID, "Corner Store")
-    add_payee(connection, DUMMY_USER_ID, "Hardware Store")
-    farm_store = add_payee(connection, DUMMY_USER_ID, "Farm Store")
+    add_payee(connection, dummy_user, "Bakery")
+    add_payee(connection, dummy_user, "Corner Store")
+    add_payee(connection, dummy_user, "Hardware Store")
+    farm_store = add_payee(connection, dummy_user, "Farm Store")
     response = client.get(PATH, params={"q": "store", "page": 2, "pageSize": 1})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -264,44 +254,40 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 # ==============
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_the_renamed_payee(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = put_payee(client, payee_id, {"name": "Corner Shop"})
     assert response.status_code == 200
     assert response.json() == expected_payee(payee_id, "Corner Shop")
 
 
-@pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize("name", ["Corner Store", "CORNER STORE"])
 def test_update_accepts_the_payees_own_name_in_any_case(
-    client: TestClient, connection: Connection, name: str
+    client: TestClient, connection: Connection, name: str, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = put_payee(client, payee_id, {"name": name})
     assert response.status_code == 200
     assert response.json() == expected_payee(payee_id, name)
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_validation_problem_for_archived_at_in_the_body(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     body = {"name": "Corner Shop", "archivedAt": "2026-11-01T00:00:00Z"}
     response = put_payee(client, payee_id, body)
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_name_conflict_problem_for_another_payees_name(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    supermarket_id = add_payee(connection, DUMMY_USER_ID, "Supermarket")
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+    supermarket_id = add_payee(connection, dummy_user, "Supermarket")
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = put_payee(client, payee_id, {"name": "supermarket"})
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
@@ -309,22 +295,20 @@ def test_update_returns_name_conflict_problem_for_another_payees_name(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_archived_problem_even_if_the_name_is_in_use(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    add_payee(connection, DUMMY_USER_ID, "Supermarket")
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
+    add_payee(connection, dummy_user, "Supermarket")
+    payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
     response = put_payee(client, payee_id, {"name": "Supermarket"})
     problem_body = assert_problem(response, 409)
     assert problem_body == ARCHIVED_PROBLEM
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_validation_problem_even_if_the_payee_is_archived(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
+    payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
     response = put_payee(client, payee_id, {"name": " "})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == body_validation_problem("/name")
@@ -361,11 +345,10 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
 # =============================
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_archive_returns_the_archived_payee(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = client.post(f"{PATH}/{payee_id}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_payee(
@@ -373,11 +356,10 @@ def test_archive_returns_the_archived_payee(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_archive_returns_an_archived_payee_unchanged(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
+    payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
     response = client.post(f"{PATH}/{payee_id}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_payee(
@@ -386,21 +368,19 @@ def test_archive_returns_an_archived_payee_unchanged(
     assert archive_time(connection, payee_id) == ARCHIVED_AT
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_unarchive_returns_the_active_payee(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
+    payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
     response = client.post(f"{PATH}/{payee_id}/unarchive")
     assert response.status_code == 200
     assert response.json() == expected_payee(payee_id, "Corner Store")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_unarchive_returns_an_active_payee_unchanged(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = client.post(f"{PATH}/{payee_id}/unarchive")
     assert response.status_code == 200
     assert response.json() == expected_payee(payee_id, "Corner Store")
@@ -431,26 +411,26 @@ def test_archive_actions_return_not_found_problem_for_a_malformed_id(
 # ==============
 
 
-@pytest.mark.usefixtures("dummy_user")
-def test_delete_removes_the_payee(client: TestClient, connection: Connection) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
+def test_delete_removes_the_payee(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = client.delete(f"{PATH}/{payee_id}")
     assert response.status_code == 204
     assert response.content == b""
-    assert payees_count(connection) == 0
+    assert payees_count(connection, dummy_user) == 0
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_delete_returns_in_use_problem_for_a_payee_a_transaction_uses(
-    client: TestClient, connection: Connection
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store")
-    category_id = add_transaction_category(connection, DUMMY_USER_ID, "Groceries")
-    add_transaction(connection, DUMMY_USER_ID, category_id, payee_id)
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
+    category_id = add_transaction_category(connection, dummy_user, "Groceries")
+    add_transaction(connection, dummy_user, category_id, payee_id)
     response = client.delete(f"{PATH}/{payee_id}")
     problem_body = assert_problem(response, 409)
     assert problem_body == IN_USE_TRANSACTION_PROBLEM
-    assert payees_count(connection) == 1
+    assert payees_count(connection, dummy_user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")

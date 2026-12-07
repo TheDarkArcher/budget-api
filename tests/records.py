@@ -15,7 +15,6 @@ from constants import ARCHIVED_AT
 from sql import count, one, rows, run
 from sqlalchemy import Connection, TextClause, text, tstring
 
-from app.core.dummy_user import DUMMY_USER_ID
 from app.domain.transaction_categories import CategoryType
 
 
@@ -450,7 +449,7 @@ def table_archive_time(
 
 
 def table_id_named(
-    table: TextClause, connection: Connection, name: str, user: UUID = DUMMY_USER_ID
+    table: TextClause, connection: Connection, name: str, user: UUID
 ) -> UUID:
     """Return the id of the user's record in the table with the name."""
     record: UUID = one(
@@ -465,9 +464,7 @@ def table_id_named(
     return record
 
 
-def table_rows_count(
-    table: TextClause, connection: Connection, user: UUID = DUMMY_USER_ID
-) -> int:
+def table_rows_count(table: TextClause, connection: Connection, user: UUID) -> int:
     """Return how many records the user has in the table."""
     return count(
         connection, tstring(t"SELECT count(*) FROM {table} WHERE user_id = {user}")
