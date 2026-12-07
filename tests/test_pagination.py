@@ -19,7 +19,6 @@ from sql import run
 from sqlalchemy import Connection, text, tstring
 
 from app.api.dependencies import ConnectionDep, CurrentUserDep
-from app.core.dummy_user import DUMMY_USER_ID
 from app.domain.lists import ArchivedFilter, LookupResourceCriteria, NameSort, SortOrder
 from app.repositories.sql_lists import (
     SQL_NAME_ORDER,
@@ -149,11 +148,11 @@ def probe_client(
 
 
 @pytest.fixture
-def payees(connection: Connection, dummy_user: None) -> None:
+def payees(connection: Connection, dummy_user: UUID) -> None:
     """Payees of the dummy user, in neither name nor case order."""
     for name in ("cherry", "Apple", "banana", "Damson", "Elder"):
-        add_payee(connection, DUMMY_USER_ID, name)
-    add_payee(connection, DUMMY_USER_ID, "Archived", archived=True)
+        add_payee(connection, dummy_user, name)
+    add_payee(connection, dummy_user, "Archived", archived=True)
 
 
 # ==============
@@ -254,11 +253,10 @@ def test_archived_chooses_which_records_are_listed(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_records_that_are_never_archived_take_no_archived_filter(
-    probe_client: TestClient, connection: Connection
+    probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    add_tag(connection, DUMMY_USER_ID, "Snack")
+    add_tag(connection, dummy_user, "Snack")
     response = probe_client.get("/api/v1/test/tags", params={"archived": "true"})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -266,7 +264,6 @@ def test_records_that_are_never_archived_take_no_archived_filter(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize(
     ("q", "listed", "total_items", "total_pages"),
     [
@@ -291,6 +288,7 @@ def test_q_matches_names_that_contain_it(
     listed: list[str],
     total_items: int,
     total_pages: int,
+    dummy_user: UUID,
 ) -> None:
     for name in (
         "Corner Store",
@@ -300,7 +298,7 @@ def test_q_matches_names_that_contain_it(
         "and/or",
         "back\\slash",
     ):
-        add_payee(connection, DUMMY_USER_ID, name)
+        add_payee(connection, dummy_user, name)
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -376,14 +374,13 @@ def test_equal_sort_keys_are_ordered_by_id_in_the_same_order(
     assert listed(SortOrder.ASC, page=2, page_size=1) == ["SAME"]
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_order_reverses_every_key_of_a_sort(
-    probe_client: TestClient, connection: Connection
+    probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     for category, items in (("pantry", ("Zest", "rice")), ("Dairy", ("Milk",))):
-        category_id = add_item_category(connection, DUMMY_USER_ID, category)
+        category_id = add_item_category(connection, dummy_user, category)
         for item in items:
-            add_item(connection, DUMMY_USER_ID, category_id, item)
+            add_item(connection, dummy_user, category_id, item)
     ascending = probe_client.get("/api/v1/test/items", params={"sort": "itemCategory"})
     assert ascending.status_code == 200
     assert ascending.json() == expected_page(

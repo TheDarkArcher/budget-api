@@ -3,6 +3,7 @@
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from alembic import command
@@ -128,8 +129,9 @@ def client(app: FastAPI) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def dummy_user(connection: Connection) -> None:
+def dummy_user(connection: Connection) -> UUID:
     SQLUserRepository(connection).create(DUMMY_USER_ID, DUMMY_USER_NAME)
+    return DUMMY_USER_ID
 
 
 @pytest.fixture
