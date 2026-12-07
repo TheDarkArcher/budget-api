@@ -19,7 +19,7 @@ from fakes import (
 )
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
-from records import World, make_world
+from records import World, add_item_category, make_world
 from sqlalchemy import Connection, Engine
 from testcontainers.community.postgres import PostgresContainer
 
@@ -137,6 +137,11 @@ def dummy_user(connection: Connection) -> UUID:
 @pytest.fixture
 def alice(connection: Connection) -> World:
     return make_world(connection, "Alice")
+
+
+@pytest.fixture
+def drinks(connection: Connection, dummy_user: UUID) -> UUID:
+    return add_item_category(connection, dummy_user, "Drinks")
 
 
 @pytest.fixture

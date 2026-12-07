@@ -11,7 +11,7 @@ from constants import ARCHIVED_AT
 
 from app.core.errors import ArchivedError, NameConflictError
 from app.domain.item_categories import ItemCategory, ItemCategoryCriteria
-from app.domain.items import Item, ItemSize, SizeUnit
+from app.domain.items import Item, ItemSize, Size, SizeUnit
 from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
 from app.domain.payees import Payee
 from app.domain.references import Reference
@@ -60,6 +60,13 @@ class CategoryLink(NamedTuple):
     transaction_category_id: UUID
 
 
+class ItemTagLink(NamedTuple):
+    """The pair of ids that makes a link between an item and a tag."""
+
+    item_id: UUID
+    tag_id: UUID
+
+
 @dataclass
 class FakeDatabase:
     """Keeps the records the fake repositories share in memory, by id.
@@ -67,8 +74,9 @@ class FakeDatabase:
     Each fake repository is given the same database, as the SQL repositories
     share a connection, so any of them can read the records the others keep.
     Also holds each category link's archive time, keyed by its pair of category
-    ids, and ``now``, the time the fake repositories archive records at. Its
-    ``add_*`` and ``archive_*`` methods set up records for tests directly.
+    ids, the links between items and tags, and ``now``, the time the fake
+    repositories archive records at. Its ``add_*``, ``archive_*`` and
+    ``tag_item`` methods set up records for tests directly.
     """
 
     payees: dict[UUID, Owned[Payee]] = field(default_factory=dict)
@@ -80,6 +88,7 @@ class FakeDatabase:
     category_links: dict[CategoryLink, datetime | None] = field(default_factory=dict)
     items: dict[UUID, Owned[Item]] = field(default_factory=dict)
     sizes: dict[UUID, OwnedByItem[ItemSize]] = field(default_factory=dict)
+    item_tag_links: set[ItemTagLink] = field(default_factory=set)
     users: dict[UUID, User] = field(default_factory=dict)
     now: datetime = NOW
 
@@ -152,6 +161,21 @@ class FakeDatabase:
         self.sizes[size.id] = OwnedByItem(item.id, size)
         return size
 
+    def add_tag(self, name: str, user_id: UUID = USER_ID) -> Tag:
+        """Add a tag.
+
+        Refuses a name the user already has, ignoring case, as the database does.
+        """
+        if self.find_by_name(self.tags, user_id, name) is not None:
+            raise NameConflictError
+        tag = Tag(id=uuid4(), name=name)
+        self.tags[tag.id] = Owned(user_id, tag)
+        return tag
+
+    def tag_item(self, item: Item, tag: Tag) -> None:
+        """Give an item a tag."""
+        self.item_tag_links.add(ItemTagLink(item.id, tag.id))
+
     def archive_payee(self, payee: Payee) -> Payee:
         """Archive a stored payee at ``ARCHIVED_AT``."""
         return self._archive(self.payees, payee)
@@ -187,6 +211,17 @@ class FakeDatabase:
         archived = replace(record, archived_at=ARCHIVED_AT)
         table[record.id] = table[record.id]._replace(record=archived)
         return archived
+
+
+def stored_sizes(database: FakeDatabase) -> set[tuple[UUID, Size, datetime | None]]:
+    """Return every stored size as its item's id, value and unit, and archive time.
+
+    Each size's id is left out, as the fake repository generates it.
+    """
+    return {
+        (item_id, Size(size.value, size.unit), size.archived_at)
+        for item_id, size in database.sizes.values()
+    }
 
 
 class FakePayeeRepository(PayeeRepository):
@@ -283,6 +318,11 @@ class FakeTagRepository(TagRepository):
     def get(self, user_id: UUID, tag_id: UUID) -> Tag | None:
         owner, tag = self.database.tags.get(tag_id, (None, None))
         return tag if owner == user_id else None
+
+    def invalid_ids(self, user_id: UUID, tag_ids: Iterable[UUID]) -> frozenset[UUID]:
+        return frozenset(
+            tag_id for tag_id in tag_ids if self.get(user_id, tag_id) is None
+        )
 
     def update(self, user_id: UUID, tag_id: UUID, name: str) -> Tag | None:
         tag = self.get(user_id, tag_id)
@@ -533,14 +573,79 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
 
 
 class FakeItemRepository(ItemRepository):
-    """Keeps items and their sizes in the fake database it's given.
+    """Keeps items, their sizes and their links to tags in the fake database it's given.
 
-    Archives and unarchives a category's items and their sizes as the database
-    does.
+    Refuses a name the user already has, ignoring case, as the database does.
+    Orders sizes by unit, in the unit list's order, then value, and tags by
+    name, ignoring case, then id. Archives and unarchives a category's items
+    and their sizes as the database does.
     """
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
+
+    def create(self, user_id: UUID, name: str, item_category_id: UUID) -> Item:
+        if self.get_by_name(user_id, name) is not None:
+            raise NameConflictError
+        item = Item(
+            id=uuid4(), name=name, item_category_id=item_category_id, archived_at=None
+        )
+        self.database.items[item.id] = Owned(user_id, item)
+        return item
+
+    def get(self, user_id: UUID, item_id: UUID) -> Item | None:
+        owner, item = self.database.items.get(item_id, (None, None))
+        return item if owner == user_id else None
+
+    def get_by_name(self, user_id: UUID, name: str) -> Item | None:
+        return self.database.find_by_name(self.database.items, user_id, name)
+
+    def set_sizes(self, user_id: UUID, item_id: UUID, sizes: Iterable[Size]) -> None:
+        if self.get(user_id, item_id) is None:
+            return
+        for size in sizes:
+            stored = ItemSize(
+                id=uuid4(), value=size.value, unit=size.unit, archived_at=None
+            )
+            self.database.sizes[stored.id] = OwnedByItem(item_id, stored)
+
+    def set_tags(self, user_id: UUID, item_id: UUID, tag_ids: Iterable[UUID]) -> None:
+        if self.get(user_id, item_id) is None:
+            return
+        self.database.item_tag_links.update(
+            ItemTagLink(item_id, tag_id) for tag_id in tag_ids
+        )
+
+    def current_sizes(self, user_id: UUID, item_id: UUID) -> tuple[ItemSize, ...]:
+        item = self.get(user_id, item_id)
+        if item is None:
+            return ()
+        units = list(SizeUnit)
+        return tuple(
+            sorted(
+                (
+                    size
+                    for owner, size in self.database.sizes.values()
+                    if owner == item_id and size.archived_at == item.archived_at
+                ),
+                key=lambda size: (units.index(size.unit), size.value),
+            )
+        )
+
+    def linked_tags(self, user_id: UUID, item_id: UUID) -> tuple[Tag, ...]:
+        if self.get(user_id, item_id) is None:
+            return ()
+        tags = self.database.tags
+        return tuple(
+            sorted(
+                (
+                    tags[link.tag_id].record
+                    for link in self.database.item_tag_links
+                    if link.item_id == item_id
+                ),
+                key=lambda tag: (tag.name.lower(), tag.id),
+            )
+        )
 
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime

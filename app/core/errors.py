@@ -60,3 +60,7 @@ class InvalidReferenceError(DomainError):
 
 class NoLinkedCategoryError(DomainError):
     """An item category must be linked to at least one transaction category."""
+
+
+class NoSizeError(DomainError):
+    """An item must have at least one size."""

@@ -1,0 +1,206 @@
+"""Item endpoints."""
+
+from collections.abc import Sequence
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Path, Request, Response, status
+
+from app.api.dependencies import (
+    CurrentUserDep,
+    IdempotentCreateDep,
+    ItemCategoryRepositoryDep,
+    ItemRepositoryDep,
+    TagRepositoryDep,
+)
+from app.api.idempotency import NewRecord
+from app.api.openapi import documented_problem
+from app.api.problems import (
+    INVALID_REFERENCE,
+    INVALID_REFERENCE_DETAIL,
+    NAME_CONFLICT,
+    ProblemError,
+)
+from app.api.routing import SingleValueRoute
+from app.core.errors import InvalidReferenceError
+from app.schemas.item_categories import ItemCategoryReference
+from app.schemas.items import (
+    ItemCreateRequest,
+    ItemNameConflictProblem,
+    ItemReference,
+    ItemResponse,
+)
+from app.schemas.problems import ProblemErrorEntry
+from app.services import items
+
+router = APIRouter(prefix="/items", tags=["items"], route_class=SingleValueRoute)
+
+# camelCase on the wire, as the rest of the API is.
+ItemIdPath = Annotated[UUID, Path(alias="itemId")]
+ITEM_NOT_FOUND = documented_problem(
+    "The current user has no item with this id, or the id is malformed"
+)
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    operation_id="createItem",
+    summary="Create an item",
+    description="Create an active item for the current user, in one of their"
+    " active item categories, with the sizes and tags it lists.",
+    responses={
+        201: {
+            "model": ItemResponse,
+            "description": "The new item",
+            "headers": {
+                "Location": {
+                    "description": "The new item's path.",
+                    "schema": {"type": "string"},
+                }
+            },
+        },
+        409: documented_problem(
+            "The current user already has an item with this name, ignoring case,"
+            " archived or not; `existing` names it and `itemCategory` its item"
+            " category",
+            ItemNameConflictProblem,
+        ),
+    },
+)
+def create_item(
+    body: ItemCreateRequest,
+    request: Request,
+    creation: IdempotentCreateDep,
+    item_repo: ItemRepositoryDep,
+    item_category_repo: ItemCategoryRepositoryDep,
+    tag_repo: TagRepositoryDep,
+    user: CurrentUserDep,
+) -> Response:
+    """Create an active item for the current user.
+
+    Args:
+        body: The item to create.
+        request: The request, to build the new item's path.
+        creation: The create request, replayed if it repeats an earlier one.
+        item_repo: The repository to store the item in.
+        item_category_repo: The repository to check the item category in.
+        tag_repo: The repository to check the tags in.
+        user: The current user.
+
+    Returns:
+        The 201 response holding the new item.
+
+    Raises:
+        ProblemError: An invalid reference, if the item category is unknown,
+            another user's or archived, or a tag is unknown or another user's,
+            or a name conflict, if the user already has an item with the name.
+    """
+
+    def create() -> NewRecord:
+        try:
+            created = items.create_item(
+                item_repo,
+                item_category_repo,
+                tag_repo,
+                user.id,
+                body.name,
+                body.item_category_id,
+                [size.size() for size in body.sizes],
+                body.tag_ids,
+            )
+        except InvalidReferenceError as error:
+            raise _invalid_reference_problem(
+                error, body.item_category_id, body.tag_ids
+            ) from error
+        except items.ItemNameConflictError as error:
+            raise _name_conflict_problem(error) from error
+        location = request.app.url_path_for("get_item", itemId=str(created.item.id))
+        return NewRecord(ItemResponse.from_item(created), location)
+
+    return creation.run(body, create)
+
+
+@router.get(
+    "/{itemId}",
+    operation_id="getItem",
+    summary="Get an item",
+    description="Return one of the current user's items, archived or not.",
+    response_description="The item",
+    responses={404: ITEM_NOT_FOUND},
+)
+def get_item(
+    item_id: ItemIdPath,
+    item_repo: ItemRepositoryDep,
+    item_category_repo: ItemCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemResponse:
+    """Return one of the current user's items, archived or not.
+
+    Args:
+        item_id: The id of the item to return.
+        item_repo: The repository to look the item up in.
+        item_category_repo: The repository to look its item category up in.
+        user: The current user.
+
+    Returns:
+        The item.
+    """
+    item = items.get_item(item_repo, item_category_repo, user.id, item_id)
+    return ItemResponse.from_item(item)
+
+
+def _invalid_reference_problem(
+    error: InvalidReferenceError, item_category_id: UUID, tag_ids: Sequence[UUID]
+) -> ProblemError:
+    """Build the invalid reference problem for a body's item category and tags.
+
+    Args:
+        error: The refusal, naming the ids that can't be used.
+        item_category_id: The body's ``itemCategoryId``.
+        tag_ids: The body's ``tagIds``.
+
+    Returns:
+        The problem, with an ``errors`` entry pointing at each invalid id.
+    """
+    category_errors = (
+        [
+            ProblemErrorEntry(
+                detail="There is no active item category with this id.",
+                pointer="/itemCategoryId",
+            )
+        ]
+        if item_category_id in error.ids
+        else []
+    )
+    tag_errors = [
+        ProblemErrorEntry(
+            detail="There is no tag with this id.", pointer=f"/tagIds/{index}"
+        )
+        for index, tag_id in enumerate(tag_ids)
+        if tag_id in error.ids
+    ]
+    return ProblemError(
+        INVALID_REFERENCE,
+        INVALID_REFERENCE_DETAIL,
+        errors=category_errors + tag_errors,
+    )
+
+
+def _name_conflict_problem(error: items.ItemNameConflictError) -> ProblemError:
+    """Build the name conflict problem for an item's name.
+
+    Args:
+        error: The conflict, naming the item that already has the name and its
+            item category.
+
+    Returns:
+        The problem, with ``existing`` naming that item and ``itemCategory`` its
+        item category.
+    """
+    return ProblemError(
+        NAME_CONFLICT,
+        f"An item named '{error.existing.name}' already exists.",
+        existing=ItemReference.from_item(error.existing),
+        item_category=ItemCategoryReference.from_reference(error.item_category),
+    )

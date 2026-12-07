@@ -569,6 +569,144 @@
         }
       }
     },
+    "/api/v1/items": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Create an item",
+        "description": "Create an active item for the current user, in one of their active item categories, with the sizes and tags it lists.",
+        "operationId": "createItem",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "Idempotency-Key"
+            },
+            "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The new item's path.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The current user already has an item with this name, ignoring case, archived or not; `existing` names it and `itemCategory` its item category",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemNameConflictProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{itemId}": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Get an item",
+        "description": "Return one of the current user's items, archived or not.",
+        "operationId": "getItem",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Itemid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no item with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payees": {
       "get": {
         "tags": [
@@ -2308,6 +2446,243 @@
         "title": "ItemCategoryUpdateRequest",
         "description": "An item category, as a request to update one sends it."
       },
+      "ItemCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "The item's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
+          },
+          "itemCategoryId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Itemcategoryid",
+            "description": "The id of the item's item category, one of the current user's active item categories."
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/SizeRequest"
+            },
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Sizes",
+            "description": "The sizes the item can be bought in, at least one. A size is identified by its value and unit, with values compared as numbers, so `500` and `500.00` are the same size and can't both be listed."
+          },
+          "tagIds": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Tagids",
+            "description": "The ids of the item's tags, each listed once and each one of the current user's tags. Left out, the item has no tags.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "itemCategoryId",
+          "sizes"
+        ],
+        "title": "ItemCreateRequest",
+        "description": "An item, as a request to create one sends it."
+      },
+      "ItemNameConflictProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/name-conflict",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemErrorEntry"
+            },
+            "type": "array",
+            "title": "Errors",
+            "description": "The problems with individual fields or parameters. Present only when the request had any."
+          },
+          "existing": {
+            "$ref": "#/components/schemas/ItemReference",
+            "description": "The item that already has the name, archived or not."
+          },
+          "itemCategory": {
+            "$ref": "#/components/schemas/ItemCategoryReference",
+            "description": "The item category of the item that already has the name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "existing",
+          "itemCategory"
+        ],
+        "title": "ItemNameConflictProblem",
+        "description": "A `/problems/name-conflict` problem for an item's name."
+      },
+      "ItemReference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The record's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The record's name."
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archivedat",
+            "description": "When the record was archived, or null while it's active."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "archivedAt"
+        ],
+        "title": "ItemReference",
+        "description": "An item, nested in another record or a problem."
+      },
+      "ItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The item's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The item's name."
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archivedat",
+            "description": "When the item was archived, or null while it's active."
+          },
+          "itemCategory": {
+            "$ref": "#/components/schemas/ItemCategoryReference",
+            "description": "A reference to the item's item category."
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/ItemSizeResponse"
+            },
+            "type": "array",
+            "title": "Sizes",
+            "description": "The item's active sizes, or for an archived item the sizes archived with it, ordered by unit, in the order the unit list gives, then by value."
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagReference"
+            },
+            "type": "array",
+            "title": "Tags",
+            "description": "The item's tags, ordered by name ignoring case, then by id."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "archivedAt",
+          "itemCategory",
+          "sizes",
+          "tags"
+        ],
+        "title": "ItemResponse",
+        "description": "An item, as the API returns it."
+      },
+      "ItemSizeResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The size's id."
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "format": "decimal",
+            "title": "Value",
+            "description": "The size's value, without trailing zeros, such as `500`."
+          },
+          "unit": {
+            "$ref": "#/components/schemas/SizeUnit",
+            "description": "The size's unit."
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archivedat",
+            "description": "When the size was archived, or null while it's active."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "value",
+          "unit",
+          "archivedAt"
+        ],
+        "title": "ItemSizeResponse",
+        "description": "One of an item's sizes, as the API returns it."
+      },
       "LivenessResponse": {
         "properties": {
           "status": {
@@ -2626,6 +3001,43 @@
         ],
         "title": "ReadinessResponse",
         "description": "Whether the app and each subsystem it depends on are ready."
+      },
+      "SizeRequest": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "format": "decimal",
+            "title": "Value",
+            "description": "The size's value, such as `500`. It must be more than 0, with at most 12 digits, 2 of them after the decimal point."
+          },
+          "unit": {
+            "$ref": "#/components/schemas/SizeUnit",
+            "description": "The size's unit."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "unit"
+        ],
+        "title": "SizeRequest",
+        "description": "One of an item's sizes, as a request to create or update an item sends it."
+      },
+      "SizeUnit": {
+        "type": "string",
+        "enum": [
+          "g",
+          "kg",
+          "mL",
+          "L",
+          "each",
+          "unit",
+          "pack"
+        ],
+        "title": "SizeUnit",
+        "description": "The unit of an item's size, in the order sizes are sorted by."
       },
       "SortOrder": {
         "type": "string",

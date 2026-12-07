@@ -6,6 +6,9 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
+from app.domain.references import Reference
+from app.domain.tags import Tag
+
 
 class SizeUnit(StrEnum):
     """The unit of an item's size, in the order sizes are sorted by."""
@@ -17,6 +20,22 @@ class SizeUnit(StrEnum):
     EACH = "each"
     UNIT = "unit"
     PACK = "pack"
+
+
+@dataclass(frozen=True)
+class Size:
+    """A size's value and unit, which identify it among its item's sizes.
+
+    Values are compared as numbers, so ``Decimal("500")`` and
+    ``Decimal("500.00")`` are the same size.
+
+    Attributes:
+        value: The size's value, such as 500.
+        unit: The size's unit, such as grams.
+    """
+
+    value: Decimal
+    unit: SizeUnit
 
 
 @dataclass(frozen=True)
@@ -51,3 +70,21 @@ class Item:
     name: str
     item_category_id: UUID
     archived_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ItemWithDetails:
+    """An item with its item category, its current sizes and its tags.
+
+    Attributes:
+        item: The item.
+        item_category: A reference to the item's item category.
+        sizes: The item's active sizes, or for an archived item the sizes
+            archived with it, ordered by unit, then value.
+        tags: The item's tags, ordered by name ignoring case, then id.
+    """
+
+    item: Item
+    item_category: Reference
+    sizes: tuple[ItemSize, ...]
+    tags: tuple[Tag, ...]

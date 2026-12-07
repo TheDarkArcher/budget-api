@@ -1,6 +1,7 @@
 """SQL for the ``tags`` table."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from uuid import UUID
 
 from sqlalchemy import Connection, Row, tstring
@@ -42,6 +43,18 @@ class TagRepository(ABC):
 
         Returns:
             The tag, or ``None`` if the user has no tag with that id.
+        """
+
+    @abstractmethod
+    def invalid_ids(self, user_id: UUID, tag_ids: Iterable[UUID]) -> frozenset[UUID]:
+        """Find which ids aren't ids of a user's tags.
+
+        Args:
+            user_id: The id of the user who must own the tags.
+            tag_ids: The ids to check.
+
+        Returns:
+            The ids that are unknown or for another user's tag.
         """
 
     @abstractmethod
@@ -152,6 +165,29 @@ class SQLTagRepository(TagRepository):
             """)
         ).first()
         return None if row is None else self._tag(row)
+
+    def invalid_ids(self, user_id: UUID, tag_ids: Iterable[UUID]) -> frozenset[UUID]:
+        """Find which ids aren't ids of a user's tags.
+
+        Args:
+            user_id: The id of the user who must own the tags.
+            tag_ids: The ids to check.
+
+        Returns:
+            The ids that are unknown or for another user's tag.
+        """
+        ids = list(tag_ids)
+        invalid = self._connection.execute(
+            tstring(t"""
+                SELECT requested_id
+                FROM unnest(CAST({ids} AS uuid[])) AS requested_id
+                WHERE NOT EXISTS (
+                    SELECT FROM tags
+                    WHERE tags.id = requested_id AND tags.user_id = {user_id}
+                )
+            """)
+        ).scalars()
+        return frozenset(invalid)
 
     def get_by_name(self, user_id: UUID, name: str) -> Tag | None:
         """Find the user's tag with a name, ignoring case.
