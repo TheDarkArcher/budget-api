@@ -18,6 +18,7 @@ from problems import (
     body_validation_problem,
     expected_name_conflict_problem,
     parameter_validation_problem,
+    with_parsed_existing_archive_time,
     without_error_details,
 )
 from records import (
@@ -163,9 +164,8 @@ def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
         connection, DUMMY_USER_ID, "Gifts", archived=True
     )
     response = post_category(client, {"name": "Gifts", "type": "expense"})
-    problem_body = assert_problem(response, 409)
-    existing = with_parsed_archive_time(problem_body["existing"])
-    assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
+    problem_body = with_parsed_existing_archive_time(assert_problem(response, 409))
+    assert problem_body == expected_name_conflict_problem(
         "transaction category", expected_reference(category_id, "Gifts", ARCHIVED_AT)
     )
 
