@@ -20,6 +20,7 @@ from app.core.errors import (
     DomainError,
     InUseError,
     NoLinkedCategoryError,
+    NoSizeError,
     NotFoundError,
     TypeChangeError,
 )
@@ -235,6 +236,11 @@ def _domain_problem(error: DomainError) -> ProblemError:
             entry = ProblemErrorEntry(
                 detail="An item category needs at least one transaction category.",
                 pointer="/transactionCategoryIds",
+            )
+            return ProblemError(VALIDATION, VALIDATION_DETAIL, errors=[entry])
+        case NoSizeError():
+            entry = ProblemErrorEntry(
+                detail="An item needs at least one size.", pointer="/sizes"
             )
             return ProblemError(VALIDATION, VALIDATION_DETAIL, errors=[entry])
         case _:
