@@ -15,7 +15,6 @@ from uuid import UUID, uuid4
 import pytest
 from psycopg import errors
 from records import (
-    SizeUnit,
     World,
     add_item,
     add_item_category,
@@ -32,6 +31,8 @@ from records import (
 from sql import bound_tstring, count, one, one_row, run
 from sqlalchemy import Connection, Engine, TString, tstring
 from sqlalchemy.exc import DBAPIError
+
+from app.domain.items import SizeUnit
 
 # ============================
 # |   Helpers and fixtures   |

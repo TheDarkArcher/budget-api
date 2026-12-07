@@ -7,7 +7,6 @@ record's archive time, id or count from the table a test names.
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -15,20 +14,8 @@ from constants import ARCHIVED_AT
 from sql import count, one, rows, run
 from sqlalchemy import Connection, TextClause, text, tstring
 
+from app.domain.items import SizeUnit
 from app.domain.transaction_categories import CategoryType
-
-
-class SizeUnit(StrEnum):
-    """The unit of an item's size."""
-
-    G = "g"
-    KG = "kg"
-    ML = "mL"
-    L = "L"
-    EACH = "each"
-    UNIT = "unit"
-    PACK = "pack"
-
 
 # Tables for the helpers that read a record back from the table they're given.
 ITEM_CATEGORIES = text("item_categories")

@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import NamedTuple
 from uuid import UUID, uuid4
 
@@ -10,6 +11,7 @@ from constants import ARCHIVED_AT
 
 from app.core.errors import ArchivedError, NameConflictError
 from app.domain.item_categories import ItemCategory, ItemCategoryCriteria
+from app.domain.items import Item, ItemSize, SizeUnit
 from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
 from app.domain.payees import Payee
 from app.domain.references import Reference
@@ -44,19 +46,11 @@ class Owned[RecordT](NamedTuple):
     record: RecordT
 
 
-class StoredItem(NamedTuple):
-    """An item kept with its owner's id, its item category's id and archive time."""
-
-    user_id: UUID
-    item_category_id: UUID
-    archived_at: datetime | None
-
-
-class StoredSize(NamedTuple):
-    """A size kept with its item's id and its archive time."""
+class OwnedByItem[RecordT](NamedTuple):
+    """A record kept with the id of the item it belongs to, such as a size."""
 
     item_id: UUID
-    archived_at: datetime | None
+    record: RecordT
 
 
 class CategoryLink(NamedTuple):
@@ -84,8 +78,8 @@ class FakeDatabase:
     )
     item_categories: dict[UUID, Owned[ItemCategory]] = field(default_factory=dict)
     category_links: dict[CategoryLink, datetime | None] = field(default_factory=dict)
-    items: dict[UUID, StoredItem] = field(default_factory=dict)
-    sizes: dict[UUID, StoredSize] = field(default_factory=dict)
+    items: dict[UUID, Owned[Item]] = field(default_factory=dict)
+    sizes: dict[UUID, OwnedByItem[ItemSize]] = field(default_factory=dict)
     users: dict[UUID, User] = field(default_factory=dict)
     now: datetime = NOW
 
@@ -125,22 +119,38 @@ class FakeDatabase:
     def add_item(
         self,
         item_category: ItemCategory,
+        name: str,
         user_id: UUID = USER_ID,
         *,
         archived_at: datetime | None = None,
-    ) -> UUID:
-        """Add an item to an item category, archived at ``archived_at`` if given."""
-        item_id = uuid4()
-        self.items[item_id] = StoredItem(
-            user_id=user_id, item_category_id=item_category.id, archived_at=archived_at
-        )
-        return item_id
+    ) -> Item:
+        """Add an item to an item category, archived at ``archived_at`` if given.
 
-    def add_size(self, item_id: UUID, *, archived_at: datetime | None = None) -> UUID:
+        Refuses a name the user already has, ignoring case, as the database does.
+        """
+        if self.find_by_name(self.items, user_id, name) is not None:
+            raise NameConflictError
+        item = Item(
+            id=uuid4(),
+            name=name,
+            item_category_id=item_category.id,
+            archived_at=archived_at,
+        )
+        self.items[item.id] = Owned(user_id, item)
+        return item
+
+    def add_size(
+        self,
+        item: Item,
+        value: Decimal,
+        unit: SizeUnit,
+        *,
+        archived_at: datetime | None = None,
+    ) -> ItemSize:
         """Add a size to an item, archived at ``archived_at`` if given."""
-        size_id = uuid4()
-        self.sizes[size_id] = StoredSize(item_id=item_id, archived_at=archived_at)
-        return size_id
+        size = ItemSize(id=uuid4(), value=value, unit=unit, archived_at=archived_at)
+        self.sizes[size.id] = OwnedByItem(item.id, size)
+        return size
 
     def archive_payee(self, payee: Payee) -> Payee:
         """Archive a stored payee at ``ARCHIVED_AT``."""
@@ -157,7 +167,7 @@ class FakeDatabase:
         return self._archive(self.item_categories, category)
 
     @staticmethod
-    def find_by_name[RecordT: (Payee, Tag, TransactionCategory, ItemCategory)](
+    def find_by_name[RecordT: (Payee, Tag, TransactionCategory, ItemCategory, Item)](
         table: dict[UUID, Owned[RecordT]], user_id: UUID, name: str
     ) -> RecordT | None:
         """Find the user's record in a table with a name, ignoring case."""
@@ -552,17 +562,18 @@ class FakeItemRepository(ItemRepository):
         items = self.database.items
         sizes = self.database.sizes
         item_ids = {
-            item_id
-            for item_id, item in items.items()
-            if item.user_id == user_id
+            item.id
+            for owner, item in items.values()
+            if owner == user_id
             and item.item_category_id == item_category_id
             and item.archived_at == old
         }
-        for size_id, size in sizes.items():
-            if size.item_id in item_ids and size.archived_at == old:
-                sizes[size_id] = size._replace(archived_at=new)
+        for item_id, size in sizes.values():
+            if item_id in item_ids and size.archived_at == old:
+                sizes[size.id] = OwnedByItem(item_id, replace(size, archived_at=new))
         for item_id in item_ids:
-            items[item_id] = items[item_id]._replace(archived_at=new)
+            owner, item = items[item_id]
+            items[item_id] = Owned(owner, replace(item, archived_at=new))
 
 
 class FakeUserRepository(UserRepository):
