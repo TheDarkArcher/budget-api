@@ -17,6 +17,7 @@ from problems import (
     body_validation_problem,
     expected_name_conflict_problem,
     parameter_validation_problem,
+    with_parsed_existing_archive_time,
     without_error_details,
 )
 from records import (
@@ -117,9 +118,8 @@ def test_create_returns_name_conflict_problem_for_an_archived_payees_name(
 ) -> None:
     payee_id = add_payee(connection, DUMMY_USER_ID, "Corner Store", archived=True)
     response = post_payee(client, "Corner Store")
-    problem_body = assert_problem(response, 409)
-    existing = with_parsed_archive_time(problem_body["existing"])
-    assert {**problem_body, "existing": existing} == expected_name_conflict_problem(
+    problem_body = with_parsed_existing_archive_time(assert_problem(response, 409))
+    assert problem_body == expected_name_conflict_problem(
         "payee", expected_reference(payee_id, "Corner Store", ARCHIVED_AT)
     )
 

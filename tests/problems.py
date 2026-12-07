@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from httpx2 import Response
+from responses import with_parsed_archive_time
 
 PROBLEM_JSON = "application/problem+json"
 # The body of every 404, whether the path is unknown or names no record.
@@ -134,6 +135,15 @@ def expected_name_conflict_problem(
         "detail": f"{article} {resource} named '{existing['name']}' already exists.",
         "existing": existing,
     }
+
+
+def with_parsed_existing_archive_time(problem_body: dict[str, Any]) -> dict[str, Any]:
+    """Return a name conflict's body with ``existing``'s ``archivedAt`` parsed.
+
+    The clashing record is archived, so its archive time is compared as a time.
+    """
+    existing = with_parsed_archive_time(problem_body["existing"])
+    return {**problem_body, "existing": existing}
 
 
 def invalid_reference_problem(*errors: dict[str, str]) -> dict[str, Any]:
