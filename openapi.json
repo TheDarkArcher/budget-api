@@ -860,6 +860,88 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Update an item",
+        "description": "Update the entire item, one of the current user's active ones, including its sizes and tags. Archive or unarchive an item with its own endpoints.",
+        "operationId": "updateItem",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Itemid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no item with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The item is archived (`/problems/archived`), or the current user already has another item with this name, ignoring case, archived or not (`/problems/name-conflict`, with `existing` naming it and `itemCategory` its item category)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/payees": {
@@ -2929,6 +3011,53 @@
         ],
         "title": "ItemSort",
         "description": "What the item list can be sorted by."
+      },
+      "ItemUpdateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "The item's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
+          },
+          "itemCategoryId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Itemcategoryid",
+            "description": "The id of the item's item category, one of the current user's active item categories."
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/SizeRequest"
+            },
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Sizes",
+            "description": "The sizes the item can be bought in, at least one. A size is identified by its value and unit, with values compared as numbers, so `500` and `500.00` are the same size and can't both be listed. Sizes are sent without an `id`. One with the same value and unit as a size the item already has is that same size, so it keeps its `id`, and is unarchived if it was archived. An active size left out is deleted, or archived if a transaction uses it."
+          },
+          "tagIds": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Tagids",
+            "description": "The ids of the item's tags, each listed once and each one of the current user's tags. Left out, the item has no tags. Tags the item already has that aren't listed are removed.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "itemCategoryId",
+          "sizes"
+        ],
+        "title": "ItemUpdateRequest",
+        "description": "An item, as a request to update one sends it."
       },
       "LivenessResponse": {
         "properties": {

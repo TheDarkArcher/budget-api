@@ -87,30 +87,54 @@ class ItemRepository(ABC):
         """
 
     @abstractmethod
+    def update(
+        self, user_id: UUID, item_id: UUID, name: str, item_category_id: UUID
+    ) -> Item | None:
+        """Change the name and item category of one of a user's items.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to change.
+            name: The item's new name.
+            item_category_id: The id of the item's new item category, one of
+                the user's.
+
+        Returns:
+            The changed item, or ``None`` if the user has no item with that id.
+
+        Raises:
+            NameConflictError: If the user has another item with the name.
+            ArchivedError: If the item is archived.
+        """
+
+    @abstractmethod
     def set_sizes(self, user_id: UUID, item_id: UUID, sizes: Iterable[Size]) -> None:
         """Set the active sizes of one of a user's items.
 
-        The given sizes are added as active sizes. Does nothing if the user has
-        no item with that id.
+        Active sizes that aren't given are deleted, or archived if a transaction
+        line uses them, and the given ones are added, or unarchived if the item
+        has them archived. Sizes are matched by value and unit, and one the item
+        already has keeps its id. Other archived sizes are left as they are. Does
+        nothing if the user has no item with that id.
 
         Args:
             user_id: The id of the user who owns the item.
             item_id: The id of the item.
-            sizes: The item's sizes, none of which the item has yet.
+            sizes: The item's sizes, each once.
         """
 
     @abstractmethod
     def set_tags(self, user_id: UUID, item_id: UUID, tag_ids: Iterable[UUID]) -> None:
-        """Give one of a user's items tags.
+        """Set the tags of one of a user's items.
 
-        The given tags are added to the item's tags. Does nothing if the user
-        has no item with that id.
+        Tags that aren't given are removed from the item, and the given ones it
+        doesn't have yet are added. Does nothing if the user has no item with
+        that id.
 
         Args:
             user_id: The id of the user who owns the item.
             item_id: The id of the item.
-            tag_ids: The ids of the user's tags to add, none of which the item
-                has yet.
+            tag_ids: The ids of the item's tags, each one of the user's.
         """
 
     @abstractmethod
@@ -262,55 +286,139 @@ class SQLItemRepository(ItemRepository):
         ).first()
         return None if row is None else self._item(row)
 
+    def update(
+        self, user_id: UUID, item_id: UUID, name: str, item_category_id: UUID
+    ) -> Item | None:
+        """Change the name and item category of one of a user's items.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to change.
+            name: The item's new name.
+            item_category_id: The id of the item's new item category, one of
+                the user's.
+
+        Returns:
+            The changed item, or ``None`` if the user has no item with that id.
+
+        Raises:
+            NameConflictError: If the user has another item with the name.
+            ArchivedError: If the item is archived.
+        """
+        with translate_sql_constraint_errors(self._connection):
+            row = self._connection.execute(
+                tstring(t"""
+                    UPDATE items
+                    SET name = {name}, item_category_id = {item_category_id}
+                    WHERE user_id = {user_id} AND id = {item_id}
+                    RETURNING id, name, item_category_id, archived_at
+                """)
+            ).first()
+        return None if row is None else self._item(row)
+
     def set_sizes(self, user_id: UUID, item_id: UUID, sizes: Iterable[Size]) -> None:
         """Set the active sizes of one of a user's items.
 
-        The given sizes are added as active sizes. Does nothing if the user has
-        no item with that id. Sizes have no owner of their own, so the item is
-        checked to be the user's before its sizes are changed; an item's owner
-        never changes, so the check holds for every statement after it.
+        Active sizes that aren't given are deleted, or archived if a transaction
+        line uses them, and the given ones are added, or unarchived if the item
+        has them archived. Sizes are matched by value and unit, and one the item
+        already has keeps its id. Other archived sizes are left as they are. Does
+        nothing if the user has no item with that id. Sizes have no owner of
+        their own, so the item is checked to be the user's before its sizes are
+        changed; an item's owner never changes, so the check holds for every
+        statement after it.
 
         Args:
             user_id: The id of the user who owns the item.
             item_id: The id of the item.
-            sizes: The item's sizes, none of which the item has yet.
+            sizes: The item's sizes, each once.
         """
         if self.get(user_id, item_id) is None:
             return
-        new_sizes = list(sizes)
-        values = [size.value for size in new_sizes]
-        units = [size.unit for size in new_sizes]
+        given_sizes = list(sizes)
+        values = [size.value for size in given_sizes]
+        units = [size.unit for size in given_sizes]
+        # Locking the removed sizes makes a transaction line being added with one
+        # finish first, so the statements after this see every line that uses them.
+        removed_ids = list(
+            self._connection.execute(
+                tstring(t"""
+                    SELECT id
+                    FROM item_sizes
+                    WHERE item_id = {item_id}
+                        AND archived_at IS NULL
+                        AND (size_value, size_unit) NOT IN (
+                            SELECT size_value, size_unit
+                            FROM unnest(
+                                CAST({values} AS numeric[]),
+                                CAST({units} AS size_unit[])
+                            ) AS given_sizes (size_value, size_unit)
+                        )
+                    FOR UPDATE
+                """)
+            ).scalars()
+        )
+        self._connection.execute(
+            tstring(t"""
+                UPDATE item_sizes
+                SET archived_at = now()
+                WHERE id = ANY(CAST({removed_ids} AS uuid[]))
+                    AND EXISTS (
+                        SELECT FROM transaction_lines
+                        WHERE transaction_lines.item_size_id = item_sizes.id
+                    )
+            """)
+        )
+        # The removed sizes still active are the ones no line uses.
+        self._connection.execute(
+            tstring(t"""
+                DELETE FROM item_sizes
+                WHERE id = ANY(CAST({removed_ids} AS uuid[]))
+                    AND archived_at IS NULL
+            """)
+        )
         self._connection.execute(
             tstring(t"""
                 INSERT INTO item_sizes (item_id, size_value, size_unit)
                 SELECT {item_id}, size_value, size_unit
                 FROM unnest(CAST({values} AS numeric[]), CAST({units} AS size_unit[]))
-                    AS new_sizes (size_value, size_unit)
+                    AS given_sizes (size_value, size_unit)
+                ON CONFLICT (item_id, size_value, size_unit)
+                DO UPDATE SET archived_at = NULL
+                WHERE item_sizes.archived_at IS NOT NULL
             """)
         )
 
     def set_tags(self, user_id: UUID, item_id: UUID, tag_ids: Iterable[UUID]) -> None:
-        """Give one of a user's items tags.
+        """Set the tags of one of a user's items.
 
-        The given tags are added to the item's tags. Does nothing if the user
-        has no item with that id. Tag links have no owner of their own, so the
-        item is checked to be the user's before its tags are changed; an item's
-        owner never changes, so the check holds for every statement after it.
+        Tags that aren't given are removed from the item, and the given ones it
+        doesn't have yet are added. Does nothing if the user has no item with
+        that id. Tag links have no owner of their own, so the item is checked to
+        be the user's before its tags are changed; an item's owner never changes,
+        so the check holds for every statement after it.
 
         Args:
             user_id: The id of the user who owns the item.
             item_id: The id of the item.
-            tag_ids: The ids of the user's tags to add, none of which the item
-                has yet.
+            tag_ids: The ids of the item's tags, each one of the user's.
         """
         if self.get(user_id, item_id) is None:
             return
         ids = list(tag_ids)
         self._connection.execute(
             tstring(t"""
+                DELETE FROM item_tags
+                WHERE item_id = {item_id}
+                    AND tag_id != ALL (CAST({ids} AS uuid[]))
+            """)
+        )
+        self._connection.execute(
+            tstring(t"""
                 INSERT INTO item_tags (item_id, tag_id)
                 SELECT {item_id}, tag_id
-                FROM unnest(CAST({ids} AS uuid[])) AS new_tags (tag_id)
+                FROM unnest(CAST({ids} AS uuid[])) AS given_tags (tag_id)
+                ON CONFLICT (item_id, tag_id) DO NOTHING
             """)
         )
 

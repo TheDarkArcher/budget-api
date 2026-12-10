@@ -1,7 +1,7 @@
 """Field types, helpers and the reference base shared by the API's schemas."""
 
 import re
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self
@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import (
     AfterValidator,
+    BaseModel,
     BeforeValidator,
     Field,
     PlainSerializer,
@@ -133,6 +134,30 @@ def drop_null_branch(schema: dict[str, Any]) -> None:
     ]
     # The field's own keys, such as its description, win over the branch's.
     schema.update({**value_schema, **schema})
+
+
+def extend_descriptions(
+    **additions: str,
+) -> Callable[[dict[str, Any], type[BaseModel]], None]:
+    """Add to the descriptions of a model's inherited fields in its JSON schema.
+
+    Pass the result as the model's ``json_schema_extra``, so it can say more about
+    a field than the model it extends does without declaring the field again.
+
+    Args:
+        **additions: The text to add to each field's description, by field name.
+
+    Returns:
+        A function that adds the text to the model's JSON schema, changing it in
+        place.
+    """
+
+    def extend(schema: dict[str, Any], model: type[BaseModel]) -> None:
+        for name, addition in additions.items():
+            field_schema = schema["properties"][model.model_fields[name].alias]
+            field_schema["description"] += f" {addition}"
+
+    return extend
 
 
 # Limits, such as a size value's, are set with `Field` where the type is used.

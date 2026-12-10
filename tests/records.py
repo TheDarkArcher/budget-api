@@ -1,7 +1,7 @@
 """Helpers that insert, archive or read back records, for tests that use rows directly.
 
-The reads cover a category's links, as `link` and `archive_link` set them, and a
-record's archive time, id or count from the table a test names.
+The reads cover a category's links, as `link` and `archive_link` set them, an item's
+sizes, and a record's archive time, id or count from the table a test names.
 """
 
 from dataclasses import dataclass
@@ -54,6 +54,26 @@ def make_world(connection: Connection, name: str) -> World:
     item_size = add_size(connection, item, "2", "L")
     tag_item(connection, item, tag)
     return World(user, category, item_category, payee, tag, item, item_size)
+
+
+def delete_world(connection: Connection, world: World) -> None:
+    """Delete a user with all their records, for tests that commit their setup."""
+    # Children first; transactions take their lines with them, items their sizes
+    # and tag links, and item categories their links, so the transaction category
+    # is left unlinked.
+    run(connection, tstring(t"DELETE FROM transactions WHERE user_id = {world.user}"))
+    run(connection, tstring(t"DELETE FROM items WHERE user_id = {world.user}"))
+    run(
+        connection,
+        tstring(t"DELETE FROM item_categories WHERE user_id = {world.user}"),
+    )
+    run(
+        connection,
+        tstring(t"DELETE FROM transaction_categories WHERE user_id = {world.user}"),
+    )
+    run(connection, tstring(t"DELETE FROM tags WHERE user_id = {world.user}"))
+    run(connection, tstring(t"DELETE FROM payees WHERE user_id = {world.user}"))
+    run(connection, tstring(t"DELETE FROM users WHERE id = {world.user}"))
 
 
 def add_user(connection: Connection, name: str) -> UUID:
@@ -371,6 +391,14 @@ def archive_size(
     )
 
 
+def item_size_rows(connection: Connection, item: UUID) -> set[tuple[Any, ...]]:
+    """Return an item's sizes as (id, archive time) pairs."""
+    return rows(
+        connection,
+        tstring(t"SELECT id, archived_at FROM item_sizes WHERE item_id = {item}"),
+    )
+
+
 def add_transaction(
     connection: Connection, user: UUID, category: UUID, payee: UUID
 ) -> UUID:
@@ -423,6 +451,17 @@ def add_line(
         """),
     )
     return line
+
+
+def use_size(
+    connection: Connection, user: UUID, item_category: UUID, size: UUID
+) -> None:
+    """Insert a transaction with a line that uses a size of the category's item."""
+    groceries = add_transaction_category(connection, user, "Groceries")
+    link(connection, groceries, item_category)
+    payee = add_payee(connection, user, "Supermarket")
+    transaction = add_transaction(connection, user, groceries, payee)
+    add_line(connection, transaction, size, "3.50")
 
 
 def table_archive_time(

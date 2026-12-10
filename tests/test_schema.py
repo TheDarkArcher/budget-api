@@ -5,7 +5,6 @@ it writes outlives the test. Statements expected to fail run inside a
 savepoint, so the failure doesn't abort the rest of the test.
 """
 
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -24,11 +23,12 @@ from records import (
     add_transaction,
     add_transaction_category,
     add_user,
+    delete_world,
     link,
     make_world,
     tag_item,
 )
-from sql import bound_tstring, count, one, one_row, run
+from sql import bound_tstring, count, one, one_row, run, wait_until_blocked
 from sqlalchemy import Connection, Engine, TString, tstring
 from sqlalchemy.exc import DBAPIError
 
@@ -176,23 +176,6 @@ def add_unlinked_categories(connection: Connection, user: UUID) -> dict[str, UUI
     }
 
 
-def delete_world(connection: Connection, world: World) -> None:
-    # Children first; items take their sizes and tag links with them, and item
-    # categories their links, so the transaction category is left unlinked.
-    run(connection, tstring(t"DELETE FROM items WHERE user_id = {world.user}"))
-    run(
-        connection,
-        tstring(t"DELETE FROM item_categories WHERE user_id = {world.user}"),
-    )
-    run(
-        connection,
-        tstring(t"DELETE FROM transaction_categories WHERE user_id = {world.user}"),
-    )
-    run(connection, tstring(t"DELETE FROM tags WHERE user_id = {world.user}"))
-    run(connection, tstring(t"DELETE FROM payees WHERE user_id = {world.user}"))
-    run(connection, tstring(t"DELETE FROM users WHERE id = {world.user}"))
-
-
 def item_category_links_count(connection: Connection, item_category: UUID) -> int:
     return count(
         connection,
@@ -230,28 +213,6 @@ def delete_transaction_category(engine: Engine, category: UUID) -> None:
             connection,
             tstring(t"DELETE FROM transaction_categories WHERE id = {category}"),
         )
-
-
-def wait_until_blocked(connection: Connection, query: str) -> None:
-    # Statistics are read once per transaction, so each check ends its own.
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        blocked = one(
-            connection,
-            tstring(t"""
-                SELECT EXISTS (
-                    SELECT FROM pg_stat_activity
-                    WHERE datname = current_database()
-                        AND wait_event_type = 'Lock'
-                        AND query LIKE {query}
-                )
-            """),
-        )
-        connection.rollback()
-        if blocked:
-            return
-        time.sleep(0.05)
-    pytest.fail(f"no statement like {query!r} was blocked")
 
 
 @pytest.fixture

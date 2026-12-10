@@ -32,6 +32,7 @@ from app.schemas.items import (
     ItemParameters,
     ItemReference,
     ItemResponse,
+    ItemUpdateRequest,
 )
 from app.schemas.problems import ProblemErrorEntry
 from app.services import items
@@ -180,6 +181,72 @@ def get_item(
         The item.
     """
     item = items.get_item(item_repo, item_category_repo, user.id, item_id)
+    return ItemResponse.from_item(item)
+
+
+@router.put(
+    "/{itemId}",
+    operation_id="updateItem",
+    summary="Update an item",
+    description="Update the entire item, one of the current user's active ones,"
+    " including its sizes and tags. Archive or unarchive an item with its own"
+    " endpoints.",
+    response_description="The updated item",
+    responses={
+        404: ITEM_NOT_FOUND,
+        409: documented_problem(
+            "The item is archived (`/problems/archived`), or the current user"
+            " already has another item with this name, ignoring case, archived or"
+            " not (`/problems/name-conflict`, with `existing` naming it and"
+            " `itemCategory` its item category)"
+        ),
+    },
+)
+def update_item(
+    item_id: ItemIdPath,
+    body: ItemUpdateRequest,
+    item_repo: ItemRepositoryDep,
+    item_category_repo: ItemCategoryRepositoryDep,
+    tag_repo: TagRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemResponse:
+    """Update the entire item, one of the current user's active ones.
+
+    Args:
+        item_id: The id of the item to update.
+        body: The item's new values.
+        item_repo: The repository the item is stored in.
+        item_category_repo: The repository to check the item category in.
+        tag_repo: The repository to check the tags in.
+        user: The current user.
+
+    Returns:
+        The updated item.
+
+    Raises:
+        ProblemError: An invalid reference, if the item category is unknown,
+            another user's or archived, or a tag is unknown or another user's,
+            or a name conflict, if the user already has another item with the
+            name.
+    """
+    try:
+        item = items.update_item(
+            item_repo,
+            item_category_repo,
+            tag_repo,
+            user.id,
+            item_id,
+            body.name,
+            body.item_category_id,
+            [size.size() for size in body.sizes],
+            body.tag_ids,
+        )
+    except InvalidReferenceError as error:
+        raise _invalid_reference_problem(
+            error, body.item_category_id, body.tag_ids
+        ) from error
+    except items.ItemNameConflictError as error:
+        raise _name_conflict_problem(error) from error
     return ItemResponse.from_item(item)
 
 
