@@ -11,6 +11,7 @@ import pytest
 from constants import ARCHIVED_AT, EARLIER, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
+    ARCHIVED_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
     body_validation_problem,
@@ -33,6 +34,7 @@ from records import (
     archive_link,
     archive_size,
     archive_transaction_category,
+    item_size_rows,
     link,
     table_id_named,
     table_rows_count,
@@ -61,6 +63,10 @@ UNKNOWN_CATEGORY_ERROR = {
 }
 UNKNOWN_TAG_DETAIL = "There is no tag with this id."
 SIZES = [{"value": "2", "unit": "L"}]
+REPEATED_SIZES = [
+    pytest.param({"value": "2", "unit": "L"}, id="same-value"),
+    pytest.param({"value": "2.00", "unit": "L"}, id="trailing-zeros"),
+]
 
 item_id_named = partial(table_id_named, ITEMS)
 items_count = partial(table_rows_count, ITEMS)
@@ -71,6 +77,21 @@ def post_item(
 ) -> httpx2.Response:
     headers = {} if key is None else {"Idempotency-Key": key}
     return client.post(PATH, json=body, headers=headers)
+
+
+def put_item(
+    client: TestClient, item_id: UUID | str, body: dict[str, Any]
+) -> httpx2.Response:
+    return client.put(f"{PATH}/{item_id}", json=body)
+
+
+def add_item_with_size(
+    connection: Connection, user: UUID, item_category: UUID, name: str
+) -> UUID:
+    """Insert an active item whose only size is 2 L, and return its id."""
+    item = add_item(connection, user, item_category, name)
+    add_size(connection, item, "2", "L")
+    return item
 
 
 def size_id_of(connection: Connection, item: UUID, value: str, unit: str) -> UUID:
@@ -187,6 +208,18 @@ def invalid_tag_id(alice: World, reference: str) -> UUID:
             return uuid4()
 
 
+@pytest.fixture
+def milk(connection: Connection, drinks: UUID, dummy_user: UUID) -> UUID:
+    return add_item_with_size(connection, dummy_user, drinks, "Milk")
+
+
+@pytest.fixture
+def archived_milk(connection: Connection, drinks: UUID, dummy_user: UUID) -> UUID:
+    item = add_item(connection, dummy_user, drinks, "Milk", archived=True)
+    add_size(connection, item, "2", "L", archived=True)
+    return item
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -262,15 +295,15 @@ def test_create_returns_validation_problem_without_a_size(
     assert items_count(connection, dummy_user) == 0
 
 
+@pytest.mark.parametrize("repeat", REPEATED_SIZES)
 def test_create_returns_validation_problem_pointing_at_a_repeated_size(
-    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+    client: TestClient,
+    connection: Connection,
+    drinks: UUID,
+    dummy_user: UUID,
+    repeat: dict[str, str],
 ) -> None:
-    # The same size whatever trailing zeros its value has.
-    sizes = [
-        {"value": "2", "unit": "L"},
-        {"value": "500", "unit": "mL"},
-        {"value": "2.00", "unit": "L"},
-    ]
+    sizes = [{"value": "2", "unit": "L"}, {"value": "500", "unit": "mL"}, repeat]
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
     )
@@ -906,3 +939,309 @@ def test_list_documents_its_tag_filter_as_an_array(client: TestClient) -> None:
     ]
     assert parameter["schema"]["type"] == "array"
     assert parameter["schema"]["items"] == {"type": "string", "format": "uuid"}
+
+
+# ==============
+# |   Update   |
+# ==============
+
+
+def test_update_returns_the_item_with_its_new_values(
+    client: TestClient, connection: Connection, milk: UUID, dummy_user: UUID
+) -> None:
+    dairy = add_item_category(connection, dummy_user, "Dairy")
+    basics = add_tag(connection, dummy_user, "Basics")
+    treats = add_tag(connection, dummy_user, "Treats")
+    tag_item(connection, milk, basics)
+    response = put_item(
+        client,
+        milk,
+        {
+            "name": "Yoghurt",
+            "itemCategoryId": str(dairy),
+            "sizes": [{"value": "500", "unit": "g"}],
+            "tagIds": [str(treats)],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_item(
+        milk,
+        "Yoghurt",
+        expected_reference(dairy, "Dairy"),
+        [expected_size(size_id_of(connection, milk, "500", "g"), "500", "g")],
+        tags=(expected_tag(treats, "Treats"),),
+    )
+
+
+def test_update_without_tag_ids_clears_the_tags(
+    client: TestClient,
+    connection: Connection,
+    drinks: UUID,
+    milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    tag_item(connection, milk, add_tag(connection, dummy_user, "Dairy"))
+    response = put_item(
+        client, milk, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_item(
+        milk,
+        "Milk",
+        expected_reference(drinks, "Drinks"),
+        [expected_size(size_id_of(connection, milk, "2", "L"), "2", "L")],
+    )
+
+
+def test_update_keeps_a_size_whose_value_is_the_same_number(
+    client: TestClient, connection: Connection, drinks: UUID, milk: UUID
+) -> None:
+    size_id = size_id_of(connection, milk, "2", "L")
+    sizes = [{"value": "2.00", "unit": "L"}]
+    response = put_item(
+        client, milk, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
+    )
+    assert response.status_code == 200
+    assert item_size_rows(connection, milk) == {(size_id, None)}
+
+
+@pytest.mark.parametrize("name", ["Milk", "MILK"])
+def test_update_accepts_the_items_own_name_in_any_case(
+    client: TestClient, connection: Connection, drinks: UUID, milk: UUID, name: str
+) -> None:
+    response = put_item(
+        client, milk, {"name": name, "itemCategoryId": str(drinks), "sizes": SIZES}
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_item(
+        milk,
+        name,
+        expected_reference(drinks, "Drinks"),
+        [expected_size(size_id_of(connection, milk, "2", "L"), "2", "L")],
+    )
+
+
+def test_update_returns_validation_problem_for_archived_at_in_the_body(
+    client: TestClient, drinks: UUID, milk: UUID
+) -> None:
+    body = {
+        "name": "Milk",
+        "itemCategoryId": str(drinks),
+        "sizes": SIZES,
+        "archivedAt": "2026-11-01T00:00:00Z",
+    }
+    response = put_item(client, milk, body)
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [pytest.param({"sizes": []}, id="empty"), pytest.param({}, id="missing")],
+)
+def test_update_returns_validation_problem_without_a_size(
+    client: TestClient, drinks: UUID, milk: UUID, body: dict[str, Any]
+) -> None:
+    response = put_item(
+        client, milk, {"name": "Milk", "itemCategoryId": str(drinks), **body}
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/sizes")
+
+
+@pytest.mark.parametrize("repeat", REPEATED_SIZES)
+def test_update_returns_validation_problem_pointing_at_a_repeated_size(
+    client: TestClient, drinks: UUID, milk: UUID, repeat: dict[str, str]
+) -> None:
+    sizes = [*SIZES, repeat]
+    response = put_item(
+        client, milk, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/sizes/1")
+
+
+def test_update_returns_validation_problem_pointing_at_a_repeated_tag_id(
+    client: TestClient,
+    connection: Connection,
+    drinks: UUID,
+    milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    dairy = add_tag(connection, dummy_user, "Dairy")
+    response = put_item(
+        client,
+        milk,
+        {
+            "name": "Milk",
+            "itemCategoryId": str(drinks),
+            "sizes": SIZES,
+            "tagIds": [str(dairy), str(dairy)],
+        },
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/tagIds/1")
+
+
+@pytest.mark.parametrize("reference", ["unknown", "another user's", "archived"])
+def test_update_returns_invalid_reference_problem_for_its_item_category(
+    client: TestClient,
+    connection: Connection,
+    alice: World,
+    milk: UUID,
+    reference: str,
+    dummy_user: UUID,
+) -> None:
+    category_id = invalid_item_category_id(connection, dummy_user, alice, reference)
+    response = put_item(
+        client,
+        milk,
+        {"name": "Milk", "itemCategoryId": str(category_id), "sizes": SIZES},
+    )
+    problem_body = assert_problem(response, 422)
+    assert problem_body == invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
+
+
+@pytest.mark.parametrize("reference", ["unknown", "another user's"])
+def test_update_returns_invalid_reference_problem_for_a_tag(
+    client: TestClient,
+    connection: Connection,
+    alice: World,
+    drinks: UUID,
+    milk: UUID,
+    reference: str,
+    dummy_user: UUID,
+) -> None:
+    dairy = add_tag(connection, dummy_user, "Dairy")
+    tag_id = invalid_tag_id(alice, reference)
+    response = put_item(
+        client,
+        milk,
+        {
+            "name": "Milk",
+            "itemCategoryId": str(drinks),
+            "sizes": SIZES,
+            "tagIds": [str(dairy), str(tag_id)],
+        },
+    )
+    problem_body = assert_problem(response, 422)
+    assert problem_body == invalid_reference_problem(unknown_tag_error(1))
+
+
+@pytest.mark.parametrize(
+    ("references", "error"),
+    [
+        pytest.param(
+            {"itemCategoryId": str(uuid4())},
+            UNKNOWN_CATEGORY_ERROR,
+            id="itemCategoryId",
+        ),
+        pytest.param({"tagIds": [str(uuid4())]}, unknown_tag_error(0), id="tagIds"),
+    ],
+)
+def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
+    client: TestClient,
+    connection: Connection,
+    drinks: UUID,
+    milk: UUID,
+    references: dict[str, Any],
+    error: dict[str, str],
+    dummy_user: UUID,
+) -> None:
+    add_item_with_size(connection, dummy_user, drinks, "Juice")
+    response = put_item(
+        client,
+        milk,
+        {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES, **references},
+    )
+    problem_body = assert_problem(response, 422)
+    assert problem_body == invalid_reference_problem(error)
+
+
+def test_update_returns_name_conflict_problem_for_another_items_name(
+    client: TestClient,
+    connection: Connection,
+    drinks: UUID,
+    milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    breakfast = add_item_category(connection, dummy_user, "Breakfast")
+    juice = add_item_with_size(connection, dummy_user, breakfast, "Juice")
+    response = put_item(
+        client, milk, {"name": "juice", "itemCategoryId": str(drinks), "sizes": SIZES}
+    )
+    problem_body = assert_problem(response, 409)
+    assert problem_body == expected_item_name_conflict_problem(
+        expected_reference(juice, "Juice"), expected_reference(breakfast, "Breakfast")
+    )
+
+
+def test_update_returns_archived_problem_even_if_a_reference_is_invalid(
+    client: TestClient, archived_milk: UUID
+) -> None:
+    response = put_item(
+        client,
+        archived_milk,
+        {"name": "Milk", "itemCategoryId": str(uuid4()), "sizes": SIZES},
+    )
+    problem_body = assert_problem(response, 409)
+    assert problem_body == ARCHIVED_PROBLEM
+
+
+def test_update_returns_archived_problem_even_if_the_name_is_in_use(
+    client: TestClient,
+    connection: Connection,
+    drinks: UUID,
+    archived_milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    add_item_with_size(connection, dummy_user, drinks, "Juice")
+    response = put_item(
+        client,
+        archived_milk,
+        {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES},
+    )
+    problem_body = assert_problem(response, 409)
+    assert problem_body == ARCHIVED_PROBLEM
+
+
+def test_update_returns_validation_problem_even_if_the_item_is_archived(
+    client: TestClient, drinks: UUID, archived_milk: UUID
+) -> None:
+    response = put_item(
+        client,
+        archived_milk,
+        {"name": " ", "itemCategoryId": str(drinks), "sizes": SIZES},
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == body_validation_problem("/name")
+
+
+def test_update_returns_not_found_problem_for_another_users_item(
+    client: TestClient, alice: World, drinks: UUID
+) -> None:
+    response = put_item(
+        client,
+        alice.item,
+        {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES},
+    )
+    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+
+
+def test_update_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient, drinks: UUID
+) -> None:
+    response = put_item(
+        client,
+        "not-a-uuid",
+        {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES},
+    )
+    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+
+
+def test_update_documents_its_conflict_problems(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    conflict = paths[f"{PATH}/{{itemId}}"]["put"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }

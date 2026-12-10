@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from app.core.errors import (
+    ArchivedError,
     InvalidReferenceError,
     NameConflictError,
     NoSizeError,
@@ -133,6 +134,72 @@ def list_items(
         The items on the page, and how many match in all.
     """
     return item_repo.list(user_id, criteria)
+
+
+def update_item(
+    item_repo: ItemRepository,
+    item_category_repo: ItemCategoryRepository,
+    tag_repo: TagRepository,
+    user_id: UUID,
+    item_id: UUID,
+    name: str,
+    item_category_id: UUID,
+    sizes: Sequence[Size],
+    tag_ids: Sequence[UUID],
+) -> ItemWithDetails:
+    """Update one of a user's items entirely, including its sizes and tags.
+
+    The item's own state is checked first, then the item category and tags,
+    then the name. Sizes are matched by value and unit. An active size left out
+    is deleted, or archived if a transaction line uses it, and a size the item
+    has archived is unarchived.
+
+    Args:
+        item_repo: The repository the item, its sizes and the links to its tags
+            are stored in.
+        item_category_repo: The repository to check the item category in.
+        tag_repo: The repository to check the tags in.
+        user_id: The id of the user who owns the item.
+        item_id: The id of the item to update.
+        name: The item's new name.
+        item_category_id: The id of the item's new item category.
+        sizes: The item's new sizes, at least one, each once.
+        tag_ids: The ids of the item's new tags, each once.
+
+    Returns:
+        The updated item, with its item category, sizes and tags.
+
+    Raises:
+        NotFoundError: If the user has no item with that id, which includes
+            another user's item.
+        ArchivedError: If the item is archived, whatever the new values are.
+        NoSizeError: If no size is given.
+        InvalidReferenceError: If the item category is unknown, another user's
+            or archived, or any tag is unknown or another user's, naming every
+            one that is.
+        ItemNameConflictError: If the user has another item with the name,
+            ignoring case, archived or not.
+    """
+    item = item_repo.get(user_id, item_id)
+    if item is None:
+        raise NotFoundError
+    if item.archived_at is not None:
+        raise ArchivedError
+    if not sizes:
+        raise NoSizeError
+    _check_references(item_category_repo, tag_repo, user_id, item_category_id, tag_ids)
+    try:
+        updated = item_repo.update(user_id, item_id, name, item_category_id)
+    except NameConflictError as error:
+        raise _name_conflict(
+            item_repo, item_category_repo, user_id, name, error
+        ) from error
+    # An item deleted since it was found is reported as not found.
+    if updated is None:
+        raise NotFoundError
+    item_repo.set_sizes(user_id, item_id, sizes)
+    item_repo.set_tags(user_id, item_id, tag_ids)
+    return _with_details(item_repo, item_category_repo, user_id, updated)
 
 
 def _with_details(

@@ -582,11 +582,13 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
 class FakeItemRepository(ItemRepository):
     """Keeps items, their sizes and their links to tags in the fake database it's given.
 
-    Refuses a name the user already has, ignoring case, as the database does.
-    Orders sizes by unit, in the unit list's order, then value, and tags by
-    name, ignoring case, then id. Archives and unarchives a category's items
-    and their sizes as the database does. Lists every one of the user's items
-    on one page, recording the criteria it was given rather than applying them.
+    Refuses a name the user already has, ignoring case, and any change to an
+    archived item, as the database does. Deletes the active sizes it removes, as
+    it keeps no transaction lines that could use them. Orders sizes by unit, in
+    the unit list's order, then value, and tags by name, ignoring case, then id.
+    Archives and unarchives a category's items and their sizes as the database
+    does. Lists every one of the user's items on one page, recording the criteria
+    it was given rather than applying them.
     """
 
     def __init__(self, database: FakeDatabase) -> None:
@@ -609,21 +611,48 @@ class FakeItemRepository(ItemRepository):
     def get_by_name(self, user_id: UUID, name: str) -> Item | None:
         return self.database.find_by_name(self.database.items, user_id, name)
 
+    def update(
+        self, user_id: UUID, item_id: UUID, name: str, item_category_id: UUID
+    ) -> Item | None:
+        item = self.get(user_id, item_id)
+        if item is None:
+            return None
+        if item.archived_at is not None:
+            raise ArchivedError
+        clash = self.get_by_name(user_id, name)
+        if clash is not None and clash.id != item_id:
+            raise NameConflictError
+        updated = replace(item, name=name, item_category_id=item_category_id)
+        self.database.items[item_id] = Owned(user_id, updated)
+        return updated
+
     def set_sizes(self, user_id: UUID, item_id: UUID, sizes: Iterable[Size]) -> None:
         if self.get(user_id, item_id) is None:
             return
-        for size in sizes:
-            stored = ItemSize(
-                id=uuid4(), value=size.value, unit=size.unit, archived_at=None
+        wanted = set(sizes)
+        stored = {
+            Size(size.value, size.unit): size
+            for owner, size in self.database.sizes.values()
+            if owner == item_id
+        }
+        for size in wanted:
+            kept = stored.get(size) or ItemSize(uuid4(), size.value, size.unit, None)
+            self.database.sizes[kept.id] = OwnedByItem(
+                item_id, replace(kept, archived_at=None)
             )
-            self.database.sizes[stored.id] = OwnedByItem(item_id, stored)
+        for size, removed in stored.items():
+            if size not in wanted and removed.archived_at is None:
+                del self.database.sizes[removed.id]
 
     def set_tags(self, user_id: UUID, item_id: UUID, tag_ids: Iterable[UUID]) -> None:
         if self.get(user_id, item_id) is None:
             return
-        self.database.item_tag_links.update(
+        other_items_links = {
+            link for link in self.database.item_tag_links if link.item_id != item_id
+        }
+        self.database.item_tag_links = other_items_links | {
             ItemTagLink(item_id, tag_id) for tag_id in tag_ids
-        )
+        }
 
     def current_sizes(self, user_id: UUID, item_id: UUID) -> tuple[ItemSize, ...]:
         item = self.get(user_id, item_id)

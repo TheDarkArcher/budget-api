@@ -23,6 +23,7 @@ from app.schemas.fields import (
     Name,
     Reference,
     drop_null_branch,
+    extend_descriptions,
     reject_repeats,
 )
 from app.schemas.item_categories import ItemCategoryReference
@@ -90,6 +91,20 @@ class ItemCreateRequest(RequestBody):
         default=[],
         description="The ids of the item's tags, each listed once and each one of"
         " the current user's tags. Left out, the item has no tags.",
+    )
+
+
+class ItemUpdateRequest(ItemCreateRequest):
+    """An item, as a request to update one sends it."""
+
+    model_config = ConfigDict(
+        json_schema_extra=extend_descriptions(
+            sizes="Sizes are sent without an `id`. One with the same value and unit"
+            " as a size the item already has is that same size, so it keeps its"
+            " `id`, and is unarchived if it was archived. An active size left out"
+            " is deleted, or archived if a transaction uses it.",
+            tag_ids="Tags the item already has that aren't listed are removed.",
+        )
     )
 
 

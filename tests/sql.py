@@ -1,8 +1,10 @@
 """SQL helpers shared by tests that read and write the database directly."""
 
+import time
 from datetime import datetime
 from typing import Any
 
+import pytest
 from sqlalchemy import Connection, Row, TString, text, tstring
 
 
@@ -35,6 +37,32 @@ def transaction_time(connection: Connection) -> datetime:
     """
     start: datetime = one(connection, tstring(t"SELECT now()"))
     return start
+
+
+def wait_until_blocked(connection: Connection, query: str) -> None:
+    """Wait until a statement matching a ``LIKE`` pattern is blocked by a lock.
+
+    Fails the test if none is within 10 seconds.
+    """
+    # Statistics are read once per transaction, so each check ends its own.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        blocked = one(
+            connection,
+            tstring(t"""
+                SELECT EXISTS (
+                    SELECT FROM pg_stat_activity
+                    WHERE datname = current_database()
+                        AND wait_event_type = 'Lock'
+                        AND query LIKE {query}
+                )
+            """),
+        )
+        connection.rollback()
+        if blocked:
+            return
+        time.sleep(0.05)
+    pytest.fail(f"no statement like {query!r} was blocked")
 
 
 def run(connection: Connection, sql: TString) -> None:
