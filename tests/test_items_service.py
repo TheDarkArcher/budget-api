@@ -57,8 +57,12 @@ CRITERIA = ItemCriteria(
 )
 
 
-def expected_active_reference(category: ItemCategory) -> Reference:
-    return Reference(id=category.id, name=category.name, archived_at=None)
+def expected_item_category_reference(item_category: ItemCategory) -> Reference:
+    return Reference(
+        id=item_category.id,
+        name=item_category.name,
+        archived_at=item_category.archived_at,
+    )
 
 
 def invalid_item_category_id(fake_database: FakeDatabase, reference: str) -> UUID:
@@ -264,7 +268,7 @@ def test_create_item_raises_name_conflict_naming_the_item_and_its_category(
         )
     assert (raised.value.existing, raised.value.item_category) == (
         existing,
-        expected_active_reference(dairy),
+        expected_item_category_reference(dairy),
     )
 
 
@@ -287,7 +291,7 @@ def test_get_item_returns_the_users_item_with_its_category_sizes_and_tags(
         fake_item_repo, fake_item_category_repo, USER_ID, item.id
     ) == ItemWithDetails(
         item,
-        expected_active_reference(drinks),
+        expected_item_category_reference(drinks),
         (ItemSize(id=size.id, value=Decimal(2), unit=SizeUnit.L, archived_at=None),),
         (dairy,),
     )
@@ -326,6 +330,6 @@ def test_list_items_returns_the_repositorys_page_for_the_criteria(
     other_category = fake_database.add_item_category("Drinks", OTHER_USER_ID)
     fake_database.add_item(other_category, "Juice", OTHER_USER_ID)
     assert list_items(fake_item_repo, USER_ID, CRITERIA) == RecordPage(
-        [ItemWithCategory(item, expected_active_reference(drinks))], 1
+        [ItemWithCategory(item, expected_item_category_reference(drinks))], 1
     )
     assert fake_item_repo.list_criteria == CRITERIA
