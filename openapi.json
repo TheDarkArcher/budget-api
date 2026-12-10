@@ -449,7 +449,7 @@
             }
           },
           "409": {
-            "description": "An item uses the item category, archived or not (`/problems/in-use/item`), so it can't be deleted; archive it instead",
+            "description": "An item uses the item category, archived or not (`/problems/in-use/item`), so it can't be deleted; archive it instead. `GET /items?itemCategoryId=` with `archived=all` lists the items that use it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -570,6 +570,161 @@
       }
     },
     "/api/v1/items": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "List items",
+        "description": "Return one page of the current user's items, active ones by default, sorted by name, or with `sort=itemCategory` by item category name, then item name, with `order` applying to both names. Rows leave out the sizes, which `getItem` returns.",
+        "operationId": "listItems",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The page number, starting at 1.",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "The page number, starting at 1."
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "The most records a page can hold.",
+              "default": 25,
+              "title": "Pagesize"
+            },
+            "description": "The most records a page can hold."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemSort",
+              "description": "What to sort the list by.",
+              "default": "name"
+            },
+            "description": "What to sort the list by."
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder",
+              "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction.",
+              "default": "asc"
+            },
+            "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction."
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ArchivedFilter",
+              "description": "Whether to list active records (`false`), archived records (`true`) or both (`all`).",
+              "default": "false"
+            },
+            "description": "Whether to list active records (`false`), archived records (`true`) or both (`all`)."
+          },
+          {
+            "name": "itemCategoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Lists only items in this item category. An id the current user has no item category with lists nothing.",
+              "type": "string",
+              "format": "uuid",
+              "title": "Itemcategoryid"
+            },
+            "description": "Lists only items in this item category. An id the current user has no item category with lists nothing."
+          },
+          {
+            "name": "tagId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "description": "Lists only items with any one of these tags. Repeat the parameter for each tag. An id the current user has no tag with matches no items.",
+              "default": [],
+              "title": "Tagid"
+            },
+            "description": "Lists only items with any one of these tags. Repeat the parameter for each tag. An id the current user has no tag with matches no items."
+          },
+          {
+            "name": "transactionCategoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Lists only items whose item category is linked to this transaction category, including links that don't apply while either category is archived. An id the current user has no transaction category with lists nothing.",
+              "type": "string",
+              "format": "uuid",
+              "title": "Transactioncategoryid"
+            },
+            "description": "Lists only items whose item category is linked to this transaction category, including links that don't apply while either category is archived. An id the current user has no transaction category with lists nothing."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page of items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "items"
@@ -2493,6 +2648,47 @@
         "title": "ItemCreateRequest",
         "description": "An item, as a request to create one sends it."
       },
+      "ItemListRow": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The item's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The item's name."
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archivedat",
+            "description": "When the item was archived, or null while it's active."
+          },
+          "itemCategory": {
+            "$ref": "#/components/schemas/ItemCategoryReference",
+            "description": "A reference to the item's item category."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "archivedAt",
+          "itemCategory"
+        ],
+        "title": "ItemListRow",
+        "description": "An item, as a row of the item list holds it.\n\nThe sizes are left out; the item's own endpoint returns them."
+      },
       "ItemNameConflictProblem": {
         "properties": {
           "type": {
@@ -2544,6 +2740,48 @@
         ],
         "title": "ItemNameConflictProblem",
         "description": "A `/problems/name-conflict` problem for an item's name."
+      },
+      "ItemPage": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ItemListRow"
+            },
+            "type": "array",
+            "title": "Data",
+            "description": "The records on this page."
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "description": "The page number, starting at 1."
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "description": "The most records a page can hold."
+          },
+          "totalItems": {
+            "type": "integer",
+            "title": "Totalitems",
+            "description": "The number of records across all pages."
+          },
+          "totalPages": {
+            "type": "integer",
+            "title": "Totalpages",
+            "description": "The number of pages, or 0 when there are no records."
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "title": "ItemPage",
+        "description": "One page of a list of items."
       },
       "ItemReference": {
         "properties": {
@@ -2682,6 +2920,15 @@
         ],
         "title": "ItemSizeResponse",
         "description": "One of an item's sizes, as the API returns it."
+      },
+      "ItemSort": {
+        "type": "string",
+        "enum": [
+          "name",
+          "itemCategory"
+        ],
+        "title": "ItemSort",
+        "description": "What the item list can be sorted by."
       },
       "LivenessResponse": {
         "properties": {

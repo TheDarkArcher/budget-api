@@ -1,15 +1,39 @@
 """SQL for the ``items`` table, and each item's ``item_sizes`` and ``item_tags``."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Connection, Row, tstring
+from sqlalchemy import Connection, Row, TextClause, text, tstring
 
-from app.domain.items import Item, ItemSize, Size, SizeUnit
+from app.domain.items import (
+    Item,
+    ItemCriteria,
+    ItemSize,
+    ItemSort,
+    ItemWithCategory,
+    Size,
+    SizeUnit,
+)
+from app.domain.lists import RecordPage, SortOrder
+from app.domain.references import Reference
 from app.domain.tags import Tag
 from app.repositories.sql_errors import translate_sql_constraint_errors
+from app.repositories.sql_lists import SQL_NAME_ORDER, SQLLookupResourceLists
+
+# The item list's sorts. Sorting by item category sorts by the category's name,
+# then the item's.
+SQL_ITEM_SORTS: Mapping[ItemSort, Mapping[SortOrder, TextClause]] = {
+    ItemSort.NAME: SQL_NAME_ORDER,
+    ItemSort.ITEM_CATEGORY: {
+        SortOrder.ASC: text("lower(item_category_name), lower(name), id"),
+        SortOrder.DESC: text(
+            "lower(item_category_name) DESC, lower(name) DESC, id DESC"
+        ),
+    },
+}
 
 
 class ItemRepository(ABC):
@@ -116,6 +140,20 @@ class ItemRepository(ABC):
         Returns:
             The tags, ordered by name ignoring case, then id. Empty if the item
             has none, or the user has no item with that id.
+        """
+
+    @abstractmethod
+    def list(
+        self, user_id: UUID, criteria: ItemCriteria
+    ) -> RecordPage[ItemWithCategory]:
+        """List one page of a user's items, each with its item category.
+
+        Args:
+            user_id: The id of the user who owns the items.
+            criteria: Which of the items to list, and which page of them.
+
+        Returns:
+            The items on the page, and how many match in all.
         """
 
     @abstractmethod
@@ -342,6 +380,77 @@ class SQLItemRepository(ItemRepository):
         )
         return tuple(Tag(id=row.id, name=row.name) for row in rows)
 
+    def list(
+        self, user_id: UUID, criteria: ItemCriteria
+    ) -> RecordPage[ItemWithCategory]:
+        """List one page of a user's items, each with its item category.
+
+        The transaction category filter matches through links an update
+        hasn't removed, whether or not either category is archived. The links
+        to tags and categories have no owner of their own, so they're scoped to
+        the user through the item and its item category.
+
+        Args:
+            user_id: The id of the user who owns the items.
+            criteria: Which of the items to list, and which page of them.
+
+        Returns:
+            The items on the page, and how many match in all.
+        """
+        item_category_filter = (
+            tstring(t"")
+            if criteria.item_category_id is None
+            else tstring(t"AND items.item_category_id = {criteria.item_category_id}")
+        )
+        tag_ids = list(criteria.tag_ids)
+        tag_filter = (
+            tstring(t"")
+            if not tag_ids
+            else tstring(t"""
+                AND EXISTS (
+                    SELECT FROM item_tags
+                    WHERE item_tags.item_id = items.id
+                        AND item_tags.tag_id = ANY(CAST({tag_ids} AS uuid[]))
+                )
+            """)
+        )
+        transaction_category_filter = (
+            tstring(t"")
+            if criteria.transaction_category_id is None
+            else tstring(t"""
+                AND EXISTS (
+                    SELECT FROM transaction_category_item_categories
+                    WHERE transaction_category_item_categories.item_category_id
+                            = item_categories.id
+                        AND transaction_category_item_categories.transaction_category_id
+                            = {criteria.transaction_category_id}
+                        AND transaction_category_item_categories.archived_at IS NULL
+                )
+            """)
+        )
+        items = tstring(t"""
+            SELECT
+                items.id,
+                items.name,
+                items.item_category_id,
+                items.archived_at,
+                item_categories.name AS item_category_name,
+                item_categories.archived_at AS item_category_archived_at
+            FROM items
+                JOIN item_categories ON items.item_category_id = item_categories.id
+            WHERE items.user_id = {user_id}
+                AND item_categories.user_id = {user_id}
+                {item_category_filter}
+                {tag_filter}
+                {transaction_category_filter}
+        """)
+        page = SQLLookupResourceLists(self._connection, SQL_ITEM_SORTS).fetch_page(
+            items, criteria
+        )
+        return RecordPage(
+            [self._item_with_category(row) for row in page.records], page.total_items
+        )
+
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
     ) -> None:
@@ -430,3 +539,21 @@ class SQLItemRepository(ItemRepository):
             item_category_id=row.item_category_id,
             archived_at=row.archived_at,
         )
+
+    def _item_with_category(self, row: Row[Any]) -> ItemWithCategory:
+        """Build an item with its item category from a row of the item list.
+
+        Args:
+            row: A row holding the item's ``id``, ``name``, ``item_category_id``
+                and ``archived_at``, and its category's ``item_category_name``
+                and ``item_category_archived_at``.
+
+        Returns:
+            The item, with a reference to its item category.
+        """
+        item_category = Reference(
+            id=row.item_category_id,
+            name=row.item_category_name,
+            archived_at=row.item_category_archived_at,
+        )
+        return ItemWithCategory(self._item(row), item_category)

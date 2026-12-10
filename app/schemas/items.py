@@ -1,15 +1,32 @@
 """Schemas for items and their sizes."""
 
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, ConfigDict, Field
 
-from app.domain.items import Item, ItemSize, ItemWithDetails, Size, SizeUnit
+from app.domain.items import (
+    Item,
+    ItemCriteria,
+    ItemSize,
+    ItemSort,
+    ItemWithCategory,
+    ItemWithDetails,
+    Size,
+    SizeUnit,
+)
 from app.schemas.base import ApiModel, RequestBody
-from app.schemas.fields import DecimalString, Name, Reference, reject_repeats
+from app.schemas.fields import (
+    DecimalString,
+    Name,
+    Reference,
+    drop_null_branch,
+    reject_repeats,
+)
 from app.schemas.item_categories import ItemCategoryReference
+from app.schemas.pagination import ArchivableLookupResourceParameters, Page
 from app.schemas.problems import Problem
 from app.schemas.tags import TagReference
 
@@ -141,6 +158,86 @@ class ItemResponse(ApiModel):
             item_category=ItemCategoryReference.from_reference(details.item_category),
             sizes=[ItemSizeResponse.from_item_size(size) for size in details.sizes],
             tags=[TagReference.from_tag(tag) for tag in details.tags],
+        )
+
+
+class ItemListRow(ApiModel):
+    """An item, as a row of the item list holds it.
+
+    The sizes are left out; the item's own endpoint returns them.
+    """
+
+    id: UUID = Field(description="The item's id.")
+    name: str = Field(description="The item's name.")
+    archived_at: datetime | None = Field(
+        description="When the item was archived, or null while it's active."
+    )
+    item_category: ItemCategoryReference = Field(
+        description="A reference to the item's item category."
+    )
+
+    @classmethod
+    def from_item(cls, listed: ItemWithCategory) -> Self:
+        """Build the list row for an item with its item category.
+
+        Args:
+            listed: The item, with its item category.
+
+        Returns:
+            The item as a row of the list.
+        """
+        item = listed.item
+        return cls(
+            id=item.id,
+            name=item.name,
+            archived_at=item.archived_at,
+            item_category=ItemCategoryReference.from_reference(listed.item_category),
+        )
+
+
+class ItemPage(Page[ItemListRow]):
+    """One page of a list of items."""
+
+
+class ItemParameters(ArchivableLookupResourceParameters[ItemSort]):
+    """The query parameters of the item list."""
+
+    item_category_id: UUID | None = Field(
+        default=None,
+        json_schema_extra=drop_null_branch,
+        description="Lists only items in this item category. An id the current"
+        " user has no item category with lists nothing.",
+    )
+    # Named for the list it holds here, and `tagId` on the wire, as each value
+    # is sent as its own parameter.
+    tag_ids: list[UUID] = Field(
+        default=[],
+        alias="tagId",
+        description="Lists only items with any one of these tags. Repeat the"
+        " parameter for each tag. An id the current user has no tag with"
+        " matches no items.",
+    )
+    transaction_category_id: UUID | None = Field(
+        default=None,
+        json_schema_extra=drop_null_branch,
+        description="Lists only items whose item category is linked to this"
+        " transaction category, including links that don't apply while either"
+        " category is archived. An id the current user has no transaction"
+        " category with lists nothing.",
+    )
+
+    def criteria(self) -> ItemCriteria:
+        """Build the criteria for the items the request asked for.
+
+        Returns:
+            The criteria, listing the items ``archived``, ``itemCategoryId``,
+            ``tagId`` and ``transactionCategoryId`` choose.
+        """
+        return ItemCriteria(
+            **asdict(super().criteria()),
+            item_category_id=self.item_category_id,
+            tag_ids=frozenset(self.tag_ids),
+            transaction_category_id=self.transaction_category_id,
         )
 
 

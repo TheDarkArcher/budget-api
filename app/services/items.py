@@ -9,7 +9,14 @@ from app.core.errors import (
     NoSizeError,
     NotFoundError,
 )
-from app.domain.items import Item, ItemWithDetails, Size
+from app.domain.items import (
+    Item,
+    ItemCriteria,
+    ItemWithCategory,
+    ItemWithDetails,
+    Size,
+)
+from app.domain.lists import RecordPage
 from app.domain.references import Reference
 from app.repositories.item_categories import ItemCategoryRepository
 from app.repositories.items import ItemRepository
@@ -122,6 +129,22 @@ def get_item(
         item_repo.current_sizes(user_id, item.id),
         item_repo.linked_tags(user_id, item.id),
     )
+
+
+def list_items(
+    item_repo: ItemRepository, user_id: UUID, criteria: ItemCriteria
+) -> RecordPage[ItemWithCategory]:
+    """List one page of a user's items, each with its item category.
+
+    Args:
+        item_repo: The repository to list the items from.
+        user_id: The id of the user who owns the items.
+        criteria: Which of the items to list, and which page of them.
+
+    Returns:
+        The items on the page, and how many match in all.
+    """
+    return item_repo.list(user_id, criteria)
 
 
 def _check_references(

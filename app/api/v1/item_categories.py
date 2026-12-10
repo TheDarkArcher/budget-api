@@ -261,7 +261,9 @@ def update_item_category(
         404: ITEM_CATEGORY_NOT_FOUND,
         409: documented_problem(
             "An item uses the item category, archived or not"
-            " (`/problems/in-use/item`), so it can't be deleted; archive it instead"
+            " (`/problems/in-use/item`), so it can't be deleted; archive it"
+            " instead. `GET /items?itemCategoryId=` with `archived=all` lists the"
+            " items that use it"
         ),
     },
 )

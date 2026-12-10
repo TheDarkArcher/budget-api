@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-03 |
+| **Last updated** | 2026-12-08 |
 
 ---
 
@@ -324,7 +324,7 @@ Except for the [Health](#84-health) endpoints and the [OpenAPI](#810-openapi) do
   - Return active sizes only, or for an archived item the sizes archived with it.
   - List rows hold only `id`, `name`, `archivedAt` and `itemCategory` as a nested reference. POST, PUT, archive and unarchive return the whole record, as `GET /items/{itemId}` does.
   - Filters `?itemCategoryId=`, `?tagId=` and `?transactionCategoryId=`.
-  - `?itemCategoryId=` and `?tagId=` are repeatable. A repeated filter matches an item that has any one of the values given, and an item must match every filter given.
+  - `?tagId=` is repeatable, matching an item that has any one of the tags given. An item must match every filter given.
   - `?sort=` accepts `name` or `itemCategory`, which orders case-insensitively by item category name, then item name. Every other lookup accepts only `name`.
 - **Item sizes:**
   - Managed through `sizes` on `POST /items` and `PUT /items/{itemId}`, following the size rules in [Archiving and Deleting](#46-archiving-and-deleting).

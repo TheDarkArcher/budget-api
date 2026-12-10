@@ -19,9 +19,24 @@ from fakes import (
 
 from app.core.errors import InvalidReferenceError, NoSizeError, NotFoundError
 from app.domain.item_categories import ItemCategory
-from app.domain.items import Item, ItemSize, ItemWithDetails, Size, SizeUnit
+from app.domain.items import (
+    Item,
+    ItemCriteria,
+    ItemSize,
+    ItemSort,
+    ItemWithCategory,
+    ItemWithDetails,
+    Size,
+    SizeUnit,
+)
+from app.domain.lists import ArchivedFilter, RecordPage, SortOrder
 from app.domain.references import Reference
-from app.services.items import ItemNameConflictError, create_item, get_item
+from app.services.items import (
+    ItemNameConflictError,
+    create_item,
+    get_item,
+    list_items,
+)
 
 # ============================
 # |   Helpers and fixtures   |
@@ -29,6 +44,17 @@ from app.services.items import ItemNameConflictError, create_item, get_item
 
 
 SIZES = [Size(Decimal(2), SizeUnit.L), Size(Decimal(500), SizeUnit.ML)]
+CRITERIA = ItemCriteria(
+    q="milk",
+    archived=ArchivedFilter.ALL,
+    sort=ItemSort.ITEM_CATEGORY,
+    order=SortOrder.DESC,
+    page=2,
+    page_size=10,
+    item_category_id=UUID("0192f0c4-0000-7000-8000-0000000000aa"),
+    tag_ids=frozenset({UUID("0192f0c4-0000-7000-8000-0000000000cc")}),
+    transaction_category_id=UUID("0192f0c4-0000-7000-8000-0000000000bb"),
+)
 
 
 def expected_active_reference(category: ItemCategory) -> Reference:
@@ -284,3 +310,22 @@ def test_get_item_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         get_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
+
+
+# ============
+# |   List   |
+# ============
+
+
+def test_list_items_returns_the_repositorys_page_for_the_criteria(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    drinks: ItemCategory,
+) -> None:
+    item = fake_database.add_item(drinks, "Milk")
+    other_category = fake_database.add_item_category("Drinks", OTHER_USER_ID)
+    fake_database.add_item(other_category, "Juice", OTHER_USER_ID)
+    assert list_items(fake_item_repo, USER_ID, CRITERIA) == RecordPage(
+        [ItemWithCategory(item, expected_active_reference(drinks))], 1
+    )
+    assert fake_item_repo.list_criteria == CRITERIA

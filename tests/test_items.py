@@ -16,6 +16,7 @@ from problems import (
     body_validation_problem,
     expected_name_conflict_problem,
     invalid_reference_problem,
+    parameter_validation_problem,
     with_parsed_existing_archive_time,
     without_error_details,
 )
@@ -26,13 +27,23 @@ from records import (
     add_item_category,
     add_size,
     add_tag,
+    add_transaction_category,
     archive_item,
+    archive_item_category,
+    archive_link,
     archive_size,
+    archive_transaction_category,
+    link,
     table_id_named,
     table_rows_count,
     tag_item,
 )
-from responses import expected_reference, response_parts, with_parsed_archive_time
+from responses import (
+    expected_page,
+    expected_reference,
+    response_parts,
+    with_parsed_archive_time,
+)
 from sql import one
 from sqlalchemy import Connection, tstring
 
@@ -122,6 +133,38 @@ def with_parsed_archive_times(body: dict[str, Any]) -> dict[str, Any]:
     """Return an archived item's body with its own and its sizes' times parsed."""
     sizes = [with_parsed_archive_time(size) for size in body["sizes"]]
     return {**with_parsed_archive_time(body), "sizes": sizes}
+
+
+def expected_item_list_row(
+    item_id: UUID,
+    name: str,
+    item_category: dict[str, Any],
+    archived_at: datetime | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": str(item_id),
+        "name": name,
+        "archivedAt": archived_at,
+        "itemCategory": item_category,
+    }
+
+
+def with_parsed_row_archive_times(row: dict[str, Any]) -> dict[str, Any]:
+    """Return an archived list row with its own and its category's times parsed."""
+    item_category = with_parsed_archive_time(row["itemCategory"])
+    return {**with_parsed_archive_time(row), "itemCategory": item_category}
+
+
+def unknown_filter_id(alice: World, parameter: str, reference: str) -> UUID:
+    match (parameter, reference):
+        case ("itemCategoryId", "another user's"):
+            return alice.item_category
+        case ("tagId", "another user's"):
+            return alice.tag
+        case ("transactionCategoryId", "another user's"):
+            return alice.category
+        case _:
+            return uuid4()
 
 
 def invalid_item_category_id(
@@ -551,3 +594,315 @@ def test_get_returns_not_found_problem_for_another_users_item(
 def test_get_returns_not_found_problem_for_a_malformed_id(client: TestClient) -> None:
     response = client.get(f"{PATH}/not-a-uuid")
     assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+
+
+# ============
+# |   List   |
+# ============
+
+
+def test_list_returns_rows_with_their_item_category(
+    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+) -> None:
+    cola = add_item(connection, dummy_user, drinks, "Cola")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_item_list_row(cola, "Cola", expected_reference(drinks, "Drinks"))],
+        total_items=1,
+        total_pages=1,
+    )
+
+
+def test_list_leaves_out_another_users_items(
+    client: TestClient,
+    connection: Connection,
+    alice: World,
+    drinks: UUID,
+    dummy_user: UUID,
+) -> None:
+    add_item(connection, alice.user, alice.item_category, "Cola")
+    juice = add_item(connection, dummy_user, drinks, "Juice")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_item_list_row(juice, "Juice", expected_reference(drinks, "Drinks"))],
+        total_items=1,
+        total_pages=1,
+    )
+
+
+@pytest.mark.parametrize(
+    ("order", "expected_names"),
+    [
+        pytest.param("asc", ["Milk", "rice", "Zest"], id="asc"),
+        pytest.param("desc", ["Zest", "rice", "Milk"], id="desc"),
+    ],
+)
+def test_list_can_sort_by_item_category_then_item_name_ignoring_case(
+    client: TestClient,
+    connection: Connection,
+    dummy_user: UUID,
+    order: str,
+    expected_names: list[str],
+) -> None:
+    pantry = add_item_category(connection, dummy_user, "Pantry")
+    dairy = add_item_category(connection, dummy_user, "dairy")
+    expected_rows_by_name = {
+        "Zest": expected_item_list_row(
+            add_item(connection, dummy_user, pantry, "Zest"),
+            "Zest",
+            expected_reference(pantry, "Pantry"),
+        ),
+        "rice": expected_item_list_row(
+            add_item(connection, dummy_user, pantry, "rice"),
+            "rice",
+            expected_reference(pantry, "Pantry"),
+        ),
+        "Milk": expected_item_list_row(
+            add_item(connection, dummy_user, dairy, "Milk"),
+            "Milk",
+            expected_reference(dairy, "dairy"),
+        ),
+    }
+    response = client.get(PATH, params={"sort": "itemCategory", "order": order})
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_rows_by_name[name] for name in expected_names],
+        total_items=3,
+        total_pages=1,
+    )
+
+
+def test_list_returns_only_items_in_the_item_category_asked_for(
+    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+) -> None:
+    dairy = add_item_category(connection, dummy_user, "Dairy")
+    cola = add_item(connection, dummy_user, drinks, "Cola")
+    add_item(connection, dummy_user, dairy, "Milk")
+    response = client.get(PATH, params={"itemCategoryId": str(drinks)})
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_item_list_row(cola, "Cola", expected_reference(drinks, "Drinks"))],
+        total_items=1,
+        total_pages=1,
+    )
+
+
+def test_list_returns_only_items_with_any_one_of_the_tags_asked_for(
+    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+) -> None:
+    dairy = add_tag(connection, dummy_user, "Dairy")
+    basics = add_tag(connection, dummy_user, "Basics")
+    treats = add_tag(connection, dummy_user, "Treats")
+    cola = add_item(connection, dummy_user, drinks, "Cola")
+    juice = add_item(connection, dummy_user, drinks, "Juice")
+    kefir = add_item(connection, dummy_user, drinks, "Kefir")
+    milk = add_item(connection, dummy_user, drinks, "Milk")
+    add_item(connection, dummy_user, drinks, "Water")
+    tag_item(connection, cola, treats)
+    tag_item(connection, juice, basics)
+    tag_item(connection, kefir, dairy)
+    tag_item(connection, milk, dairy)
+    tag_item(connection, milk, basics)
+    response = client.get(PATH, params=[("tagId", str(dairy)), ("tagId", str(basics))])
+    assert response.status_code == 200
+    drinks_reference = expected_reference(drinks, "Drinks")
+    assert response.json() == expected_page(
+        [
+            expected_item_list_row(juice, "Juice", drinks_reference),
+            expected_item_list_row(kefir, "Kefir", drinks_reference),
+            expected_item_list_row(milk, "Milk", drinks_reference),
+        ],
+        total_items=3,
+        total_pages=1,
+    )
+
+
+def test_list_returns_only_items_in_the_transaction_category_asked_for(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    groceries = add_transaction_category(connection, dummy_user, "Groceries")
+    bills = add_transaction_category(connection, dummy_user, "Bills")
+    snacks = add_item_category(connection, dummy_user, "Snacks")
+    household = add_item_category(connection, dummy_user, "Household")
+    pantry = add_item_category(connection, dummy_user, "Pantry")
+    link(connection, groceries, snacks)
+    link(connection, bills, household)
+    link(connection, groceries, pantry)
+    archive_link(connection, groceries, pantry)
+    crisps = add_item(connection, dummy_user, snacks, "Crisps")
+    add_item(connection, dummy_user, household, "Soap")
+    add_item(connection, dummy_user, pantry, "Rice")
+    response = client.get(PATH, params={"transactionCategoryId": str(groceries)})
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [
+            expected_item_list_row(
+                crisps, "Crisps", expected_reference(snacks, "Snacks")
+            )
+        ],
+        total_items=1,
+        total_pages=1,
+    )
+
+
+def test_list_filters_by_transaction_category_when_either_category_is_archived(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    groceries = add_transaction_category(connection, dummy_user, "Groceries")
+    snacks = add_item_category(connection, dummy_user, "Snacks")
+    pantry = add_item_category(connection, dummy_user, "Pantry")
+    link(connection, groceries, snacks)
+    link(connection, groceries, pantry)
+    crisps = add_item(connection, dummy_user, snacks, "Crisps")
+    rice = add_item(connection, dummy_user, pantry, "Rice")
+    # An archived item category's items are archived too.
+    archive_item(connection, rice)
+    archive_item_category(connection, pantry)
+    archive_transaction_category(connection, groceries)
+    response = client.get(
+        PATH, params={"transactionCategoryId": str(groceries), "archived": "all"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    crisps_row, rice_row = body["data"]
+    data = [crisps_row, with_parsed_row_archive_times(rice_row)]
+    assert {**body, "data": data} == expected_page(
+        [
+            expected_item_list_row(
+                crisps, "Crisps", expected_reference(snacks, "Snacks")
+            ),
+            expected_item_list_row(
+                rice,
+                "Rice",
+                expected_reference(pantry, "Pantry", ARCHIVED_AT),
+                ARCHIVED_AT,
+            ),
+        ],
+        total_items=2,
+        total_pages=1,
+    )
+
+
+@pytest.mark.parametrize(
+    ("parameters", "expected_names"),
+    [
+        pytest.param(
+            ["itemCategoryId", "tagId"], ["Bath salts"], id="item category and tag"
+        ),
+        pytest.param(
+            ["tagId", "transactionCategoryId"],
+            ["Crisps"],
+            id="tag and transaction category",
+        ),
+        pytest.param(
+            ["itemCategoryId", "transactionCategoryId"],
+            [],
+            id="item category and transaction category",
+        ),
+    ],
+)
+def test_list_returns_only_items_that_match_every_filter_given(
+    client: TestClient,
+    connection: Connection,
+    dummy_user: UUID,
+    parameters: list[str],
+    expected_names: list[str],
+) -> None:
+    bills = add_transaction_category(connection, dummy_user, "Bills")
+    groceries = add_transaction_category(connection, dummy_user, "Groceries")
+    household = add_item_category(connection, dummy_user, "Household")
+    snacks = add_item_category(connection, dummy_user, "Snacks")
+    salty = add_tag(connection, dummy_user, "Salty")
+    link(connection, bills, household)
+    link(connection, groceries, snacks)
+    bath_salts = add_item(connection, dummy_user, household, "Bath salts")
+    add_item(connection, dummy_user, household, "Soap")
+    crisps = add_item(connection, dummy_user, snacks, "Crisps")
+    add_item(connection, dummy_user, snacks, "Chocolate")
+    tag_item(connection, bath_salts, salty)
+    tag_item(connection, crisps, salty)
+    # In pairs, as an item category's items all match a transaction category or
+    # none do, so no one request can show all three filters leaving items out.
+    filter_ids = {
+        "itemCategoryId": str(household),
+        "tagId": str(salty),
+        "transactionCategoryId": str(groceries),
+    }
+    response = client.get(
+        PATH, params={parameter: filter_ids[parameter] for parameter in parameters}
+    )
+    assert response.status_code == 200
+    expected_rows_by_name = {
+        "Bath salts": expected_item_list_row(
+            bath_salts, "Bath salts", expected_reference(household, "Household")
+        ),
+        "Crisps": expected_item_list_row(
+            crisps, "Crisps", expected_reference(snacks, "Snacks")
+        ),
+    }
+    assert response.json() == expected_page(
+        [expected_rows_by_name[name] for name in expected_names],
+        total_items=len(expected_names),
+        total_pages=1 if expected_names else 0,
+    )
+
+
+@pytest.mark.parametrize(
+    "parameter", ["itemCategoryId", "tagId", "transactionCategoryId"]
+)
+@pytest.mark.parametrize("reference", ["unknown", "another user's"])
+def test_list_returns_no_items_for_a_filter_id_the_user_lacks(
+    client: TestClient,
+    connection: Connection,
+    alice: World,
+    drinks: UUID,
+    dummy_user: UUID,
+    parameter: str,
+    reference: str,
+) -> None:
+    add_item(connection, dummy_user, drinks, "Cola")
+    filter_id = unknown_filter_id(alice, parameter, reference)
+    response = client.get(PATH, params={parameter: str(filter_id), "archived": "all"})
+    assert response.status_code == 200
+    assert response.json() == expected_page([], total_items=0, total_pages=0)
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "parameter", ["itemCategoryId", "tagId", "transactionCategoryId"]
+)
+def test_list_returns_validation_problem_for_a_malformed_filter_id(
+    client: TestClient, parameter: str
+) -> None:
+    response = client.get(PATH, params={parameter: "not-a-uuid"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == parameter_validation_problem(
+        parameter
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("parameter", ["itemCategoryId", "transactionCategoryId"])
+def test_list_returns_validation_problem_for_a_filter_id_sent_twice(
+    client: TestClient, parameter: str
+) -> None:
+    response = client.get(
+        PATH, params=[(parameter, str(uuid4())), (parameter, str(uuid4()))]
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == parameter_validation_problem(
+        parameter
+    )
+
+
+def test_list_documents_its_tag_filter_as_an_array(client: TestClient) -> None:
+    operation = client.get("/openapi.json").json()["paths"][PATH]["get"]
+    (parameter,) = [
+        parameter
+        for parameter in operation["parameters"]
+        if parameter["name"] == "tagId"
+    ]
+    assert parameter["schema"]["type"] == "array"
+    assert parameter["schema"]["items"] == {"type": "string", "format": "uuid"}
