@@ -11,7 +11,14 @@ from constants import ARCHIVED_AT
 
 from app.core.errors import ArchivedError, NameConflictError
 from app.domain.item_categories import ItemCategory, ItemCategoryCriteria
-from app.domain.items import Item, ItemSize, Size, SizeUnit
+from app.domain.items import (
+    Item,
+    ItemCriteria,
+    ItemSize,
+    ItemWithCategory,
+    Size,
+    SizeUnit,
+)
 from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
 from app.domain.payees import Payee
 from app.domain.references import Reference
@@ -578,11 +585,13 @@ class FakeItemRepository(ItemRepository):
     Refuses a name the user already has, ignoring case, as the database does.
     Orders sizes by unit, in the unit list's order, then value, and tags by
     name, ignoring case, then id. Archives and unarchives a category's items
-    and their sizes as the database does.
+    and their sizes as the database does. Lists every one of the user's items
+    on one page, recording the criteria it was given rather than applying them.
     """
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
+        self.list_criteria: ItemCriteria | None = None
 
     def create(self, user_id: UUID, name: str, item_category_id: UUID) -> Item:
         if self.get_by_name(user_id, name) is not None:
@@ -646,6 +655,25 @@ class FakeItemRepository(ItemRepository):
                 key=lambda tag: (tag.name.lower(), tag.id),
             )
         )
+
+    def list(
+        self, user_id: UUID, criteria: ItemCriteria
+    ) -> RecordPage[ItemWithCategory]:
+        self.list_criteria = criteria
+        categories = self.database.item_categories
+        items = [
+            ItemWithCategory(
+                item,
+                Reference(
+                    id=item.item_category_id,
+                    name=categories[item.item_category_id].record.name,
+                    archived_at=categories[item.item_category_id].record.archived_at,
+                ),
+            )
+            for owner, item in self.database.items.values()
+            if owner == user_id
+        ]
+        return RecordPage(items, len(items))
 
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime

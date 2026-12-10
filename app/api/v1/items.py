@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request, Response, status
+from fastapi import APIRouter, Path, Query, Request, Response, status
 
 from app.api.dependencies import (
     CurrentUserDep,
@@ -26,7 +26,10 @@ from app.core.errors import InvalidReferenceError
 from app.schemas.item_categories import ItemCategoryReference
 from app.schemas.items import (
     ItemCreateRequest,
+    ItemListRow,
     ItemNameConflictProblem,
+    ItemPage,
+    ItemParameters,
     ItemReference,
     ItemResponse,
 )
@@ -40,6 +43,36 @@ ItemIdPath = Annotated[UUID, Path(alias="itemId")]
 ITEM_NOT_FOUND = documented_problem(
     "The current user has no item with this id, or the id is malformed"
 )
+
+
+@router.get(
+    "",
+    operation_id="listItems",
+    summary="List items",
+    description="Return one page of the current user's items, active ones by"
+    " default, sorted by name, or with `sort=itemCategory` by item category"
+    " name, then item name, with `order` applying to both names. Rows leave"
+    " out the sizes, which `getItem` returns.",
+    response_description="The page of items",
+)
+def list_items(
+    parameters: Annotated[ItemParameters, Query()],
+    item_repo: ItemRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemPage:
+    """Return one page of the current user's items.
+
+    Args:
+        parameters: Which items to list, and which page of them.
+        item_repo: The repository to list the items from.
+        user: The current user.
+
+    Returns:
+        The page of items.
+    """
+    page = items.list_items(item_repo, user.id, parameters.criteria())
+    records = [ItemListRow.from_item(item) for item in page.records]
+    return ItemPage.build(records, parameters, page.total_items)
 
 
 @router.post(

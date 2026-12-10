@@ -1,4 +1,4 @@
-"""An item and its sizes, as every layer sees them."""
+"""An item, its sizes and its list criteria, as every layer sees them."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -6,6 +6,7 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
+from app.domain.lists import LookupResourceCriteria
 from app.domain.references import Reference
 from app.domain.tags import Tag
 
@@ -88,3 +89,45 @@ class ItemWithDetails:
     item_category: Reference
     sizes: tuple[ItemSize, ...]
     tags: tuple[Tag, ...]
+
+
+@dataclass(frozen=True)
+class ItemWithCategory:
+    """An item with its item category, as the item list holds it.
+
+    Attributes:
+        item: The item.
+        item_category: A reference to the item's item category.
+    """
+
+    item: Item
+    item_category: Reference
+
+
+class ItemSort(StrEnum):
+    """What the item list can be sorted by."""
+
+    NAME = "name"
+    ITEM_CATEGORY = "itemCategory"
+
+
+@dataclass(frozen=True, kw_only=True)
+class ItemCriteria(LookupResourceCriteria[ItemSort]):
+    """Which of a user's items to list, and which page of them.
+
+    Sorting by item category sorts by the category's name, then the item's.
+
+    Attributes:
+        item_category_id: The item category a listed item must be in. ``None``
+            lists items whatever their item category.
+        tag_ids: The tags a listed item must have any one of. Empty lists
+            items whatever their tags.
+        transaction_category_id: The transaction category a listed item's item
+            category must be linked to, through a link an update hasn't removed,
+            whether or not either category is archived. ``None`` lists items
+            whatever their item category is linked to.
+    """
+
+    item_category_id: UUID | None
+    tag_ids: frozenset[UUID]
+    transaction_category_id: UUID | None

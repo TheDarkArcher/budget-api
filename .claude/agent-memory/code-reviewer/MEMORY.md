@@ -6,3 +6,4 @@
 - [Single-value route](project_single_value_route.md) — repeated query params; every v1 router needs route_class=SingleValueRoute
 - [SQL list helpers](project_sql_list_helpers.md) — paging, searching and sorting in sql_lists.py; what a list's query and criteria must provide
 - [Archive cascade](project_archive_cascade.md) — category archive/unarchive returns the cascade time; sizes scope through items; unarchive locks the category
+- [Item list filters](project_item_list_filters.md) — GET /items filter t-strings, tagId list exempt from single-value, fakes record criteria
