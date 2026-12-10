@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-08 |
+| **Last updated** | 2026-12-10 |
 
 ---
 
@@ -76,6 +76,7 @@ Each rule ends with where it is enforced, using the layers in [Architecture](#5-
 - An item is a reusable entry with a **name**, an **item category** and optional **tags** (many per item). Name uniqueness is defined in [Archiving and Deleting](#46-archiving-and-deleting). *Enforced in: Database. Checked first in: HTTP handlers.*
 - An item has one or more **sizes**, so the same item can be bought in several sizes, and an active item always has at least one active size. *Enforced in: Services. Checked first in: HTTP handlers.*
 - Each size is a separate entry with a positive number, of at most 12 digits, 2 of them decimal places, and a unit, for example `500 g` or `2 L`. *Enforced in: Database. Checked first in: HTTP handlers.*
+- A size is identified by its value and unit, with values compared as numbers, so `500 g` and `500.0 g` are the same size. *Enforced in: Data access and Database. Checked first in: HTTP handlers.*
 - Units are a fixed list, in this order: **g, kg, mL, L, each, unit, pack**. `unit` is for things that have no real size. *Enforced in: Database. Checked first in: HTTP handlers.*
 - An item's sizes are listed by unit, in the order above, then by value. *Enforced in: Data access.*
 
@@ -108,11 +109,11 @@ Each rule ends with where it is enforced, using the layers in [Architecture](#5-
 - A transaction that already uses an archived transaction category, payee or item size keeps it when edited; an archived item size stays only on a line that keeps it, and only while the transaction's category is unchanged. *Enforced in: Services.*
 - Archived records can't be edited; they must be unarchived first. *Enforced in: Database. Checked first in: Services.*
 - Links can't be added or removed while either of their categories is archived, except that deleting a category removes its links, as detailed below. *Enforced in: Database. Checked first in: Services.*
-- Archiving cascades down from item categories to items to item sizes, and unarchiving restores what was archived with it. Records archived by a cascade get the same archive time as the record that started the cascade. *Enforced in: Services.*
+- Archiving cascades down from item categories to items to item sizes, and unarchiving restores what was archived with it. Records archived by a cascade get the same archive time as the record that started the cascade. *Enforced in: Services and Data access.*
 - An item can't be created in, or unarchived while in, an archived item category. *Enforced in: Services.*
 - A size's value and unit never change; a different value or unit is a different size. *Enforced in: Database.*
-- A size used by a transaction line is never deleted. *Enforced in: Database. Checked first in: Services.*
-- Removing a size deletes it, or archives it if a transaction line uses it; changing a size removes it and adds the new one; adding a size that matches an archived one unarchives it. *Enforced in: Services.*
+- A size used by a transaction line is never deleted. *Enforced in: Database. Checked first in: Data access.*
+- Removing a size deletes it, or archives it if a transaction line uses it; changing a size removes it and adds the new one; adding a size that matches an archived one unarchives it. *Enforced in: Data access.*
 - A record that is still referenced **cannot be deleted**; it must be archived instead. A record is referenced when something else uses it (a transaction, a line or an item); links, including a tag's links to items, don't count. *Enforced in: Database.*
 - An active transaction category can't be deleted while it is linked to an active item category. *Enforced in: Database. Checked first in: Services.*
 - Apart from the rule above, links don't block a delete: deleting a transaction category, an item category or a tag removes its links. *Enforced in: Database.*
@@ -273,12 +274,16 @@ erDiagram
 - **At least one line per transaction:** enforced in the service layer, inside one database transaction. A deferred trigger can be added later (see [Deferred Decisions](#111-deferred-decisions)).
 - **Item-category link rule:** every line's item category must be linked to the transaction's category. This is enforced in the service layer, in the same database transaction as the at-least-one-line rule. When it is checked is defined in [Categories](#44-categories). A trigger can be added later (see [Deferred Decisions](#111-deferred-decisions)).
 - **Archiving:** uses a nullable `archived_at` timestamp.
-- **Link history:**
+- **Category link history:**
   - An edit to an item category archives a link it removes, rather than deleting it, and unarchives the link if a later edit adds it back, so earlier links are kept.
+  - Archiving and unarchiving links during an edit is enforced in the data-access layer.
   - Links are deleted only when one of their categories is deleted.
   - An archived link counts as removed: it no longer links its categories, so it doesn't block deleting a transaction category.
   - Archiving or unarchiving a link is refused while either of its categories is archived, as **Immutable records** describes.
-  - The rules that link history supports are in [Categories](#44-categories) and [Archiving and Deleting](#46-archiving-and-deleting).
+  - The rules that category link history supports are in [Categories](#44-categories) and [Archiving and Deleting](#46-archiving-and-deleting).
+- **Tag links:**
+  - An edit to an item deletes the tag links it removes, rather than archiving them. Tags are lightweight additions to items and transactions don't rely on them, so removed tag links don't currently need to be kept.
+  - Deleting tag links during an edit is enforced in the data-access layer.
 - **Idempotency keys:** a stored response keeps its status and body together, never one without the other, so a replay never returns half a response.
 - **Immutable user ownership:** user ids in user-owned tables are made immutable to ensure that the ownership of the data can not change.
 - **Immutable records:** triggers refuse changing a transaction category's type, any change to an archived record other than unarchiving it, changing an item size's value or unit, moving an item size to another item, and adding or removing a link while either of its categories is archived, except when a category itself is deleted.
@@ -328,7 +333,7 @@ Except for the [Health](#84-health) endpoints and the [OpenAPI](#810-openapi) do
   - `?sort=` accepts `name` or `itemCategory`, which orders case-insensitively by item category name, then item name. Every other lookup accepts only `name`.
 - **Item sizes:**
   - Managed through `sizes` on `POST /items` and `PUT /items/{itemId}`, following the size rules in [Archiving and Deleting](#46-archiving-and-deleting).
-  - A size is identified by its value and unit, with values compared as numbers: `"500"` and `"500.0"` are the same size.
+  - Sizes are matched as [Items](#43-items) describes, so `"500"` and `"500.0"` are the same size.
   - `GET /items/{itemId}/sizes` lists an item's sizes with their `archivedAt` under `data`. It isn't paged and takes `?archived=false|true|all`, default `false`.
 - **Tags:** deleted rather than archived. They take no `?archived=` and have no `archivedAt`.
 - **Filtering by transaction category:** on item categories and items, `?transactionCategoryId=` matches through the item category's links, including links that don't apply while either category is archived.
@@ -553,7 +558,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 ### 9.1 Testing (pytest)
 - **Service tests:** unit tests of the business rules in the service layer, with fake implementations of the data-access interfaces so no database is needed. The rules they cover are defined in [Domain Rules](#4-domain-rules).
 - **API and integration tests:** run against a **real PostgreSQL 18** started by testcontainers, with Alembic migrations applied. API tests send requests through FastAPI's test client; integration tests call the part under test directly on the test's connection. Each test runs in an outer transaction that is rolled back. Service transactions run as savepoints inside it, so their commits are rolled back too.
-- **Data-access tests:** cover the data-access layer's own work, such as paging, sorting and translating refused writes into domain errors, against the same database in the rolled-back transaction.
+- **Data-access tests:** cover the rules the data-access layer enforces, as marked in [Domain Rules](#4-domain-rules) and [Decisions](#72-decisions), and its own work, such as paging, sorting and translating refused writes into domain errors, against the same database in the rolled-back transaction.
 - **Database-constraint tests:** cover the rules the database itself enforces, as listed in [Decisions](#72-decisions).
 - **Concurrency tests:** unlike the tests above, a test of how concurrent database transactions interact commits its setup outside the rolled-back transaction, so the other connections can see it, and deletes what it committed when it finishes.
 - **Script tests:** run the scripts against what they work on: scratch databases in the tests' PostgreSQL container, or a temporary git repository.
