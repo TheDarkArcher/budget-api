@@ -79,9 +79,7 @@ def create_item(
     """
     if not sizes:
         raise NoSizeError
-    item_category = _check_references(
-        item_category_repo, tag_repo, user_id, item_category_id, tag_ids
-    )
+    _check_references(item_category_repo, tag_repo, user_id, item_category_id, tag_ids)
     try:
         item = item_repo.create(user_id, name, item_category_id)
     except NameConflictError as error:
@@ -90,12 +88,7 @@ def create_item(
         ) from error
     item_repo.set_sizes(user_id, item.id, sizes)
     item_repo.set_tags(user_id, item.id, tag_ids)
-    return ItemWithDetails(
-        item,
-        item_category,
-        item_repo.current_sizes(user_id, item.id),
-        item_repo.linked_tags(user_id, item.id),
-    )
+    return _with_details(item_repo, item_category_repo, user_id, item)
 
 
 def get_item(
@@ -123,12 +116,7 @@ def get_item(
     item = item_repo.get(user_id, item_id)
     if item is None:
         raise NotFoundError
-    return ItemWithDetails(
-        item,
-        _item_category_reference(item_category_repo, user_id, item),
-        item_repo.current_sizes(user_id, item.id),
-        item_repo.linked_tags(user_id, item.id),
-    )
+    return _with_details(item_repo, item_category_repo, user_id, item)
 
 
 def list_items(
@@ -147,13 +135,38 @@ def list_items(
     return item_repo.list(user_id, criteria)
 
 
+def _with_details(
+    item_repo: ItemRepository,
+    item_category_repo: ItemCategoryRepository,
+    user_id: UUID,
+    item: Item,
+) -> ItemWithDetails:
+    """Put an item together with its item category, current sizes and tags.
+
+    Args:
+        item_repo: The repository the item's sizes and tags are stored in.
+        item_category_repo: The repository the item category is stored in.
+        user_id: The id of the user who owns the item.
+        item: The item.
+
+    Returns:
+        The item, with its item category, sizes and tags.
+    """
+    return ItemWithDetails(
+        item,
+        _item_category_reference(item_category_repo, user_id, item),
+        item_repo.current_sizes(user_id, item.id),
+        item_repo.linked_tags(user_id, item.id),
+    )
+
+
 def _check_references(
     item_category_repo: ItemCategoryRepository,
     tag_repo: TagRepository,
     user_id: UUID,
     item_category_id: UUID,
     tag_ids: Sequence[UUID],
-) -> Reference:
+) -> None:
     """Check an item can be put in an item category and given tags.
 
     Args:
@@ -163,9 +176,6 @@ def _check_references(
         item_category_id: The id of the item category.
         tag_ids: The ids of the tags.
 
-    Returns:
-        A reference to the item category.
-
     Raises:
         InvalidReferenceError: If the item category is unknown, another user's
             or archived, or any tag is unknown or another user's, naming every
@@ -174,10 +184,9 @@ def _check_references(
     invalid = tag_repo.invalid_ids(user_id, tag_ids)
     category = item_category_repo.get(user_id, item_category_id)
     if category is None or category.archived_at is not None:
-        raise InvalidReferenceError(invalid | {item_category_id})
+        invalid |= {item_category_id}
     if invalid:
         raise InvalidReferenceError(invalid)
-    return Reference(id=category.id, name=category.name, archived_at=None)
 
 
 def _item_category_reference(
