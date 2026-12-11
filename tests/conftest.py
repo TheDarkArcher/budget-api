@@ -19,7 +19,7 @@ from fakes import (
 )
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
-from records import World, add_item_category, make_world
+from records import World, add_item_category, delete_world, make_world
 from sqlalchemy import Connection, Engine
 from testcontainers.community.postgres import PostgresContainer
 
@@ -137,6 +137,21 @@ def dummy_user(connection: Connection) -> UUID:
 @pytest.fixture
 def alice(connection: Connection) -> World:
     return make_world(connection, "Alice")
+
+
+@pytest.fixture
+def carol(engine: Engine) -> Iterator[World]:
+    """A user with one of each record, committed so other connections see them.
+
+    Deleted with all their records when the test ends, for concurrency tests.
+    """
+    with engine.connect() as setup:
+        world = make_world(setup, "Carol")
+        setup.commit()
+    yield world
+    with engine.connect() as cleanup:
+        delete_world(cleanup, world)
+        cleanup.commit()
 
 
 @pytest.fixture
