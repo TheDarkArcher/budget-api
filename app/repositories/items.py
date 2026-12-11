@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Row, TextClause, text, tstring
 
+from app.core.errors import InvalidReferenceError
 from app.domain.items import (
     Item,
     ItemCriteria,
@@ -50,13 +51,14 @@ class ItemRepository(ABC):
         Args:
             user_id: The id of the user who owns the item.
             name: The item's name.
-            item_category_id: The id of the item's item category, one of the
-                user's.
+            item_category_id: The id of the item's item category.
 
         Returns:
             The new item.
 
         Raises:
+            InvalidReferenceError: If the item category isn't one of the user's
+                active item categories.
             NameConflictError: If the user has another item with the name.
         """
 
@@ -96,13 +98,14 @@ class ItemRepository(ABC):
             user_id: The id of the user who owns the item.
             item_id: The id of the item to change.
             name: The item's new name.
-            item_category_id: The id of the item's new item category, one of
-                the user's.
+            item_category_id: The id of the item's new item category.
 
         Returns:
             The changed item, or ``None`` if the user has no item with that id.
 
         Raises:
+            InvalidReferenceError: If the item category isn't one of the user's
+                active item categories.
             NameConflictError: If the user has another item with the name.
             ArchivedError: If the item is archived.
         """
@@ -227,15 +230,17 @@ class SQLItemRepository(ItemRepository):
         Args:
             user_id: The id of the user who owns the item.
             name: The item's name.
-            item_category_id: The id of the item's item category, one of the
-                user's.
+            item_category_id: The id of the item's item category.
 
         Returns:
             The new item.
 
         Raises:
+            InvalidReferenceError: If the item category isn't one of the user's
+                active item categories.
             NameConflictError: If the user has another item with the name.
         """
+        self._lock_active_item_category(user_id, item_category_id)
         with translate_sql_constraint_errors(self._connection):
             row = self._connection.execute(
                 tstring(t"""
@@ -295,16 +300,18 @@ class SQLItemRepository(ItemRepository):
             user_id: The id of the user who owns the item.
             item_id: The id of the item to change.
             name: The item's new name.
-            item_category_id: The id of the item's new item category, one of
-                the user's.
+            item_category_id: The id of the item's new item category.
 
         Returns:
             The changed item, or ``None`` if the user has no item with that id.
 
         Raises:
+            InvalidReferenceError: If the item category isn't one of the user's
+                active item categories.
             NameConflictError: If the user has another item with the name.
             ArchivedError: If the item is archived.
         """
+        self._lock_active_item_category(user_id, item_category_id)
         with translate_sql_constraint_errors(self._connection):
             row = self._connection.execute(
                 tstring(t"""
@@ -630,6 +637,35 @@ class SQLItemRepository(ItemRepository):
                     AND archived_at = {archived_at}
             """)
         )
+
+    def _lock_active_item_category(self, user_id: UUID, item_category_id: UUID) -> None:
+        """Lock one of a user's item categories, checking it is active.
+
+        The lock is held until the database transaction ends, so an archive of
+        the item category that is in progress is waited for and seen, and one
+        that starts later waits for the transaction and then archives its items,
+        rather than an item being left active in an archived item category.
+
+        Args:
+            user_id: The id of the user who owns the item category.
+            item_category_id: The id of the item category.
+
+        Raises:
+            InvalidReferenceError: If the item category isn't one of the user's
+                active item categories.
+        """
+        row = self._connection.execute(
+            tstring(t"""
+                SELECT id
+                FROM item_categories
+                WHERE user_id = {user_id}
+                    AND id = {item_category_id}
+                    AND archived_at IS NULL
+                FOR SHARE
+            """)
+        ).first()
+        if row is None:
+            raise InvalidReferenceError(frozenset({item_category_id}))
 
     def _item(self, row: Row[tuple[UUID, str, UUID, datetime | None]]) -> Item:
         """Build an item from a row of the ``items`` table.

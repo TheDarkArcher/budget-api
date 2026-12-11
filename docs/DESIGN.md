@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-10 |
+| **Last updated** | 2026-12-11 |
 
 ---
 
@@ -110,7 +110,7 @@ Each rule ends with where it is enforced, using the layers in [Architecture](#5-
 - Archived records can't be edited; they must be unarchived first. *Enforced in: Database. Checked first in: Services.*
 - Links can't be added or removed while either of their categories is archived, except that deleting a category removes its links, as detailed below. *Enforced in: Database. Checked first in: Services.*
 - Archiving cascades down from item categories to items to item sizes, and unarchiving restores what was archived with it. Records archived by a cascade get the same archive time as the record that started the cascade. *Enforced in: Services and Data access.*
-- An item can't be created in, or unarchived while in, an archived item category. *Enforced in: Services.*
+- An item can't be created in or moved to an archived item category, and can't be unarchived while its item category is archived. *Enforced in: Services and Data access.*
 - A size's value and unit never change; a different value or unit is a different size. *Enforced in: Database.*
 - A size used by a transaction line is never deleted. *Enforced in: Database. Checked first in: Data access.*
 - Removing a size deletes it, or archives it if a transaction line uses it; changing a size removes it and adds the new one; adding a size that matches an archived one unarchives it. *Enforced in: Data access.*
@@ -679,7 +679,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 | Authentication approach: cookie sessions or tokens, password hashing, replacing the dummy-user stub | Milestone 3 |
 | Whether CSV imports and heavy analysis run inside the request or as background jobs | Milestone 4 |
 | Deployment target and pipeline behind the `staging` and `production` branches | Later |
-| Enforcing these rules, which only services enforce today, with database triggers as well: at least one line per transaction, the item-category link rule ([Transactions](#41-transactions)), an active item keeping an active size ([Items](#43-items)), an item category being saved with a link ([Categories](#44-categories)), an archived record not being newly used on a transaction, and an item not being created in or unarchived into an archived item category ([Archiving and Deleting](#46-archiving-and-deleting)) | Any time |
+| Enforcing these rules, which services or data access enforce today, with database triggers as well: at least one line per transaction, the item-category link rule ([Transactions](#41-transactions)), an active item keeping an active size ([Items](#43-items)), an item category being saved with a link ([Categories](#44-categories)), an archived record not being newly used on a transaction, and an item not being created in or moved to an archived item category, or unarchived while its item category is archived ([Archiving and Deleting](#46-archiving-and-deleting)) | Any time |
 | Concurrency control for PUT, such as an ETag from `updated_at` checked with `If-Match`, so two clients can't overwrite each other's changes | When more than one client edits the same records |
 | How expired idempotency keys are removed: by storage with a TTL or a scheduled job outside the app, instead of the app deleting them on each create sent with a key | When deleting them on each create slows creates down |
 

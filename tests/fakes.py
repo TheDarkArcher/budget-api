@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from constants import ARCHIVED_AT
 
-from app.core.errors import ArchivedError, NameConflictError
+from app.core.errors import ArchivedError, InvalidReferenceError, NameConflictError
 from app.domain.item_categories import ItemCategory, ItemCategoryCriteria
 from app.domain.items import (
     Item,
@@ -582,13 +582,14 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
 class FakeItemRepository(ItemRepository):
     """Keeps items, their sizes and their links to tags in the fake database it's given.
 
-    Refuses a name the user already has, ignoring case, and any change to an
-    archived item, as the database does. Deletes the active sizes it removes, as
-    it keeps no transaction lines that could use them. Orders sizes by unit, in
-    the unit list's order, then value, and tags by name, ignoring case, then id.
-    Archives and unarchives a category's items and their sizes as the database
-    does. Lists every one of the user's items on one page, recording the criteria
-    it was given rather than applying them.
+    Refuses an item category that isn't one of the user's active ones, a name the
+    user already has, ignoring case, and any change to an archived item, as the
+    database does. Deletes the active sizes it removes, as it keeps no transaction
+    lines that could use them. Orders sizes by unit, in the unit list's order, then
+    value, and tags by name, ignoring case, then id. Archives and unarchives a
+    category's items and their sizes as the database does. Lists every one of the
+    user's items on one page, recording the criteria it was given rather than
+    applying them.
     """
 
     def __init__(self, database: FakeDatabase) -> None:
@@ -596,6 +597,7 @@ class FakeItemRepository(ItemRepository):
         self.list_criteria: ItemCriteria | None = None
 
     def create(self, user_id: UUID, name: str, item_category_id: UUID) -> Item:
+        self._check_item_category(user_id, item_category_id)
         if self.get_by_name(user_id, name) is not None:
             raise NameConflictError
         item = Item(
@@ -614,6 +616,7 @@ class FakeItemRepository(ItemRepository):
     def update(
         self, user_id: UUID, item_id: UUID, name: str, item_category_id: UUID
     ) -> Item | None:
+        self._check_item_category(user_id, item_category_id)
         item = self.get(user_id, item_id)
         if item is None:
             return None
@@ -713,6 +716,13 @@ class FakeItemRepository(ItemRepository):
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
     ) -> None:
         self._move_archive_times(user_id, item_category_id, archived_at, None)
+
+    def _check_item_category(self, user_id: UUID, item_category_id: UUID) -> None:
+        owner, category = self.database.item_categories.get(
+            item_category_id, (None, None)
+        )
+        if owner != user_id or category is None or category.archived_at is not None:
+            raise InvalidReferenceError(frozenset({item_category_id}))
 
     def _move_archive_times(
         self,
