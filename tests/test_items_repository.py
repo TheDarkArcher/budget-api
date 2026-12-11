@@ -10,12 +10,15 @@ import pytest
 from constants import ARCHIVED_AT
 from records import (
     ITEM_SIZES,
+    ITEMS,
     World,
     add_item,
+    add_item_category,
     add_line,
     add_size,
     add_tag,
     add_transaction,
+    archive_item_category,
     archive_size,
     item_size_rows,
     table_archive_time,
@@ -25,8 +28,11 @@ from records import (
 from sql import rows, transaction_time, wait_until_blocked
 from sqlalchemy import Connection, Engine, tstring
 
+from app.core.errors import InvalidReferenceError
 from app.domain.items import ItemSize, Size, SizeUnit
+from app.repositories.item_categories import SQLItemCategoryRepository
 from app.repositories.items import SQLItemRepository
+from app.services import item_categories
 
 # ============================
 # |   Helpers and fixtures   |
@@ -40,6 +46,28 @@ HALF_LITRE = Size(Decimal(500), SizeUnit.ML)
 def set_sizes(engine: Engine, user: UUID, item: UUID, sizes: Iterable[Size]) -> None:
     with engine.begin() as connection:
         SQLItemRepository(connection).set_sizes(user, item, sizes)
+
+
+def create_item(engine: Engine, user: UUID, item_category: UUID) -> None:
+    with engine.begin() as connection:
+        SQLItemRepository(connection).create(user, "Juice", item_category)
+
+
+def archive_item_category_and_its_items(
+    engine: Engine, user: UUID, item_category: UUID
+) -> None:
+    with engine.begin() as connection:
+        item_categories.archive_item_category(
+            SQLItemCategoryRepository(connection),
+            SQLItemRepository(connection),
+            user,
+            item_category,
+        )
+
+
+def move_item(engine: Engine, user: UUID, item: UUID, item_category: UUID) -> None:
+    with engine.begin() as connection:
+        SQLItemRepository(connection).update(user, item, "Milk", item_category)
 
 
 def item_tag_rows(connection: Connection, item: UUID) -> set[tuple[Any, ...]]:
@@ -62,6 +90,130 @@ def milk(connection: Connection, drinks: UUID, dummy_user: UUID) -> UUID:
 @pytest.fixture
 def two_litres(connection: Connection, milk: UUID) -> UUID:
     return add_size(connection, milk, "2", "L")
+
+
+# =========================
+# |   Create and update   |
+# =========================
+
+
+def test_create_raises_invalid_reference_for_an_archived_item_category(
+    connection: Connection, item_repo: SQLItemRepository, dummy_user: UUID
+) -> None:
+    old = add_item_category(connection, dummy_user, "Old", archived=True)
+    with pytest.raises(InvalidReferenceError) as raised:
+        item_repo.create(dummy_user, "Milk", old)
+    assert raised.value.ids == {old}
+
+
+def test_create_raises_invalid_reference_if_the_item_category_is_archived_concurrently(
+    engine: Engine, carol: World
+) -> None:
+    # The item is created while its item category's archive isn't committed yet,
+    # so it must wait and then see the item category as archived, rather than
+    # create an active item the archive missed.
+    # The executor comes first so that, on a failure, the connections close
+    # and release the archive's lock before the executor waits for the item.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as archiver,
+        engine.connect() as watcher,
+    ):
+        archive_item_category(archiver, carol.item_category)
+        creating = executor.submit(create_item, engine, carol.user, carol.item_category)
+        wait_until_blocked(watcher, "%item_categories%")
+        archiver.commit()
+        with pytest.raises(InvalidReferenceError):
+            creating.result(timeout=10)
+
+
+def test_an_item_category_archived_while_an_item_is_created_archives_the_item(
+    engine: Engine, carol: World
+) -> None:
+    # The item category is archived while the item's create isn't committed
+    # yet, so the archive must wait and then archive the item with the item
+    # category, rather than miss it and leave it active.
+    # The executor comes first so that, on a failure, the connections close
+    # and release the create's lock before the executor waits for the archive.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as creator,
+        engine.connect() as watcher,
+    ):
+        juice = SQLItemRepository(creator).create(
+            carol.user, "Juice", carol.item_category
+        )
+        archiving = executor.submit(
+            archive_item_category_and_its_items,
+            engine,
+            carol.user,
+            carol.item_category,
+        )
+        wait_until_blocked(watcher, "%item_categories%")
+        creator.commit()
+        archiving.result(timeout=10)
+        assert table_archive_time(ITEMS, watcher, juice.id) is not None
+
+
+@pytest.mark.usefixtures("two_litres")
+def test_update_raises_invalid_reference_for_an_archived_item_category(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    old = add_item_category(connection, dummy_user, "Old", archived=True)
+    with pytest.raises(InvalidReferenceError) as raised:
+        item_repo.update(dummy_user, milk, "Milk", old)
+    assert raised.value.ids == {old}
+
+
+def test_update_raises_invalid_reference_if_the_item_category_is_archived_concurrently(
+    engine: Engine, carol: World
+) -> None:
+    # The item is moved while its new item category's archive isn't committed
+    # yet, so it must wait and then see the item category as archived, rather
+    # than move an active item into it.
+    with engine.begin() as setup:
+        household = add_item_category(setup, carol.user, "Household")
+    # The executor comes first so that, on a failure, the connections close
+    # and release the archive's lock before the executor waits for the item.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as archiver,
+        engine.connect() as watcher,
+    ):
+        archive_item_category(archiver, household)
+        moving = executor.submit(move_item, engine, carol.user, carol.item, household)
+        wait_until_blocked(watcher, "%item_categories%")
+        archiver.commit()
+        with pytest.raises(InvalidReferenceError):
+            moving.result(timeout=10)
+
+
+def test_an_item_category_archived_while_an_item_is_moved_to_it_archives_the_item(
+    engine: Engine, carol: World
+) -> None:
+    # The item category is archived while the item's move to it isn't committed
+    # yet, so the archive must wait and then archive the item with the item
+    # category, rather than miss it and leave it active.
+    with engine.begin() as setup:
+        household = add_item_category(setup, carol.user, "Household")
+    # The executor comes first so that, on a failure, the connections close
+    # and release the move's lock before the executor waits for the archive.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as mover,
+        engine.connect() as watcher,
+    ):
+        SQLItemRepository(mover).update(carol.user, carol.item, "Milk", household)
+        archiving = executor.submit(
+            archive_item_category_and_its_items, engine, carol.user, household
+        )
+        wait_until_blocked(watcher, "%item_categories%")
+        mover.commit()
+        archiving.result(timeout=10)
+        assert table_archive_time(ITEMS, watcher, carol.item) is not None
 
 
 # =================
