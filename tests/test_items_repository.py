@@ -17,9 +17,7 @@ from records import (
     add_tag,
     add_transaction,
     archive_size,
-    delete_world,
     item_size_rows,
-    make_world,
     table_archive_time,
     tag_item,
     use_size,
@@ -101,36 +99,26 @@ def test_set_sizes_archives_a_removed_size_a_transaction_line_uses(
 
 
 def test_set_sizes_archives_a_removed_size_a_concurrent_transaction_line_uses(
-    engine: Engine,
+    engine: Engine, carol: World
 ) -> None:
     # The sizes are set while the line isn't committed yet, so removing its size
     # must wait and then see the line, rather than try to delete the size.
-    with engine.connect() as setup:
-        carol = make_world(setup, "Carol")
-        setup.commit()
-    try:
-        # The executor comes first so that, on a failure, the connections close
-        # and release the line's lock before the executor waits for the sizes.
-        with (
-            ThreadPoolExecutor(max_workers=1) as executor,
-            engine.connect() as buyer,
-            engine.connect() as watcher,
-        ):
-            transaction = add_transaction(
-                buyer, carol.user, carol.category, carol.payee
-            )
-            add_line(buyer, transaction, carol.item_size, "3.50")
-            setting = executor.submit(
-                set_sizes, engine, carol.user, carol.item, [HALF_LITRE]
-            )
-            wait_until_blocked(watcher, "%item_sizes%")
-            buyer.commit()
-            setting.result(timeout=10)
-            assert table_archive_time(ITEM_SIZES, watcher, carol.item_size) is not None
-    finally:
-        with engine.connect() as cleanup:
-            delete_world(cleanup, carol)
-            cleanup.commit()
+    # The executor comes first so that, on a failure, the connections close
+    # and release the line's lock before the executor waits for the sizes.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as buyer,
+        engine.connect() as watcher,
+    ):
+        transaction = add_transaction(buyer, carol.user, carol.category, carol.payee)
+        add_line(buyer, transaction, carol.item_size, "3.50")
+        setting = executor.submit(
+            set_sizes, engine, carol.user, carol.item, [HALF_LITRE]
+        )
+        wait_until_blocked(watcher, "%item_sizes%")
+        buyer.commit()
+        setting.result(timeout=10)
+        assert table_archive_time(ITEM_SIZES, watcher, carol.item_size) is not None
 
 
 def test_set_sizes_replaces_a_size_with_one_of_a_different_value(

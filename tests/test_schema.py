@@ -23,7 +23,6 @@ from records import (
     add_transaction,
     add_transaction_category,
     add_user,
-    delete_world,
     link,
     make_world,
     tag_item,
@@ -902,78 +901,66 @@ def test_links_cannot_be_added_while_a_category_is_archived(
 
 @pytest.mark.parametrize(("archive", "archived_side"), ARCHIVED_SIDE)
 def test_adding_a_link_during_a_concurrent_archive_is_refused(
-    engine: Engine, archive: str, archived_side: str
+    engine: Engine, carol: World, archive: str, archived_side: str
 ) -> None:
     # The link's insert starts while the archive isn't committed yet, so it
     # must wait and then see the category as archived, rather than link it.
-    with engine.connect() as setup:
-        carol = make_world(setup, "Carol")
+    with engine.begin() as setup:
         new_ids = add_unlinked_categories(setup, carol.user)
-        setup.commit()
     ids = {"category": carol.category, "item_category": carol.item_category}
     link_ids = new_ids | {archived_side: ids[archived_side]}
-    try:
-        # The executor comes first so that, on a failure, the connections close
-        # and release the archive's lock before the executor waits for the link.
-        with (
-            ThreadPoolExecutor(max_workers=1) as executor,
-            engine.connect() as archiver,
-            engine.connect() as watcher,
-        ):
-            run(archiver, bound_tstring(archive, **ids))
-            linking = executor.submit(
-                add_link, engine, link_ids["category"], link_ids["item_category"]
-            )
-            wait_until_blocked(watcher, "INSERT INTO transaction_category_item_%")
-            archiver.commit()
-            with pytest.raises(DBAPIError) as caught:
-                linking.result(timeout=10)
-        assert isinstance(caught.value.orig, errors.IntegrityConstraintViolation)
-        assert (
-            caught.value.orig.diag.constraint_name
-            == "transaction_category_item_categories_category_archived"
+    # The executor comes first so that, on a failure, the connections close
+    # and release the archive's lock before the executor waits for the link.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as archiver,
+        engine.connect() as watcher,
+    ):
+        run(archiver, bound_tstring(archive, **ids))
+        linking = executor.submit(
+            add_link, engine, link_ids["category"], link_ids["item_category"]
         )
-    finally:
-        with engine.connect() as cleanup:
-            delete_world(cleanup, carol)
-            cleanup.commit()
+        wait_until_blocked(watcher, "INSERT INTO transaction_category_item_%")
+        archiver.commit()
+        with pytest.raises(DBAPIError) as caught:
+            linking.result(timeout=10)
+    assert isinstance(caught.value.orig, errors.IntegrityConstraintViolation)
+    assert (
+        caught.value.orig.diag.constraint_name
+        == "transaction_category_item_categories_category_archived"
+    )
 
 
-def test_deleting_a_category_waits_for_a_concurrent_link(engine: Engine) -> None:
+def test_deleting_a_category_waits_for_a_concurrent_link(
+    engine: Engine, carol: World
+) -> None:
     # The delete starts while a link to the category isn't committed yet, so it
     # must wait and then see the link, rather than cascade it away.
-    with engine.connect() as setup:
-        carol = make_world(setup, "Carol")
+    with engine.begin() as setup:
         category = add_transaction_category(setup, carol.user, "Rent")
-        setup.commit()
-    try:
-        # The executor comes first so that, on a failure, the connections close
-        # and release the link's lock before the executor waits for the delete.
-        with (
-            ThreadPoolExecutor(max_workers=1) as executor,
-            engine.connect() as linker,
-            engine.connect() as watcher,
-        ):
-            run(
-                linker,
-                bound_tstring(
-                    INSERT_LINK, category=category, item_category=carol.item_category
-                ),
-            )
-            deleting = executor.submit(delete_transaction_category, engine, category)
-            wait_until_blocked(watcher, "DELETE FROM transaction_categories%")
-            linker.commit()
-            with pytest.raises(DBAPIError) as caught:
-                deleting.result(timeout=10)
-        assert isinstance(caught.value.orig, errors.RestrictViolation)
-        assert (
-            caught.value.orig.diag.constraint_name
-            == "transaction_categories_item_category_link"
+    # The executor comes first so that, on a failure, the connections close
+    # and release the link's lock before the executor waits for the delete.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as linker,
+        engine.connect() as watcher,
+    ):
+        run(
+            linker,
+            bound_tstring(
+                INSERT_LINK, category=category, item_category=carol.item_category
+            ),
         )
-    finally:
-        with engine.connect() as cleanup:
-            delete_world(cleanup, carol)
-            cleanup.commit()
+        deleting = executor.submit(delete_transaction_category, engine, category)
+        wait_until_blocked(watcher, "DELETE FROM transaction_categories%")
+        linker.commit()
+        with pytest.raises(DBAPIError) as caught:
+            deleting.result(timeout=10)
+    assert isinstance(caught.value.orig, errors.RestrictViolation)
+    assert (
+        caught.value.orig.diag.constraint_name
+        == "transaction_categories_item_category_link"
+    )
 
 
 def test_deleting_an_archived_transaction_category_removes_its_links(
