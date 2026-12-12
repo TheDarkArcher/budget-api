@@ -144,7 +144,7 @@ def age_key(connection: Connection, age: timedelta) -> None:
         connection,
         tstring(t"""
             UPDATE idempotency_keys
-            SET created_at = now() - CAST({age} AS interval)
+            SET created_at = now() - {age}::interval
             WHERE key = {KEY}
         """),
     )

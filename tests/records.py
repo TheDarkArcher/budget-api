@@ -109,7 +109,7 @@ def add_transaction_category(
                 {user},
                 {name},
                 {CategoryType(category_type)},
-                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
+                CASE WHEN {archived} THEN {ARCHIVED_AT}::timestamptz END
             )
             RETURNING id
         """),
@@ -131,7 +131,7 @@ def add_item_category(
             VALUES (
                 {user},
                 {name},
-                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
+                CASE WHEN {archived} THEN {ARCHIVED_AT}::timestamptz END
             )
             RETURNING id
         """),
@@ -252,7 +252,7 @@ def add_payee(
             VALUES (
                 {user},
                 {name},
-                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
+                CASE WHEN {archived} THEN {ARCHIVED_AT}::timestamptz END
             )
             RETURNING id
         """),
@@ -304,7 +304,7 @@ def add_item(
                 {user},
                 {name},
                 {item_category},
-                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
+                CASE WHEN {archived} THEN {ARCHIVED_AT}::timestamptz END
             )
             RETURNING id
         """),
@@ -366,7 +366,7 @@ def add_size(
                 {item},
                 {Decimal(value)},
                 {SizeUnit(unit)},
-                CASE WHEN {archived} THEN CAST({ARCHIVED_AT} AS timestamptz) END
+                CASE WHEN {archived} THEN {ARCHIVED_AT}::timestamptz END
             )
             RETURNING id
         """),

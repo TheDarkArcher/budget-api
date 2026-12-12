@@ -264,7 +264,7 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
         invalid = self._connection.execute(
             tstring(t"""
                 SELECT requested_id
-                FROM unnest(CAST({ids} AS uuid[])) AS requested_id
+                FROM unnest({ids}::uuid[]) AS requested_id
                 WHERE NOT EXISTS (
                     SELECT FROM transaction_categories
                     WHERE transaction_categories.id = requested_id

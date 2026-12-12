@@ -444,8 +444,8 @@ class SQLItemRepository(ItemRepository):
                         AND (size_value, size_unit) NOT IN (
                             SELECT size_value, size_unit
                             FROM unnest(
-                                CAST({values} AS numeric[]),
-                                CAST({units} AS size_unit[])
+                                {values}::numeric[],
+                                {units}::size_unit[]
                             ) AS given_sizes (size_value, size_unit)
                         )
                     FOR UPDATE
@@ -456,7 +456,7 @@ class SQLItemRepository(ItemRepository):
             tstring(t"""
                 UPDATE item_sizes
                 SET archived_at = now()
-                WHERE id = ANY(CAST({removed_ids} AS uuid[]))
+                WHERE id = ANY({removed_ids}::uuid[])
                     AND EXISTS (
                         SELECT FROM transaction_lines
                         WHERE transaction_lines.item_size_id = item_sizes.id
@@ -467,7 +467,7 @@ class SQLItemRepository(ItemRepository):
         self._connection.execute(
             tstring(t"""
                 DELETE FROM item_sizes
-                WHERE id = ANY(CAST({removed_ids} AS uuid[]))
+                WHERE id = ANY({removed_ids}::uuid[])
                     AND archived_at IS NULL
             """)
         )
@@ -475,7 +475,7 @@ class SQLItemRepository(ItemRepository):
             tstring(t"""
                 INSERT INTO item_sizes (item_id, size_value, size_unit)
                 SELECT {item_id}, size_value, size_unit
-                FROM unnest(CAST({values} AS numeric[]), CAST({units} AS size_unit[]))
+                FROM unnest({values}::numeric[], {units}::size_unit[])
                     AS given_sizes (size_value, size_unit)
                 ON CONFLICT (item_id, size_value, size_unit)
                 DO UPDATE SET archived_at = NULL
@@ -504,14 +504,14 @@ class SQLItemRepository(ItemRepository):
             tstring(t"""
                 DELETE FROM item_tags
                 WHERE item_id = {item_id}
-                    AND tag_id != ALL (CAST({ids} AS uuid[]))
+                    AND tag_id != ALL ({ids}::uuid[])
             """)
         )
         self._connection.execute(
             tstring(t"""
                 INSERT INTO item_tags (item_id, tag_id)
                 SELECT {item_id}, tag_id
-                FROM unnest(CAST({ids} AS uuid[])) AS given_tags (tag_id)
+                FROM unnest({ids}::uuid[]) AS given_tags (tag_id)
                 ON CONFLICT (item_id, tag_id) DO NOTHING
             """)
         )
@@ -604,7 +604,7 @@ class SQLItemRepository(ItemRepository):
                 AND EXISTS (
                     SELECT FROM item_tags
                     WHERE item_tags.item_id = items.id
-                        AND item_tags.tag_id = ANY(CAST({tag_ids} AS uuid[]))
+                        AND item_tags.tag_id = ANY({tag_ids}::uuid[])
                 )
             """)
         )

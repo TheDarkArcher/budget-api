@@ -469,7 +469,7 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
                         AND transaction_category_item_categories.archived_at IS NULL
                         AND transaction_categories.archived_at IS NULL
                         AND transaction_category_item_categories.transaction_category_id
-                            != ALL (CAST({ids} AS uuid[]))
+                            != ALL ({ids}::uuid[])
                 """)
             )
             self._connection.execute(
@@ -478,7 +478,7 @@ class SQLItemCategoryRepository(ItemCategoryRepository):
                         (transaction_category_id, item_category_id)
                     SELECT transaction_category_id, item_categories.id
                     FROM item_categories
-                        CROSS JOIN unnest(CAST({ids} AS uuid[]))
+                        CROSS JOIN unnest({ids}::uuid[])
                             AS transaction_category_id
                     WHERE item_categories.user_id = {user_id}
                         AND item_categories.id = {item_category_id}
