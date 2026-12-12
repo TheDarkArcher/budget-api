@@ -28,10 +28,10 @@ from records import (
     add_payee,
     add_transaction,
     add_transaction_category,
+    archive_category_link,
     archive_item_category,
-    archive_link,
     archive_transaction_category,
-    link,
+    link_categories,
     table_archive_time,
     table_id_named,
     table_rows_count,
@@ -89,7 +89,7 @@ def expected_category(
 def linked_category(connection: Connection, user: UUID) -> tuple[UUID, UUID]:
     category_id = add_transaction_category(connection, user, "Groceries")
     item_category_id = add_item_category(connection, user, "Food & Drink")
-    link(connection, category_id, item_category_id)
+    link_categories(connection, category_id, item_category_id)
     return category_id, item_category_id
 
 
@@ -219,7 +219,7 @@ def test_get_returns_an_archived_category_with_its_archive_time(
 def test_get_returns_not_found_problem_for_another_users_category(
     client: TestClient, alice: World
 ) -> None:
-    response = client.get(f"{PATH}/{alice.category}")
+    response = client.get(f"{PATH}/{alice.transaction_category}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
 
@@ -420,7 +420,7 @@ def test_update_returns_validation_problem_even_if_the_category_is_archived(
 def test_update_returns_not_found_problem_for_another_users_category(
     client: TestClient, alice: World
 ) -> None:
-    response = put_category(client, alice.category, {"name": "Presents"})
+    response = put_category(client, alice.transaction_category, {"name": "Presents"})
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
 
@@ -498,8 +498,8 @@ def test_archive_and_unarchive_leave_the_categorys_links_unchanged(
     category_id = add_transaction_category(connection, dummy_user, "Groceries")
     food = add_item_category(connection, dummy_user, "Food & Drink")
     household = add_item_category(connection, dummy_user, "Household")
-    link(connection, category_id, food)
-    link(connection, category_id, household)
+    link_categories(connection, category_id, food)
+    link_categories(connection, category_id, household)
     expected_links = {(food, None), (household, None)}
     assert client.post(f"{PATH}/{category_id}/archive").status_code == 200
     assert transaction_category_link_rows(connection, category_id) == expected_links
@@ -512,7 +512,7 @@ def test_archive_and_unarchive_leave_the_categorys_links_unchanged(
 def test_archive_actions_return_not_found_problem_for_another_users_category(
     client: TestClient, alice: World, action: str
 ) -> None:
-    response = client.post(f"{PATH}/{alice.category}/{action}")
+    response = client.post(f"{PATH}/{alice.transaction_category}/{action}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
 
@@ -603,7 +603,7 @@ def test_delete_removes_a_category_whose_links_are_archived(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     category_id, item_category_id = linked_category(connection, dummy_user)
-    archive_link(connection, category_id, item_category_id)
+    archive_category_link(connection, category_id, item_category_id)
     response = client.delete(f"{PATH}/{category_id}")
     assert response.status_code == 204
     assert categories_count(connection, dummy_user) == 0
@@ -614,7 +614,7 @@ def test_delete_removes_a_category_whose_links_are_archived(
 def test_delete_returns_not_found_problem_for_another_users_category(
     client: TestClient, connection: Connection, alice: World
 ) -> None:
-    response = client.delete(f"{PATH}/{alice.category}")
+    response = client.delete(f"{PATH}/{alice.transaction_category}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
     assert categories_count(connection, alice.user) == 1

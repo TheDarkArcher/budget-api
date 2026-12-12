@@ -1,7 +1,8 @@
 """Helpers that insert, archive or read back records, for tests that use rows directly.
 
-The reads cover a category's links, as `link` and `archive_link` set them, an item's
-sizes, and a record's archive time, id or count from the table a test names.
+The reads cover a category's links, as `link_categories` and `archive_category_link`
+set them, an item's sizes, and a record's archive time, id or count from the table a
+test names.
 """
 
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ class World:
     """One user's records, linked together, as ``make_world`` inserts them."""
 
     user: UUID
-    category: UUID
+    transaction_category: UUID
     item_category: UUID
     payee: UUID
     tag: UUID
@@ -45,15 +46,15 @@ def make_world(connection: Connection, name: str) -> World:
     The records are linked together, and their ids are returned.
     """
     user = add_user(connection, name)
-    category = add_transaction_category(connection, user, "Groceries")
+    transaction_category = add_transaction_category(connection, user, "Groceries")
     item_category = add_item_category(connection, user, "Food & Drink")
-    link(connection, category, item_category)
+    link_categories(connection, transaction_category, item_category)
     payee = add_payee(connection, user, "Supermarket")
     tag = add_tag(connection, user, "Dairy")
     item = add_item(connection, user, item_category, "Milk")
     item_size = add_size(connection, item, "2", "L")
     tag_item(connection, item, tag)
-    return World(user, category, item_category, payee, tag, item, item_size)
+    return World(user, transaction_category, item_category, payee, tag, item, item_size)
 
 
 def delete_world(connection: Connection, world: World) -> None:
@@ -139,7 +140,9 @@ def add_item_category(
     return item_category
 
 
-def link(connection: Connection, category: UUID, item_category: UUID) -> None:
+def link_categories(
+    connection: Connection, transaction_category: UUID, item_category: UUID
+) -> None:
     """Link a transaction category to an item category."""
     run(
         connection,
@@ -149,7 +152,7 @@ def link(connection: Connection, category: UUID, item_category: UUID) -> None:
                 item_category_id
             )
             VALUES (
-                {category},
+                {transaction_category},
                 {item_category}
             )
         """),
@@ -186,7 +189,9 @@ def archive_item_category(connection: Connection, item_category: UUID) -> None:
     )
 
 
-def archive_link(connection: Connection, category: UUID, item_category: UUID) -> None:
+def archive_category_link(
+    connection: Connection, transaction_category: UUID, item_category: UUID
+) -> None:
     """Archive the link between a transaction category and an item category.
 
     The link is archived at ``ARCHIVED_AT``.
@@ -196,7 +201,7 @@ def archive_link(connection: Connection, category: UUID, item_category: UUID) ->
         tstring(t"""
             UPDATE transaction_category_item_categories
             SET archived_at = {ARCHIVED_AT}
-            WHERE transaction_category_id = {category}
+            WHERE transaction_category_id = {transaction_category}
                 AND item_category_id = {item_category}
         """),
     )
@@ -400,7 +405,7 @@ def item_size_rows(connection: Connection, item: UUID) -> set[tuple[Any, ...]]:
 
 
 def add_transaction(
-    connection: Connection, user: UUID, category: UUID, payee: UUID
+    connection: Connection, user: UUID, transaction_category: UUID, payee: UUID
 ) -> UUID:
     """Insert a transaction with no lines and return its id."""
     transaction: UUID = one(
@@ -415,7 +420,7 @@ def add_transaction(
             VALUES (
                 {user},
                 '2026-10-23',
-                {category},
+                {transaction_category},
                 {payee}
             )
             RETURNING id
@@ -458,7 +463,7 @@ def use_size(
 ) -> None:
     """Insert a transaction with a line that uses a size of the category's item."""
     groceries = add_transaction_category(connection, user, "Groceries")
-    link(connection, groceries, item_category)
+    link_categories(connection, groceries, item_category)
     payee = add_payee(connection, user, "Supermarket")
     transaction = add_transaction(connection, user, groceries, payee)
     add_line(connection, transaction, size, "3.50")

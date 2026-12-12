@@ -23,7 +23,7 @@ from records import (
     add_transaction,
     add_transaction_category,
     add_user,
-    link,
+    link_categories,
     make_world,
     tag_item,
 )
@@ -45,7 +45,7 @@ from app.domain.items import SizeUnit
 ARCHIVABLE_RECORDS = [
     pytest.param(
         {
-            "record": "category",
+            "record": "transaction_category",
             "archive": "UPDATE transaction_categories SET archived_at = now()"
             " WHERE id = :id",
             "unarchive": "UPDATE transaction_categories SET archived_at = NULL"
@@ -104,7 +104,8 @@ ARCHIVABLE_RECORDS = [
 
 # Archiving either side of Alice's link, and changing that link.
 ARCHIVE_TRANSACTION_CATEGORY = (
-    "UPDATE transaction_categories SET archived_at = now() WHERE id = :category"
+    "UPDATE transaction_categories SET archived_at = now()"
+    " WHERE id = :transaction_category"
 )
 ARCHIVE_ITEM_CATEGORY = (
     "UPDATE item_categories SET archived_at = now() WHERE id = :item_category"
@@ -116,30 +117,32 @@ ARCHIVE_LINKED_CATEGORY = [
 # Archiving one side of Alice's link, named by its key in add_unlinked_categories.
 ARCHIVED_SIDE = [
     pytest.param(
-        ARCHIVE_TRANSACTION_CATEGORY, "category", id="transaction category archived"
+        ARCHIVE_TRANSACTION_CATEGORY,
+        "transaction_category",
+        id="transaction category archived",
     ),
     pytest.param(ARCHIVE_ITEM_CATEGORY, "item_category", id="item category archived"),
 ]
-INSERT_LINK = (
+INSERT_CATEGORY_LINK = (
     "INSERT INTO transaction_category_item_categories"
     " (transaction_category_id, item_category_id)"
-    " VALUES (:category, :item_category)"
+    " VALUES (:transaction_category, :item_category)"
 )
-ARCHIVE_LINK = (
+ARCHIVE_CATEGORY_LINK = (
     "UPDATE transaction_category_item_categories SET archived_at = now()"
-    " WHERE transaction_category_id = :category"
+    " WHERE transaction_category_id = :transaction_category"
     " AND item_category_id = :item_category"
 )
-UNARCHIVE_LINK = (
+UNARCHIVE_CATEGORY_LINK = (
     "UPDATE transaction_category_item_categories SET archived_at = NULL"
-    " WHERE transaction_category_id = :category"
+    " WHERE transaction_category_id = :transaction_category"
     " AND item_category_id = :item_category"
 )
-CHANGE_LINK = [
-    pytest.param(ARCHIVE_LINK, id="update"),
+CHANGE_CATEGORY_LINK = [
+    pytest.param(ARCHIVE_CATEGORY_LINK, id="update"),
     pytest.param(
         "DELETE FROM transaction_category_item_categories"
-        " WHERE transaction_category_id = :category"
+        " WHERE transaction_category_id = :transaction_category"
         " AND item_category_id = :item_category",
         id="delete",
     ),
@@ -162,7 +165,9 @@ def fails(
 
 
 def add_world_transaction(connection: Connection, world: World, *totals: str) -> UUID:
-    transaction = add_transaction(connection, world.user, world.category, world.payee)
+    transaction = add_transaction(
+        connection, world.user, world.transaction_category, world.payee
+    )
     for total in totals:
         add_line(connection, transaction, world.item_size, total)
     return transaction
@@ -170,7 +175,7 @@ def add_world_transaction(connection: Connection, world: World, *totals: str) ->
 
 def add_unlinked_categories(connection: Connection, user: UUID) -> dict[str, UUID]:
     return {
-        "category": add_transaction_category(connection, user, "Rent"),
+        "transaction_category": add_transaction_category(connection, user, "Rent"),
         "item_category": add_item_category(connection, user, "Household"),
     }
 
@@ -197,11 +202,17 @@ def transaction_category_links_count(connection: Connection, category: UUID) -> 
     )
 
 
-def add_link(engine: Engine, category: UUID, item_category: UUID) -> None:
+def add_category_link(
+    engine: Engine, transaction_category: UUID, item_category: UUID
+) -> None:
     with engine.begin() as connection:
         run(
             connection,
-            bound_tstring(INSERT_LINK, category=category, item_category=item_category),
+            bound_tstring(
+                INSERT_CATEGORY_LINK,
+                transaction_category=transaction_category,
+                item_category=item_category,
+            ),
         )
 
 
@@ -254,17 +265,17 @@ def test_ids_are_uuid_v7_and_timestamps_default(
         pytest.param(
             "INSERT INTO transaction_category_item_categories"
             " (transaction_category_id, item_category_id)"
-            " VALUES (:category, :other_item_category)",
-            ("category",),
+            " VALUES (:transaction_category, :other_item_category)",
+            ("transaction_category",),
             ("item_category",),
             id="category link to other user's item category",
         ),
         pytest.param(
             "INSERT INTO transaction_category_item_categories"
             " (transaction_category_id, item_category_id)"
-            " VALUES (:other_category, :item_category)",
+            " VALUES (:other_transaction_category, :item_category)",
             ("item_category",),
-            ("category",),
+            ("transaction_category",),
             id="category link to other user's transaction category",
         ),
         pytest.param(
@@ -289,17 +300,17 @@ def test_ids_are_uuid_v7_and_timestamps_default(
         pytest.param(
             "INSERT INTO transactions"
             " (user_id, occurred_on, transaction_category_id, payee_id)"
-            " VALUES (:user, '2026-10-23', :category, :other_payee)",
-            ("category",),
+            " VALUES (:user, '2026-10-23', :transaction_category, :other_payee)",
+            ("transaction_category",),
             ("payee",),
             id="transaction with other user's payee",
         ),
         pytest.param(
             "INSERT INTO transactions"
             " (user_id, occurred_on, transaction_category_id, payee_id)"
-            " VALUES (:user, '2026-10-23', :other_category, :payee)",
+            " VALUES (:user, '2026-10-23', :other_transaction_category, :payee)",
             ("payee",),
-            ("category",),
+            ("transaction_category",),
             id="transaction in other user's category",
         ),
     ],
@@ -430,7 +441,7 @@ def test_direct_links_use_composite_foreign_keys(
     [
         pytest.param(
             "UPDATE transaction_categories SET user_id = :user WHERE id = :id",
-            "category",
+            "transaction_category",
             id="transaction category",
         ),
         pytest.param(
@@ -708,7 +719,7 @@ def test_deleting_an_item_category_removes_its_links(
 ) -> None:
     # A new item category, since one with items can't be deleted.
     item_category = add_item_category(connection, alice.user, "Household")
-    link(connection, alice.category, item_category)
+    link_categories(connection, alice.transaction_category, item_category)
     run(connection, tstring(t"DELETE FROM item_categories WHERE id = {item_category}"))
     links = item_category_links_count(connection, item_category)
     assert links == 0
@@ -720,7 +731,7 @@ def test_deleting_an_item_category_removes_its_links(
         pytest.param("DELETE FROM payees WHERE id = :id", "payee", id="payee"),
         pytest.param(
             "DELETE FROM transaction_categories WHERE id = :id",
-            "category",
+            "transaction_category",
             id="category",
         ),
         pytest.param("DELETE FROM items WHERE id = :id", "item", id="item"),
@@ -798,7 +809,7 @@ def test_transaction_category_type_cannot_change(
         tstring(t"""
             UPDATE transaction_categories
             SET type = 'income'
-            WHERE id = {alice.category}
+            WHERE id = {alice.transaction_category}
         """),
         constraint="transaction_categories_type_immutable",
     )
@@ -851,11 +862,14 @@ def test_item_size_cannot_move_to_another_item(
 
 
 @pytest.mark.parametrize("archive", ARCHIVE_LINKED_CATEGORY)
-@pytest.mark.parametrize("change", CHANGE_LINK)
+@pytest.mark.parametrize("change", CHANGE_CATEGORY_LINK)
 def test_links_cannot_change_while_a_category_is_archived(
     connection: Connection, alice: World, archive: str, change: str
 ) -> None:
-    ids = {"category": alice.category, "item_category": alice.item_category}
+    ids = {
+        "transaction_category": alice.transaction_category,
+        "item_category": alice.item_category,
+    }
     run(connection, bound_tstring(archive, **ids))
     fails(
         connection,
@@ -871,13 +885,16 @@ def test_links_cannot_be_unarchived_while_a_category_is_archived(
 ) -> None:
     # The link is archived while both categories are active, then one of them
     # is archived.
-    ids = {"category": alice.category, "item_category": alice.item_category}
-    run(connection, bound_tstring(ARCHIVE_LINK, **ids))
+    ids = {
+        "transaction_category": alice.transaction_category,
+        "item_category": alice.item_category,
+    }
+    run(connection, bound_tstring(ARCHIVE_CATEGORY_LINK, **ids))
     run(connection, bound_tstring(archive, **ids))
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        bound_tstring(UNARCHIVE_LINK, **ids),
+        bound_tstring(UNARCHIVE_CATEGORY_LINK, **ids),
         constraint="transaction_category_item_categories_category_archived",
     )
 
@@ -888,13 +905,18 @@ def test_links_cannot_be_added_while_a_category_is_archived(
 ) -> None:
     # The new link joins the archived one of Alice's categories to a new
     # active category on the other side.
-    ids = {"category": alice.category, "item_category": alice.item_category}
+    ids = {
+        "transaction_category": alice.transaction_category,
+        "item_category": alice.item_category,
+    }
     run(connection, bound_tstring(archive, **ids))
     new_ids = add_unlinked_categories(connection, alice.user)
     fails(
         connection,
         errors.IntegrityConstraintViolation,
-        bound_tstring(INSERT_LINK, **new_ids | {archived_side: ids[archived_side]}),
+        bound_tstring(
+            INSERT_CATEGORY_LINK, **new_ids | {archived_side: ids[archived_side]}
+        ),
         constraint="transaction_category_item_categories_category_archived",
     )
 
@@ -907,7 +929,10 @@ def test_adding_a_link_during_a_concurrent_archive_is_refused(
     # must wait and then see the category as archived, rather than link it.
     with engine.begin() as setup:
         new_ids = add_unlinked_categories(setup, carol.user)
-    ids = {"category": carol.category, "item_category": carol.item_category}
+    ids = {
+        "transaction_category": carol.transaction_category,
+        "item_category": carol.item_category,
+    }
     link_ids = new_ids | {archived_side: ids[archived_side]}
     # The executor comes first so that, on a failure, the connections close
     # and release the archive's lock before the executor waits for the link.
@@ -918,7 +943,10 @@ def test_adding_a_link_during_a_concurrent_archive_is_refused(
     ):
         run(archiver, bound_tstring(archive, **ids))
         linking = executor.submit(
-            add_link, engine, link_ids["category"], link_ids["item_category"]
+            add_category_link,
+            engine,
+            link_ids["transaction_category"],
+            link_ids["item_category"],
         )
         wait_until_blocked(watcher, "INSERT INTO transaction_category_item_%")
         archiver.commit()
@@ -937,7 +965,7 @@ def test_deleting_a_category_waits_for_a_concurrent_link(
     # The delete starts while a link to the category isn't committed yet, so it
     # must wait and then see the link, rather than cascade it away.
     with engine.begin() as setup:
-        category = add_transaction_category(setup, carol.user, "Rent")
+        transaction_category = add_transaction_category(setup, carol.user, "Rent")
     # The executor comes first so that, on a failure, the connections close
     # and release the link's lock before the executor waits for the delete.
     with (
@@ -948,10 +976,14 @@ def test_deleting_a_category_waits_for_a_concurrent_link(
         run(
             linker,
             bound_tstring(
-                INSERT_LINK, category=category, item_category=carol.item_category
+                INSERT_CATEGORY_LINK,
+                transaction_category=transaction_category,
+                item_category=carol.item_category,
             ),
         )
-        deleting = executor.submit(delete_transaction_category, engine, category)
+        deleting = executor.submit(
+            delete_transaction_category, engine, transaction_category
+        )
         wait_until_blocked(watcher, "DELETE FROM transaction_categories%")
         linker.commit()
         with pytest.raises(DBAPIError) as caught:
@@ -968,11 +1000,17 @@ def test_deleting_an_archived_transaction_category_removes_its_links(
 ) -> None:
     run(
         connection,
-        bound_tstring(ARCHIVE_TRANSACTION_CATEGORY, category=alice.category),
+        bound_tstring(
+            ARCHIVE_TRANSACTION_CATEGORY,
+            transaction_category=alice.transaction_category,
+        ),
     )
     run(
         connection,
-        tstring(t"DELETE FROM transaction_categories WHERE id = {alice.category}"),
+        tstring(t"""
+            DELETE FROM transaction_categories
+            WHERE id = {alice.transaction_category}
+        """),
     )
     links = item_category_links_count(connection, alice.item_category)
     assert links == 0
@@ -982,10 +1020,13 @@ def test_deleting_an_item_category_removes_links_to_archived_categories(
     connection: Connection, alice: World
 ) -> None:
     item_category = add_item_category(connection, alice.user, "Household")
-    link(connection, alice.category, item_category)
+    link_categories(connection, alice.transaction_category, item_category)
     run(
         connection,
-        bound_tstring(ARCHIVE_TRANSACTION_CATEGORY, category=alice.category),
+        bound_tstring(
+            ARCHIVE_TRANSACTION_CATEGORY,
+            transaction_category=alice.transaction_category,
+        ),
     )
     run(connection, tstring(t"DELETE FROM item_categories WHERE id = {item_category}"))
     links = item_category_links_count(connection, item_category)
@@ -998,10 +1039,13 @@ def test_cannot_delete_an_active_transaction_category_with_an_active_link(
     fails(
         connection,
         errors.RestrictViolation,
-        tstring(t"DELETE FROM transaction_categories WHERE id = {alice.category}"),
+        tstring(t"""
+            DELETE FROM transaction_categories
+            WHERE id = {alice.transaction_category}
+        """),
         constraint="transaction_categories_item_category_link",
     )
-    links = transaction_category_links_count(connection, alice.category)
+    links = transaction_category_links_count(connection, alice.transaction_category)
     assert links == 1
 
 
@@ -1010,7 +1054,7 @@ def test_cannot_delete_an_active_transaction_category_with_an_active_link(
     [
         pytest.param(
             "UPDATE transaction_category_item_categories SET archived_at = now()"
-            " WHERE transaction_category_id = :category",
+            " WHERE transaction_category_id = :transaction_category",
             id="link archived",
         ),
         pytest.param(ARCHIVE_ITEM_CATEGORY, id="item category archived"),
@@ -1022,14 +1066,19 @@ def test_a_transaction_category_without_an_applying_link_deletes_with_its_links(
     run(
         connection,
         bound_tstring(
-            unlink, category=alice.category, item_category=alice.item_category
+            unlink,
+            transaction_category=alice.transaction_category,
+            item_category=alice.item_category,
         ),
     )
     run(
         connection,
-        tstring(t"DELETE FROM transaction_categories WHERE id = {alice.category}"),
+        tstring(t"""
+            DELETE FROM transaction_categories
+            WHERE id = {alice.transaction_category}
+        """),
     )
-    links = transaction_category_links_count(connection, alice.category)
+    links = transaction_category_links_count(connection, alice.transaction_category)
     assert links == 0
 
 

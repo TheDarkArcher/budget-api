@@ -72,7 +72,7 @@ def move_item(engine: Engine, user: UUID, item: UUID, item_category: UUID) -> No
         SQLItemRepository(connection).update(user, item, "Milk", item_category)
 
 
-def unarchive(engine: Engine, user: UUID, item: UUID) -> None:
+def unarchive_item(engine: Engine, user: UUID, item: UUID) -> None:
     with engine.begin() as connection:
         SQLItemRepository(connection).unarchive(user, item)
 
@@ -269,7 +269,9 @@ def test_set_sizes_archives_a_removed_size_a_concurrent_transaction_line_uses(
         engine.connect() as buyer,
         engine.connect() as watcher,
     ):
-        transaction = add_transaction(buyer, carol.user, carol.category, carol.payee)
+        transaction = add_transaction(
+            buyer, carol.user, carol.transaction_category, carol.payee
+        )
         add_line(buyer, transaction, carol.item_size, "3.50")
         setting = executor.submit(
             set_sizes, engine, carol.user, carol.item, [HALF_LITRE]
@@ -512,7 +514,7 @@ def test_unarchive_leaves_an_item_archived_if_its_category_is_archived_concurren
         engine.connect() as watcher,
     ):
         archive_item_category(archiver, carol.item_category)
-        unarchiving = executor.submit(unarchive, engine, carol.user, carol.item)
+        unarchiving = executor.submit(unarchive_item, engine, carol.user, carol.item)
         wait_until_blocked(watcher, "%items%")
         archiver.commit()
         unarchiving.result(timeout=10)
