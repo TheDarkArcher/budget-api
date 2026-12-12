@@ -1,5 +1,6 @@
 """Schemas for items and their sizes."""
 
+from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal, Self
@@ -17,6 +18,7 @@ from app.domain.items import (
     Size,
     SizeUnit,
 )
+from app.domain.lists import ArchivedFilter
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import (
     DecimalString,
@@ -133,6 +135,27 @@ class ItemSizeResponse(ApiModel):
         return cls(
             id=size.id, value=size.value, unit=size.unit, archived_at=size.archived_at
         )
+
+
+class ItemSizeList(ApiModel):
+    """An item's sizes, as the API lists them, without paging."""
+
+    data: list[ItemSizeResponse] = Field(
+        description="The sizes, ordered by unit, in the order the unit list gives,"
+        " then by value."
+    )
+
+    @classmethod
+    def from_item_sizes(cls, sizes: Iterable[ItemSize]) -> Self:
+        """Build the list of an item's stored sizes.
+
+        Args:
+            sizes: The sizes, in the order to list them.
+
+        Returns:
+            The sizes as the API lists them.
+        """
+        return cls(data=[ItemSizeResponse.from_item_size(size) for size in sizes])
 
 
 class ItemResponse(ApiModel):
@@ -254,6 +277,16 @@ class ItemParameters(ArchivableLookupResourceParameters[ItemSort]):
             tag_ids=frozenset(self.tag_ids),
             transaction_category_id=self.transaction_category_id,
         )
+
+
+class ItemSizeParameters(ApiModel):
+    """The query parameters of an item's size list."""
+
+    archived: ArchivedFilter = Field(
+        default=ArchivedFilter.FALSE,
+        description="Whether to list active sizes (`false`), archived sizes"
+        " (`true`) or both (`all`).",
+    )
 
 
 class ItemReference(Reference):

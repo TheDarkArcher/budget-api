@@ -34,6 +34,8 @@ from app.schemas.items import (
     ItemParentArchivedProblem,
     ItemReference,
     ItemResponse,
+    ItemSizeList,
+    ItemSizeParameters,
     ItemUpdateRequest,
 )
 from app.schemas.problems import ProblemErrorEntry
@@ -366,6 +368,38 @@ def unarchive_item(
             item_category=ItemCategoryReference.from_reference(error.item_category),
         ) from error
     return ItemResponse.from_item(item)
+
+
+@router.get(
+    "/{itemId}/sizes",
+    operation_id="listItemSizes",
+    summary="List item sizes",
+    description="Return the sizes of one of the current user's items, whether the"
+    " item is archived or not, listing only its active sizes by default. An"
+    " archived item has only archived sizes, so list them with `archived` set to"
+    " `true` or `all`. The list isn't paged.",
+    response_description="The item's sizes",
+    responses={404: ITEM_NOT_FOUND},
+)
+def list_item_sizes(
+    item_id: ItemIdPath,
+    parameters: Annotated[ItemSizeParameters, Query()],
+    item_repo: ItemRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemSizeList:
+    """Return the sizes of one of the current user's items, archived or not.
+
+    Args:
+        item_id: The id of the item whose sizes to return.
+        parameters: Which of the item's sizes to list.
+        item_repo: The repository the item and its sizes are stored in.
+        user: The current user.
+
+    Returns:
+        The item's sizes.
+    """
+    sizes = items.list_item_sizes(item_repo, user.id, item_id, parameters.archived)
+    return ItemSizeList.from_item_sizes(sizes)
 
 
 def _invalid_reference_problem(

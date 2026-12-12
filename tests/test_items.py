@@ -169,6 +169,15 @@ def with_parsed_archive_times(body: dict[str, Any]) -> dict[str, Any]:
     return {**with_parsed_archive_time(body), "sizes": sizes}
 
 
+def with_parsed_size_archive_times(body: dict[str, Any]) -> dict[str, Any]:
+    """Return a list of sizes with the archived sizes' times parsed."""
+    data = [
+        size if size["archivedAt"] is None else with_parsed_archive_time(size)
+        for size in body["data"]
+    ]
+    return {**body, "data": data}
+
+
 def expected_item_list_row(
     item_id: UUID,
     name: str,
@@ -1430,3 +1439,62 @@ def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
     assert conflict["content"] == {
         "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
+
+
+# ==================
+# |   List sizes   |
+# ==================
+
+
+@pytest.mark.parametrize(
+    ("params", "listed_states"),
+    [
+        pytest.param({}, ["active"], id="default"),
+        pytest.param({"archived": "false"}, ["active"], id="false"),
+        pytest.param({"archived": "true"}, ["archived"], id="true"),
+        pytest.param({"archived": "all"}, ["archived", "active"], id="all"),
+    ],
+)
+def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
+    client: TestClient,
+    connection: Connection,
+    milk: UUID,
+    params: dict[str, str],
+    listed_states: list[str],
+) -> None:
+    size_by_state = {
+        "active": expected_size(size_id_of(connection, milk, "2", "L"), "2", "L"),
+        "archived": expected_size(
+            add_size(connection, milk, "1", "L", archived=True), "1", "L", ARCHIVED_AT
+        ),
+    }
+    expected = {"data": [size_by_state[state] for state in listed_states]}
+    response = client.get(f"{PATH}/{milk}/sizes", params=params)
+    assert response.status_code == 200
+    assert with_parsed_size_archive_times(response.json()) == expected
+
+
+def test_list_sizes_returns_validation_problem_for_an_unknown_archived_filter(
+    client: TestClient, milk: UUID
+) -> None:
+    response = client.get(f"{PATH}/{milk}/sizes", params={"archived": "maybe"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == parameter_validation_problem(
+        "archived"
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_sizes_returns_not_found_problem_for_another_users_item(
+    client: TestClient, alice: World
+) -> None:
+    response = client.get(f"{PATH}/{alice.item}/sizes")
+    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_sizes_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.get(f"{PATH}/not-an-id/sizes")
+    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
