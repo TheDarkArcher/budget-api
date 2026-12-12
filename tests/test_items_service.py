@@ -44,6 +44,7 @@ from app.services.items import (
     ItemParentArchivedError,
     archive_item,
     create_item,
+    delete_item,
     get_item,
     list_items,
     unarchive_item,
@@ -743,3 +744,26 @@ def test_unarchive_item_raises_not_found_for_another_users_item(
     fake_database.add_size(item, Decimal(2), SizeUnit.L, archived_at=ARCHIVED_AT)
     with pytest.raises(NotFoundError):
         unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, item.id)
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_item_removes_the_users_item(
+    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository, milk: Item
+) -> None:
+    delete_item(fake_item_repo, USER_ID, milk.id)
+    assert fake_database.items == {}
+
+
+def test_delete_item_raises_not_found_for_another_users_item(
+    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository
+) -> None:
+    category = fake_database.add_item_category("Drinks", OTHER_USER_ID)
+    item = fake_database.add_item(category, "Milk", OTHER_USER_ID)
+    fake_database.add_size(item, Decimal(2), SizeUnit.L)
+    with pytest.raises(NotFoundError):
+        delete_item(fake_item_repo, USER_ID, item.id)
+    assert fake_database.items == {item.id: Owned(OTHER_USER_ID, item)}

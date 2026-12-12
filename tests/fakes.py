@@ -588,9 +588,9 @@ class FakeItemRepository(ItemRepository):
     lines that could use them. Archives items at the database's ``now``, and
     unarchives an item only while its item category is active. Orders sizes by unit,
     in the unit list's order, then value, and tags by name, ignoring case, then id.
-    Archives and unarchives a category's items and their sizes as the database does.
-    Lists every one of the user's items on one page, recording the criteria it was
-    given rather than applying them.
+    Archives and unarchives a category's items and their sizes, and deletes an item
+    with its sizes and tag links, as the database does. Lists every one of the user's
+    items on one page, recording the criteria it was given rather than applying them.
     """
 
     def __init__(self, database: FakeDatabase) -> None:
@@ -736,6 +736,20 @@ class FakeItemRepository(ItemRepository):
         self, user_id: UUID, item_id: UUID, archived_at: datetime
     ) -> None:
         self._move_size_archive_times(user_id, item_id, archived_at, None)
+
+    def delete(self, user_id: UUID, item_id: UUID) -> bool:
+        if self.get(user_id, item_id) is None:
+            return False
+        del self.database.items[item_id]
+        self.database.sizes = {
+            size_id: size
+            for size_id, size in self.database.sizes.items()
+            if size.item_id != item_id
+        }
+        self.database.item_tag_links = {
+            link for link in self.database.item_tag_links if link.item_id != item_id
+        }
+        return True
 
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime

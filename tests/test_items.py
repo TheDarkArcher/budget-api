@@ -12,6 +12,7 @@ from constants import ARCHIVED_AT, EARLIER, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
+    IN_USE_TRANSACTION_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
     body_validation_problem,
@@ -39,6 +40,7 @@ from records import (
     table_id_named,
     table_rows_count,
     tag_item,
+    use_size,
 )
 from responses import (
     expected_page,
@@ -1368,3 +1370,63 @@ def test_unarchive_documents_its_parent_archived_problem(client: TestClient) -> 
         properties["itemCategory"]["$ref"]
         == "#/components/schemas/ItemCategoryReference"
     )
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_removes_the_item(
+    client: TestClient, connection: Connection, milk: UUID, dummy_user: UUID
+) -> None:
+    response = client.delete(f"{PATH}/{milk}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert items_count(connection, dummy_user) == 0
+
+
+@pytest.mark.parametrize(
+    "archived", [pytest.param(False, id="active"), pytest.param(True, id="archived")]
+)
+def test_delete_returns_in_use_problem_for_an_item_a_transaction_uses(
+    client: TestClient,
+    connection: Connection,
+    drinks: UUID,
+    archived: bool,
+    dummy_user: UUID,
+) -> None:
+    item_id = add_item(connection, dummy_user, drinks, "Milk", archived=archived)
+    size_id = add_size(connection, item_id, "2", "L", archived=archived)
+    use_size(connection, dummy_user, drinks, size_id)
+    response = client.delete(f"{PATH}/{item_id}")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == IN_USE_TRANSACTION_PROBLEM
+    assert items_count(connection, dummy_user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_another_users_item(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    response = client.delete(f"{PATH}/{alice.item}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+    assert items_count(connection, alice.user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.delete(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    conflict = paths[f"{PATH}/{{itemId}}"]["delete"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }

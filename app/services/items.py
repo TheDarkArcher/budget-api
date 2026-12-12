@@ -289,6 +289,23 @@ def unarchive_item(
     return details
 
 
+def delete_item(item_repo: ItemRepository, user_id: UUID, item_id: UUID) -> None:
+    """Delete one of a user's items, archived or not, with its sizes and tags.
+
+    Args:
+        item_repo: The repository the item is stored in.
+        user_id: The id of the user who owns the item.
+        item_id: The id of the item to delete.
+
+    Raises:
+        NotFoundError: If the user has no item with that id, which includes
+            another user's item.
+        InUseError: If a transaction line uses one of the item's sizes.
+    """
+    if not item_repo.delete(user_id, item_id):
+        raise NotFoundError
+
+
 def _with_details(
     item_repo: ItemRepository,
     item_category_repo: ItemCategoryRepository,
