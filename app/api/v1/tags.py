@@ -67,7 +67,7 @@ def list_tags(
     summary="Create a tag",
     description="Create a tag for the current user.",
     responses={
-        201: {
+        status.HTTP_201_CREATED: {
             "model": TagResponse,
             "description": "The new tag",
             "headers": {
@@ -77,7 +77,7 @@ def list_tags(
                 }
             },
         },
-        409: documented_problem(
+        status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has a tag with this name, ignoring case;"
             " `existing` names it",
             TagNameConflictProblem,
@@ -125,7 +125,7 @@ def create_tag(
     summary="Get a tag",
     description="Return one of the current user's tags.",
     response_description="The tag",
-    responses={404: TAG_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: TAG_NOT_FOUND},
 )
 def get_tag(
     tag_id: TagIdPath, tag_repo: TagRepositoryDep, user: CurrentUserDep
@@ -150,8 +150,8 @@ def get_tag(
     description="Update the entire tag, one of the current user's tags.",
     response_description="The updated tag",
     responses={
-        404: TAG_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: TAG_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has another tag with this name, ignoring"
             " case; `existing` names it",
             TagNameConflictProblem,
@@ -194,7 +194,7 @@ def update_tag(
     description="Delete one of the current user's tags, which removes it from"
     " the items it's on.",
     response_description="The tag was deleted",
-    responses={404: TAG_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: TAG_NOT_FOUND},
 )
 def delete_tag(
     tag_id: TagIdPath, tag_repo: TagRepositoryDep, user: CurrentUserDep

@@ -88,7 +88,7 @@ def list_items(
     description="Create an active item for the current user, in one of their"
     " active item categories, with the sizes and tags it lists.",
     responses={
-        201: {
+        status.HTTP_201_CREATED: {
             "model": ItemResponse,
             "description": "The new item",
             "headers": {
@@ -98,7 +98,7 @@ def list_items(
                 }
             },
         },
-        409: documented_problem(
+        status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has an item with this name, ignoring case,"
             " archived or not; `existing` names it and `itemCategory` its item"
             " category",
@@ -165,7 +165,7 @@ def create_item(
     summary="Get an item",
     description="Return one of the current user's items, archived or not.",
     response_description="The item",
-    responses={404: ITEM_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: ITEM_NOT_FOUND},
 )
 def get_item(
     item_id: ItemIdPath,
@@ -197,8 +197,8 @@ def get_item(
     " endpoints.",
     response_description="The updated item",
     responses={
-        404: ITEM_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: ITEM_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "The item is archived (`/problems/archived`), or the current user"
             " already has another item with this name, ignoring case, archived or"
             " not (`/problems/name-conflict`, with `existing` naming it and"
@@ -264,8 +264,8 @@ def update_item(
     " archived ones included, can't be deleted; archive it instead.",
     response_description="The item was deleted",
     responses={
-        404: ITEM_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: ITEM_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "A transaction uses one of the item's sizes"
             " (`/problems/in-use/transaction`), so it can't be deleted; archive it"
             " instead"
@@ -295,7 +295,7 @@ def delete_item(
     " of its sizes, so its `archivedAt` keeps its first value and the request is"
     " safe to repeat.",
     response_description="The archived item",
-    responses={404: ITEM_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: ITEM_NOT_FOUND},
 )
 def archive_item(
     item_id: ItemIdPath,
@@ -329,8 +329,8 @@ def archive_item(
     " an active item changes nothing, so the request is safe to repeat.",
     response_description="The active item",
     responses={
-        404: ITEM_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: ITEM_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "The item's item category is archived, so the item can't be"
             " unarchived; `itemCategory` names it",
             ItemParentArchivedProblem,
@@ -379,7 +379,7 @@ def unarchive_item(
     " archived item has only archived sizes, so list them with `archived` set to"
     " `true` or `all`. The list isn't paged.",
     response_description="The item's sizes",
-    responses={404: ITEM_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: ITEM_NOT_FOUND},
 )
 def list_item_sizes(
     item_id: ItemIdPath,

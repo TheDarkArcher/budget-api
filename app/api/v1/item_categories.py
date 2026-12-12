@@ -90,7 +90,7 @@ def list_item_categories(
     description="Create an active item category for the current user, linked to"
     " the transaction categories it lists.",
     responses={
-        201: {
+        status.HTTP_201_CREATED: {
             "model": ItemCategoryResponse,
             "description": "The new item category",
             "headers": {
@@ -100,7 +100,7 @@ def list_item_categories(
                 }
             },
         },
-        409: documented_problem(
+        status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has an item category with this name,"
             " ignoring case, archived or not; `existing` names it",
             ItemCategoryNameConflictProblem,
@@ -164,7 +164,7 @@ def create_item_category(
     summary="Get an item category",
     description="Return one of the current user's item categories, archived or not.",
     response_description="The item category",
-    responses={404: ITEM_CATEGORY_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: ITEM_CATEGORY_NOT_FOUND},
 )
 def get_item_category(
     category_id: ItemCategoryIdPath,
@@ -196,8 +196,8 @@ def get_item_category(
     " or unarchive an item category with its own endpoints.",
     response_description="The updated item category",
     responses={
-        404: ITEM_CATEGORY_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: ITEM_CATEGORY_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "The item category is archived (`/problems/archived`), or the current"
             " user already has another item category with this name, ignoring"
             " case, archived or not (`/problems/name-conflict`, with `existing`"
@@ -258,8 +258,8 @@ def update_item_category(
     " an item uses, archived or not, can't be deleted; archive it instead.",
     response_description="The item category was deleted",
     responses={
-        404: ITEM_CATEGORY_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: ITEM_CATEGORY_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "An item uses the item category, archived or not"
             " (`/problems/in-use/item`), so it can't be deleted; archive it"
             " instead. `GET /items?itemCategoryId=` with `archived=all` lists the"
@@ -293,7 +293,7 @@ def delete_item_category(
     " changes nothing and archives none of its items, so its `archivedAt` keeps"
     " its first value and the request is safe to repeat.",
     response_description="The archived item category",
-    responses={404: ITEM_CATEGORY_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: ITEM_CATEGORY_NOT_FOUND},
 )
 def archive_item_category(
     category_id: ItemCategoryIdPath,
@@ -329,7 +329,7 @@ def archive_item_category(
     " update links another. Unarchiving an active item category changes nothing,"
     " so the request is safe to repeat.",
     response_description="The active item category",
-    responses={404: ITEM_CATEGORY_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: ITEM_CATEGORY_NOT_FOUND},
 )
 def unarchive_item_category(
     category_id: ItemCategoryIdPath,
