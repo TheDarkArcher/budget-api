@@ -582,7 +582,7 @@ def test_size_units_are_a_fixed_case_sensitive_list(
         errors.InvalidTextRepresentation,
         tstring(t"""
             INSERT INTO item_sizes (item_id, size_value, size_unit)
-            VALUES ({alice.item}, 1, CAST({unit} AS size_unit))
+            VALUES ({alice.item}, 1, {unit}::size_unit)
         """),
     )
 

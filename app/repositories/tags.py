@@ -180,7 +180,7 @@ class SQLTagRepository(TagRepository):
         invalid = self._connection.execute(
             tstring(t"""
                 SELECT requested_id
-                FROM unnest(CAST({ids} AS uuid[])) AS requested_id
+                FROM unnest({ids}::uuid[]) AS requested_id
                 WHERE NOT EXISTS (
                     SELECT FROM tags
                     WHERE tags.id = requested_id AND tags.user_id = {user_id}
