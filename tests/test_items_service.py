@@ -46,6 +46,7 @@ from app.services.items import (
     create_item,
     delete_item,
     get_item,
+    list_item_sizes,
     list_items,
     unarchive_item,
     update_item,
@@ -767,3 +768,33 @@ def test_delete_item_raises_not_found_for_another_users_item(
     with pytest.raises(NotFoundError):
         delete_item(fake_item_repo, USER_ID, item.id)
     assert fake_database.items == {item.id: Owned(OTHER_USER_ID, item)}
+
+
+# ==================
+# |   List sizes   |
+# ==================
+
+
+def test_list_item_sizes_returns_the_repositorys_sizes_for_the_filter(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    drinks: ItemCategory,
+) -> None:
+    item = fake_database.add_item(drinks, "Milk")
+    two_litres = fake_database.add_size(item, Decimal(2), SizeUnit.L)
+    one_litre = fake_database.add_size(
+        item, Decimal(1), SizeUnit.L, archived_at=ARCHIVED_AT
+    )
+    sizes = list_item_sizes(fake_item_repo, USER_ID, item.id, ArchivedFilter.ALL)
+    assert sizes == (one_litre, two_litres)
+    assert fake_item_repo.sizes_filter == ArchivedFilter.ALL
+
+
+def test_list_item_sizes_raises_not_found_for_another_users_item(
+    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository
+) -> None:
+    category = fake_database.add_item_category("Drinks", OTHER_USER_ID)
+    item = fake_database.add_item(category, "Milk", OTHER_USER_ID)
+    fake_database.add_size(item, Decimal(2), SizeUnit.L)
+    with pytest.raises(NotFoundError):
+        list_item_sizes(fake_item_repo, USER_ID, item.id, ArchivedFilter.FALSE)

@@ -1117,6 +1117,81 @@
         }
       }
     },
+    "/api/v1/items/{itemId}/sizes": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "List item sizes",
+        "description": "Return the sizes of one of the current user's items, whether the item is archived or not, listing only its active sizes by default. An archived item has only archived sizes, so list them with `archived` set to `true` or `all`. The list isn't paged.",
+        "operationId": "listItemSizes",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Itemid"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ArchivedFilter",
+              "description": "Whether to list active sizes (`false`), archived sizes (`true`) or both (`all`).",
+              "default": "false"
+            },
+            "description": "Whether to list active sizes (`false`), archived sizes (`true`) or both (`all`)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item's sizes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemSizeList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current user is not authorised",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The current user has no item with this id, or the id is malformed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payees": {
       "get": {
         "tags": [
@@ -3179,6 +3254,24 @@
         ],
         "title": "ItemResponse",
         "description": "An item, as the API returns it."
+      },
+      "ItemSizeList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ItemSizeResponse"
+            },
+            "type": "array",
+            "title": "Data",
+            "description": "The sizes, ordered by unit, in the order the unit list gives, then by value."
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ItemSizeList",
+        "description": "An item's sizes, as the API lists them, without paging."
       },
       "ItemSizeResponse": {
         "properties": {

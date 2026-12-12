@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import Connection, Row, TextClause, text, tstring
@@ -18,7 +18,7 @@ from app.domain.items import (
     Size,
     SizeUnit,
 )
-from app.domain.lists import RecordPage, SortOrder
+from app.domain.lists import ArchivedFilter, RecordPage, SortOrder
 from app.domain.references import Reference
 from app.domain.tags import Tag
 from app.repositories.sql_errors import translate_sql_constraint_errors
@@ -150,6 +150,22 @@ class ItemRepository(ABC):
         Args:
             user_id: The id of the user who owns the item.
             item_id: The id of the item.
+
+        Returns:
+            The sizes, ordered by unit, in the unit list's order, then value.
+            Empty if the user has no item with that id.
+        """
+
+    @abstractmethod
+    def list_sizes(
+        self, user_id: UUID, item_id: UUID, archived: ArchivedFilter
+    ) -> tuple[ItemSize, ...]:
+        """List the sizes of one of a user's items, active, archived or both.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+            archived: Whether to list active sizes, archived sizes or both.
 
         Returns:
             The sizes, ordered by unit, in the unit list's order, then value.
@@ -504,8 +520,7 @@ class SQLItemRepository(ItemRepository):
         """Find the sizes of one of a user's items that apply to it.
 
         Those are an active item's active sizes, or an archived item's sizes
-        archived with it. Sizes have no owner of their own, so they're scoped
-        to the user through their item.
+        archived with it.
 
         Args:
             user_id: The id of the user who owns the item.
@@ -515,30 +530,23 @@ class SQLItemRepository(ItemRepository):
             The sizes, ordered by unit, in the unit list's order, then value.
             Empty if the user has no item with that id.
         """
-        rows = self._connection.execute(
-            tstring(t"""
-                SELECT
-                    item_sizes.id,
-                    item_sizes.size_value,
-                    item_sizes.size_unit,
-                    item_sizes.archived_at
-                FROM item_sizes
-                    JOIN items ON item_sizes.item_id = items.id
-                WHERE items.user_id = {user_id}
-                    AND items.id = {item_id}
-                    AND item_sizes.archived_at IS NOT DISTINCT FROM items.archived_at
-                ORDER BY item_sizes.size_unit, item_sizes.size_value
-            """)
-        )
-        return tuple(
-            ItemSize(
-                id=row.id,
-                value=row.size_value,
-                unit=SizeUnit(row.size_unit),
-                archived_at=row.archived_at,
-            )
-            for row in rows
-        )
+        return self._select_sizes(user_id, item_id, "current")
+
+    def list_sizes(
+        self, user_id: UUID, item_id: UUID, archived: ArchivedFilter
+    ) -> tuple[ItemSize, ...]:
+        """List the sizes of one of a user's items, active, archived or both.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+            archived: Whether to list active sizes, archived sizes or both.
+
+        Returns:
+            The sizes, ordered by unit, in the unit list's order, then value.
+            Empty if the user has no item with that id.
+        """
+        return self._select_sizes(user_id, item_id, archived)
 
     def linked_tags(self, user_id: UUID, item_id: UUID) -> tuple[Tag, ...]:
         """Find the tags of one of a user's items.
@@ -911,6 +919,60 @@ class SQLItemRepository(ItemRepository):
         ).first()
         if row is None:
             raise InvalidReferenceError(frozenset({item_category_id}))
+
+    def _select_sizes(
+        self,
+        user_id: UUID,
+        item_id: UUID,
+        archived: ArchivedFilter | Literal["current"],
+    ) -> tuple[ItemSize, ...]:
+        """Find the sizes of one of a user's items, chosen by their archive state.
+
+        Sizes have no owner of their own, so they're scoped to the user through
+        their item.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+            archived: Which sizes to find: active ones, archived ones, both, or
+                with ``"current"`` those that apply to the item, which are an
+                active item's active sizes or an archived item's sizes archived
+                with it.
+
+        Returns:
+            The sizes, ordered by unit, in the unit list's order, then value.
+            Empty if the user has no item with that id.
+        """
+        rows = self._connection.execute(
+            tstring(t"""
+                SELECT
+                    item_sizes.id,
+                    item_sizes.size_value,
+                    item_sizes.size_unit,
+                    item_sizes.archived_at
+                FROM item_sizes
+                    JOIN items ON item_sizes.item_id = items.id
+                WHERE items.user_id = {user_id}
+                    AND items.id = {item_id}
+                    AND CASE {archived}
+                        WHEN 'false' THEN item_sizes.archived_at IS NULL
+                        WHEN 'true' THEN item_sizes.archived_at IS NOT NULL
+                        WHEN 'all' THEN true
+                        WHEN 'current' THEN item_sizes.archived_at
+                            IS NOT DISTINCT FROM items.archived_at
+                    END
+                ORDER BY item_sizes.size_unit, item_sizes.size_value
+            """)
+        )
+        return tuple(
+            ItemSize(
+                id=row.id,
+                value=row.size_value,
+                unit=SizeUnit(row.size_unit),
+                archived_at=row.archived_at,
+            )
+            for row in rows
+        )
 
     def _item(self, row: Row[tuple[UUID, str, UUID, datetime | None]]) -> Item:
         """Build an item from a row of the ``items`` table.

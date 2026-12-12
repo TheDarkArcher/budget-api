@@ -14,11 +14,12 @@ from app.core.errors import (
 from app.domain.items import (
     Item,
     ItemCriteria,
+    ItemSize,
     ItemWithCategory,
     ItemWithDetails,
     Size,
 )
-from app.domain.lists import RecordPage
+from app.domain.lists import ArchivedFilter, RecordPage
 from app.domain.references import Reference
 from app.repositories.item_categories import ItemCategoryRepository
 from app.repositories.items import ItemRepository
@@ -304,6 +305,29 @@ def delete_item(item_repo: ItemRepository, user_id: UUID, item_id: UUID) -> None
     """
     if not item_repo.delete(user_id, item_id):
         raise NotFoundError
+
+
+def list_item_sizes(
+    item_repo: ItemRepository, user_id: UUID, item_id: UUID, archived: ArchivedFilter
+) -> tuple[ItemSize, ...]:
+    """List the sizes of one of a user's items, archived or not.
+
+    Args:
+        item_repo: The repository the item and its sizes are stored in.
+        user_id: The id of the user who owns the item.
+        item_id: The id of the item.
+        archived: Whether to list active sizes, archived sizes or both.
+
+    Returns:
+        The sizes, ordered by unit, in the unit list's order, then value.
+
+    Raises:
+        NotFoundError: If the user has no item with that id, which includes
+            another user's item.
+    """
+    if item_repo.get(user_id, item_id) is None:
+        raise NotFoundError
+    return item_repo.list_sizes(user_id, item_id, archived)
 
 
 def _with_details(

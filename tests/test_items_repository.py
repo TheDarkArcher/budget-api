@@ -31,6 +31,7 @@ from sqlalchemy import Connection, Engine, tstring
 
 from app.core.errors import InvalidReferenceError
 from app.domain.items import ItemSize, Size, SizeUnit
+from app.domain.lists import ArchivedFilter
 from app.repositories.item_categories import SQLItemCategoryRepository
 from app.repositories.items import SQLItemRepository
 from app.services import item_categories, items
@@ -393,6 +394,27 @@ def test_current_sizes_are_ordered_by_unit_then_value(
         ItemSize(half_litre, Decimal(500), SizeUnit.ML, None),
         ItemSize(two_litres, Decimal(2), SizeUnit.L, None),
         ItemSize(ten_litres, Decimal(10), SizeUnit.L, None),
+    )
+
+
+# ==================
+# |   List sizes   |
+# ==================
+
+
+def test_list_sizes_are_ordered_by_unit_then_value(
+    connection: Connection, item_repo: SQLItemRepository, drinks: UUID, dummy_user: UUID
+) -> None:
+    item_id = add_item(connection, dummy_user, drinks, "Milk")
+    ten_litres = add_size(connection, item_id, "10", "L", archived=True)
+    two_litres = add_size(connection, item_id, "2", "L")
+    half_litre = add_size(connection, item_id, "500", "mL", archived=True)
+    sizes = item_repo.list_sizes(dummy_user, item_id, ArchivedFilter.ALL)
+    # mL comes before L in the unit list, and 2 before 10 as numbers.
+    assert sizes == (
+        ItemSize(half_litre, Decimal(500), SizeUnit.ML, ARCHIVED_AT),
+        ItemSize(two_litres, Decimal(2), SizeUnit.L, None),
+        ItemSize(ten_litres, Decimal(10), SizeUnit.L, ARCHIVED_AT),
     )
 
 

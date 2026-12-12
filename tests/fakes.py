@@ -19,7 +19,12 @@ from app.domain.items import (
     Size,
     SizeUnit,
 )
-from app.domain.lists import LookupResourceCriteria, NameSort, RecordPage
+from app.domain.lists import (
+    ArchivedFilter,
+    LookupResourceCriteria,
+    NameSort,
+    RecordPage,
+)
 from app.domain.payees import Payee
 from app.domain.references import Reference
 from app.domain.tags import Tag
@@ -590,12 +595,14 @@ class FakeItemRepository(ItemRepository):
     in the unit list's order, then value, and tags by name, ignoring case, then id.
     Archives and unarchives a category's items and their sizes, and deletes an item
     with its sizes and tag links, as the database does. Lists every one of the user's
-    items on one page, recording the criteria it was given rather than applying them.
+    items on one page, and every one of an item's sizes, recording the criteria or
+    filter it was given rather than applying them.
     """
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
         self.list_criteria: ItemCriteria | None = None
+        self.sizes_filter: ArchivedFilter | None = None
 
     def create(self, user_id: UUID, name: str, item_category_id: UUID) -> Item:
         self._check_item_category(user_id, item_category_id)
@@ -662,16 +669,20 @@ class FakeItemRepository(ItemRepository):
         item = self.get(user_id, item_id)
         if item is None:
             return ()
-        units = list(SizeUnit)
-        return tuple(
-            sorted(
-                (
-                    size
-                    for owner, size in self.database.sizes.values()
-                    if owner == item_id and size.archived_at == item.archived_at
-                ),
-                key=lambda size: (units.index(size.unit), size.value),
-            )
+        return self._sorted_sizes(
+            size
+            for owner, size in self.database.sizes.values()
+            if owner == item_id and size.archived_at == item.archived_at
+        )
+
+    def list_sizes(
+        self, user_id: UUID, item_id: UUID, archived: ArchivedFilter
+    ) -> tuple[ItemSize, ...]:
+        self.sizes_filter = archived
+        if self.get(user_id, item_id) is None:
+            return ()
+        return self._sorted_sizes(
+            size for owner, size in self.database.sizes.values() if owner == item_id
         )
 
     def linked_tags(self, user_id: UUID, item_id: UUID) -> tuple[Tag, ...]:
@@ -767,6 +778,13 @@ class FakeItemRepository(ItemRepository):
         )
         if owner != user_id or category is None or category.archived_at is not None:
             raise InvalidReferenceError(frozenset({item_category_id}))
+
+    @staticmethod
+    def _sorted_sizes(sizes: Iterable[ItemSize]) -> tuple[ItemSize, ...]:
+        units = list(SizeUnit)
+        return tuple(
+            sorted(sizes, key=lambda size: (units.index(size.unit), size.value))
+        )
 
     def _move_size_archive_times(
         self,
