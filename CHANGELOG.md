@@ -117,6 +117,41 @@ Breaking changes are listed under their own **Breaking** heading.
   an item category that an item uses, archived or not, returns
   `/problems/in-use/item`; deleting any other removes its links to transaction
   categories.
+- Item endpoints under `/api/v1/items`: list, create, get, update (`PUT`),
+  delete, archive and unarchive, each scoped to the current user, so another
+  user's item returns 404. Create and update take `itemCategoryId`, `sizes`,
+  at least one, and optional `tagIds`; neither list may repeat an entry. An
+  unknown, another user's or archived item category, or an unknown or another
+  user's tag, returns a `/problems/invalid-reference` problem with an `errors`
+  entry pointing at each one. A size is a `value`, a positive string of at
+  most 12 digits, 2 of them decimal places, and a `unit`: `g`, `kg`, `mL`,
+  `L`, `each`, `unit` or `pack`. Values are matched as numbers and returned
+  without trailing zeros, so `"500.00"` comes back as `"500"`. Responses carry
+  the item category as `itemCategory`, the active sizes, or for an archived
+  item the sizes archived with it, ordered by unit then value, and the tags as
+  `{id, name}`, while list rows hold only `id`, `name`, `archivedAt` and
+  `itemCategory`. The list sorts by `name` or `itemCategory` and takes
+  `itemCategoryId`, `transactionCategoryId` and a repeatable `tagId` filter.
+  Item names are unique per user, ignoring case and including archived items;
+  a clashing name returns a `/problems/name-conflict` problem whose `existing`
+  member names the item that has it and whose `itemCategory` member names that
+  item's item category. An update replaces the item's tags, adds new sizes,
+  unarchives a size that matches an archived one, and deletes a size it leaves
+  out, or archives it if a transaction uses it. Updating an archived item
+  returns `/problems/archived`. Archiving an item also archives its active
+  sizes, and unarchiving it restores the ones archived with it; unarchiving an
+  item whose item category is archived returns
+  `/problems/parent-archived/item-category`, whose `itemCategory` member names
+  that item category. Archiving an archived item, or unarchiving an active
+  one, changes nothing, so either request is safe to repeat. Deleting an item
+  that a transaction uses, through any of its sizes, returns
+  `/problems/in-use/transaction`; deleting any other removes its sizes and
+  tags.
+- `GET /api/v1/items/{itemId}/sizes`, which lists the sizes of one of the
+  current user's items, so another user's item returns 404. The sizes come
+  with their `archivedAt` under `data`, not paged, ordered by unit then
+  value, and the endpoint takes `archived` (`false`, `true` or `all`,
+  default `false`).
 - Paged lists: list endpoints take `page` and `pageSize` (1 to 200, default
   25) and return `data` with `page`, `pageSize`, `totalItems` and
   `totalPages`. Lookup lists also take `q` to search names, `sort` and
