@@ -252,6 +252,37 @@ def update_item(
     return ItemResponse.from_item(item)
 
 
+@router.delete(
+    "/{itemId}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="deleteItem",
+    summary="Delete an item",
+    description="Delete one of the current user's items, archived or not, with its"
+    " sizes and tags. An item that a transaction uses, through any of its sizes,"
+    " archived ones included, can't be deleted; archive it instead.",
+    response_description="The item was deleted",
+    responses={
+        404: ITEM_NOT_FOUND,
+        409: documented_problem(
+            "A transaction uses one of the item's sizes"
+            " (`/problems/in-use/transaction`), so it can't be deleted; archive it"
+            " instead"
+        ),
+    },
+)
+def delete_item(
+    item_id: ItemIdPath, item_repo: ItemRepositoryDep, user: CurrentUserDep
+) -> None:
+    """Delete one of the current user's items, archived or not, with its sizes and tags.
+
+    Args:
+        item_id: The id of the item to delete.
+        item_repo: The repository the item is stored in.
+        user: The current user.
+    """
+    items.delete_item(item_repo, user.id, item_id)
+
+
 @router.post(
     "/{itemId}/archive",
     operation_id="archiveItem",

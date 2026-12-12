@@ -239,6 +239,22 @@ class ItemRepository(ABC):
         """
 
     @abstractmethod
+    def delete(self, user_id: UUID, item_id: UUID) -> bool:
+        """Delete one of a user's items, archived or not, with its sizes and tags.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to delete.
+
+        Returns:
+            Whether the item was deleted, which it isn't if the user has no item
+            with that id.
+
+        Raises:
+            InUseError: If a transaction line uses one of the item's sizes.
+        """
+
+    @abstractmethod
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
     ) -> None:
@@ -746,6 +762,33 @@ class SQLItemRepository(ItemRepository):
                     AND item_sizes.archived_at = {archived_at}
             """)
         )
+
+    def delete(self, user_id: UUID, item_id: UUID) -> bool:
+        """Delete one of a user's items, archived or not, with its sizes and tags.
+
+        The database removes the sizes and tag links with the item, and refuses
+        to remove a size a transaction line uses.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to delete.
+
+        Returns:
+            Whether the item was deleted, which it isn't if the user has no item
+            with that id.
+
+        Raises:
+            InUseError: If a transaction line uses one of the item's sizes.
+        """
+        with translate_sql_constraint_errors(self._connection):
+            row = self._connection.execute(
+                tstring(t"""
+                    DELETE FROM items
+                    WHERE user_id = {user_id} AND id = {item_id}
+                    RETURNING id
+                """)
+            ).first()
+        return row is not None
 
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
