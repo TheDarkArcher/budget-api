@@ -272,6 +272,16 @@ class ItemReference(Reference):
         return cls(id=item.id, name=item.name, archived_at=item.archived_at)
 
 
+class ItemParentArchivedProblem(
+    Problem[Literal["/problems/parent-archived/item-category"]]
+):
+    """A `/problems/parent-archived/item-category` problem for an item."""
+
+    item_category: ItemCategoryReference = Field(
+        description="The item's item category, which is archived."
+    )
+
+
 class ItemNameConflictProblem(Problem[Literal["/problems/name-conflict"]]):
     """A `/problems/name-conflict` problem for an item's name."""
 

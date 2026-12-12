@@ -19,6 +19,7 @@ from app.api.problems import (
     INVALID_REFERENCE,
     INVALID_REFERENCE_DETAIL,
     NAME_CONFLICT,
+    PARENT_ARCHIVED_ITEM_CATEGORY,
     ProblemError,
 )
 from app.api.routing import SingleValueRoute
@@ -30,6 +31,7 @@ from app.schemas.items import (
     ItemNameConflictProblem,
     ItemPage,
     ItemParameters,
+    ItemParentArchivedProblem,
     ItemReference,
     ItemResponse,
     ItemUpdateRequest,
@@ -247,6 +249,91 @@ def update_item(
         ) from error
     except items.ItemNameConflictError as error:
         raise _name_conflict_problem(error) from error
+    return ItemResponse.from_item(item)
+
+
+@router.post(
+    "/{itemId}/archive",
+    operation_id="archiveItem",
+    summary="Archive an item",
+    description="Archive one of the current user's items, which hides it from"
+    " lists by default. Its active sizes are archived with it, with the same"
+    " `archivedAt`. Archiving an archived item changes nothing and archives none"
+    " of its sizes, so its `archivedAt` keeps its first value and the request is"
+    " safe to repeat.",
+    response_description="The archived item",
+    responses={404: ITEM_NOT_FOUND},
+)
+def archive_item(
+    item_id: ItemIdPath,
+    item_repo: ItemRepositoryDep,
+    item_category_repo: ItemCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemResponse:
+    """Archive one of the current user's items, with its active sizes.
+
+    Args:
+        item_id: The id of the item to archive.
+        item_repo: The repository the item is stored in.
+        item_category_repo: The repository to look its item category up in.
+        user: The current user.
+
+    Returns:
+        The archived item.
+    """
+    item = items.archive_item(item_repo, item_category_repo, user.id, item_id)
+    return ItemResponse.from_item(item)
+
+
+@router.post(
+    "/{itemId}/unarchive",
+    operation_id="unarchiveItem",
+    summary="Unarchive an item",
+    description="Unarchive one of the current user's items, along with the sizes"
+    " archived with it. Sizes archived on their own stay archived. An item can't"
+    " be unarchived while its item category is archived; unarchive the item"
+    " category instead, which unarchives the items archived with it. Unarchiving"
+    " an active item changes nothing, so the request is safe to repeat.",
+    response_description="The active item",
+    responses={
+        404: ITEM_NOT_FOUND,
+        409: documented_problem(
+            "The item's item category is archived, so the item can't be"
+            " unarchived; `itemCategory` names it",
+            ItemParentArchivedProblem,
+        ),
+    },
+)
+def unarchive_item(
+    item_id: ItemIdPath,
+    item_repo: ItemRepositoryDep,
+    item_category_repo: ItemCategoryRepositoryDep,
+    user: CurrentUserDep,
+) -> ItemResponse:
+    """Unarchive one of the current user's items, restoring its sizes.
+
+    Args:
+        item_id: The id of the item to unarchive.
+        item_repo: The repository the item is stored in.
+        item_category_repo: The repository to look its item category up in.
+        user: The current user.
+
+    Returns:
+        The active item.
+
+    Raises:
+        ProblemError: A parent archived problem, if the item's item category is
+            archived.
+    """
+    try:
+        item = items.unarchive_item(item_repo, item_category_repo, user.id, item_id)
+    except items.ItemParentArchivedError as error:
+        raise ProblemError(
+            PARENT_ARCHIVED_ITEM_CATEGORY,
+            f"The item category '{error.item_category.name}' is archived;"
+            " unarchive it before the item.",
+            item_category=ItemCategoryReference.from_reference(error.item_category),
+        ) from error
     return ItemResponse.from_item(item)
 
 

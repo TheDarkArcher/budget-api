@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from constants import ARCHIVED_AT
+from constants import ARCHIVED_AT, EARLIER
 from records import (
     ITEM_SIZES,
     ITEMS,
@@ -18,6 +18,7 @@ from records import (
     add_size,
     add_tag,
     add_transaction,
+    archive_item,
     archive_item_category,
     archive_size,
     item_size_rows,
@@ -32,7 +33,7 @@ from app.core.errors import InvalidReferenceError
 from app.domain.items import ItemSize, Size, SizeUnit
 from app.repositories.item_categories import SQLItemCategoryRepository
 from app.repositories.items import SQLItemRepository
-from app.services import item_categories
+from app.services import item_categories, items
 
 # ============================
 # |   Helpers and fixtures   |
@@ -68,6 +69,11 @@ def archive_item_category_and_its_items(
 def move_item(engine: Engine, user: UUID, item: UUID, item_category: UUID) -> None:
     with engine.begin() as connection:
         SQLItemRepository(connection).update(user, item, "Milk", item_category)
+
+
+def unarchive(engine: Engine, user: UUID, item: UUID) -> None:
+    with engine.begin() as connection:
+        SQLItemRepository(connection).unarchive(user, item)
 
 
 def item_tag_rows(connection: Connection, item: UUID) -> set[tuple[Any, ...]]:
@@ -388,3 +394,175 @@ def test_current_sizes_are_ordered_by_unit_then_value(
         ItemSize(two_litres, Decimal(2), SizeUnit.L, None),
         ItemSize(ten_litres, Decimal(10), SizeUnit.L, None),
     )
+
+
+# =============================
+# |   Archive and unarchive   |
+# =============================
+
+
+def test_archive_sizes_archives_the_active_sizes_at_the_time_given(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    milk: UUID,
+    two_litres: UUID,
+    dummy_user: UUID,
+) -> None:
+    half_litre = add_size(connection, milk, "500", "mL")
+    archive_size(connection, half_litre, EARLIER)
+    archive_item(connection, milk)
+    item_repo.archive_sizes(dummy_user, milk, ARCHIVED_AT)
+    assert item_size_rows(connection, milk) == {
+        (two_litres, ARCHIVED_AT),
+        (half_litre, EARLIER),
+    }
+
+
+def test_archive_sizes_leaves_another_users_item_unchanged(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    alice: World,
+    dummy_user: UUID,
+) -> None:
+    item_repo.archive_sizes(dummy_user, alice.item, ARCHIVED_AT)
+    assert item_size_rows(connection, alice.item) == {(alice.item_size, None)}
+
+
+def test_unarchive_sizes_restores_only_the_sizes_archived_at_the_time_given(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    milk: UUID,
+    two_litres: UUID,
+    dummy_user: UUID,
+) -> None:
+    half_litre = add_size(connection, milk, "500", "mL")
+    archive_size(connection, half_litre, EARLIER)
+    archive_size(connection, two_litres)
+    item_repo.unarchive_sizes(dummy_user, milk, ARCHIVED_AT)
+    assert item_size_rows(connection, milk) == {
+        (two_litres, None),
+        (half_litre, EARLIER),
+    }
+
+
+def test_unarchive_sizes_leaves_another_users_item_unchanged(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    alice: World,
+    dummy_user: UUID,
+) -> None:
+    archive_size(connection, alice.item_size)
+    archive_item(connection, alice.item)
+    item_repo.unarchive_sizes(dummy_user, alice.item, ARCHIVED_AT)
+    assert item_size_rows(connection, alice.item) == {(alice.item_size, ARCHIVED_AT)}
+
+
+def test_unarchive_leaves_an_item_archived_while_its_item_category_is_archived(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    drinks: UUID,
+    milk: UUID,
+    two_litres: UUID,
+    dummy_user: UUID,
+) -> None:
+    archive_size(connection, two_litres)
+    archive_item(connection, milk)
+    archive_item_category(connection, drinks)
+    unarchived = item_repo.unarchive(dummy_user, milk)
+    assert unarchived is None
+    assert table_archive_time(ITEMS, connection, milk) == ARCHIVED_AT
+
+
+def test_unarchive_leaves_an_item_archived_if_its_category_is_archived_concurrently(
+    engine: Engine, carol: World
+) -> None:
+    # The item is unarchived while its item category's archive isn't committed
+    # yet, so it must wait and then see the item category as archived, rather
+    # than unarchive the item into it.
+    with engine.begin() as setup:
+        archive_size(setup, carol.item_size)
+        archive_item(setup, carol.item)
+    # The executor comes first so that, on a failure, the connections close
+    # and release the archive's lock before the executor waits for the item.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as archiver,
+        engine.connect() as watcher,
+    ):
+        archive_item_category(archiver, carol.item_category)
+        unarchiving = executor.submit(unarchive, engine, carol.user, carol.item)
+        wait_until_blocked(watcher, "%items%")
+        archiver.commit()
+        unarchiving.result(timeout=10)
+        assert table_archive_time(ITEMS, watcher, carol.item) == ARCHIVED_AT
+
+
+def test_an_item_category_archived_while_an_item_is_unarchived_archives_the_item(
+    engine: Engine, carol: World
+) -> None:
+    # The item category is archived while the item's unarchive isn't committed
+    # yet, so the archive must wait and then archive the item and its sizes
+    # with the item category, rather than miss the restored sizes.
+    with engine.begin() as setup:
+        archive_size(setup, carol.item_size)
+        archive_item(setup, carol.item)
+    # The executor comes first so that, on a failure, the connections close
+    # and release the unarchive's locks before the executor waits for the archive.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as unarchiver,
+        engine.connect() as watcher,
+    ):
+        items.unarchive_item(
+            SQLItemRepository(unarchiver),
+            SQLItemCategoryRepository(unarchiver),
+            carol.user,
+            carol.item,
+        )
+        archiving = executor.submit(
+            archive_item_category_and_its_items,
+            engine,
+            carol.user,
+            carol.item_category,
+        )
+        wait_until_blocked(watcher, "%item_categories%")
+        unarchiver.commit()
+        archiving.result(timeout=10)
+        archived_at = table_archive_time(ITEMS, watcher, carol.item)
+        assert archived_at is not None
+        assert item_size_rows(watcher, carol.item) == {(carol.item_size, archived_at)}
+
+
+def test_archive_keeps_its_archive_time_if_its_item_category_is_archived_concurrently(
+    engine: Engine, carol: World
+) -> None:
+    # The item category is archived while the item's archive isn't committed
+    # yet, so the item category's archive must wait for it, rather than both
+    # holding locks the other is waiting for.
+    # The executor comes first so that, on a failure, the connections close
+    # and release the item's locks before the executor waits for the archive.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as archiver,
+        engine.connect() as watcher,
+    ):
+        archived = items.archive_item(
+            SQLItemRepository(archiver),
+            SQLItemCategoryRepository(archiver),
+            carol.user,
+            carol.item,
+        )
+        expected_archived_at = archived.item.archived_at
+        archiving_category = executor.submit(
+            archive_item_category_and_its_items,
+            engine,
+            carol.user,
+            carol.item_category,
+        )
+        wait_until_blocked(watcher, "%item_categories%")
+        archiver.commit()
+        archiving_category.result(timeout=10)
+        assert table_archive_time(ITEMS, watcher, carol.item) == expected_archived_at
+        assert item_size_rows(watcher, carol.item) == {
+            (carol.item_size, expected_archived_at)
+        }

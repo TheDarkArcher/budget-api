@@ -585,11 +585,12 @@ class FakeItemRepository(ItemRepository):
     Refuses an item category that isn't one of the user's active ones, a name the
     user already has, ignoring case, and any change to an archived item, as the
     database does. Deletes the active sizes it removes, as it keeps no transaction
-    lines that could use them. Orders sizes by unit, in the unit list's order, then
-    value, and tags by name, ignoring case, then id. Archives and unarchives a
-    category's items and their sizes as the database does. Lists every one of the
-    user's items on one page, recording the criteria it was given rather than
-    applying them.
+    lines that could use them. Archives items at the database's ``now``, and
+    unarchives an item only while its item category is active. Orders sizes by unit,
+    in the unit list's order, then value, and tags by name, ignoring case, then id.
+    Archives and unarchives a category's items and their sizes as the database does.
+    Lists every one of the user's items on one page, recording the criteria it was
+    given rather than applying them.
     """
 
     def __init__(self, database: FakeDatabase) -> None:
@@ -707,6 +708,35 @@ class FakeItemRepository(ItemRepository):
         ]
         return RecordPage(items, len(items))
 
+    def archive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
+        item = self.get(user_id, item_id)
+        if item is None or item.archived_at is not None:
+            return None
+        archived = replace(item, archived_at=self.database.now)
+        self.database.items[item_id] = Owned(user_id, archived)
+        return archived, self.database.now
+
+    def unarchive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
+        item = self.get(user_id, item_id)
+        if item is None or item.archived_at is None:
+            return None
+        category = self.database.item_categories[item.item_category_id].record
+        if category.archived_at is not None:
+            return None
+        unarchived = replace(item, archived_at=None)
+        self.database.items[item_id] = Owned(user_id, unarchived)
+        return unarchived, item.archived_at
+
+    def archive_sizes(
+        self, user_id: UUID, item_id: UUID, archived_at: datetime
+    ) -> None:
+        self._move_size_archive_times(user_id, item_id, None, archived_at)
+
+    def unarchive_sizes(
+        self, user_id: UUID, item_id: UUID, archived_at: datetime
+    ) -> None:
+        self._move_size_archive_times(user_id, item_id, archived_at, None)
+
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
     ) -> None:
@@ -723,6 +753,20 @@ class FakeItemRepository(ItemRepository):
         )
         if owner != user_id or category is None or category.archived_at is not None:
             raise InvalidReferenceError(frozenset({item_category_id}))
+
+    def _move_size_archive_times(
+        self,
+        user_id: UUID,
+        item_id: UUID,
+        old: datetime | None,
+        new: datetime | None,
+    ) -> None:
+        if self.get(user_id, item_id) is None:
+            return
+        sizes = self.database.sizes
+        for owner, size in list(sizes.values()):
+            if owner == item_id and size.archived_at == old:
+                sizes[size.id] = OwnedByItem(item_id, replace(size, archived_at=new))
 
     def _move_archive_times(
         self,

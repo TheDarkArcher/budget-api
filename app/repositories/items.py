@@ -184,6 +184,61 @@ class ItemRepository(ABC):
         """
 
     @abstractmethod
+    def archive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
+        """Archive one of a user's active items, leaving its sizes as they are.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to archive.
+
+        Returns:
+            The archived item and the time it was archived at, or ``None`` if the
+            user has no active item with that id.
+        """
+
+    @abstractmethod
+    def unarchive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
+        """Unarchive one of a user's archived items, leaving its sizes as they are.
+
+        The item is unarchived only while its item category is active.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to unarchive.
+
+        Returns:
+            The active item and the time it had been archived at, or ``None`` if
+            the user has no archived item with that id or its item category is
+            archived.
+        """
+
+    @abstractmethod
+    def archive_sizes(
+        self, user_id: UUID, item_id: UUID, archived_at: datetime
+    ) -> None:
+        """Archive the active sizes of one of a user's items.
+
+        Sizes already archived keep their archive time.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+            archived_at: The time to archive the sizes at.
+        """
+
+    @abstractmethod
+    def unarchive_sizes(
+        self, user_id: UUID, item_id: UUID, archived_at: datetime
+    ) -> None:
+        """Unarchive the sizes of one of a user's items archived at a given time.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+            archived_at: The time the sizes were archived at.
+        """
+
+    @abstractmethod
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
     ) -> None:
@@ -566,6 +621,132 @@ class SQLItemRepository(ItemRepository):
             [self._item_with_category(row) for row in page.records], page.total_items
         )
 
+    def archive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
+        """Archive one of a user's active items, leaving its sizes as they are.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to archive.
+
+        Returns:
+            The archived item and the time it was archived at, or ``None`` if the
+            user has no active item with that id.
+        """
+        # Locking the item category before the item, in the same order as an
+        # archive of the item category, means the two can't deadlock: whichever
+        # locks the item category second waits for the other to finish.
+        self._lock_item_category_of_item(user_id, item_id)
+        row = self._connection.execute(
+            tstring(t"""
+                UPDATE items
+                SET archived_at = now()
+                WHERE user_id = {user_id}
+                    AND id = {item_id}
+                    AND archived_at IS NULL
+                RETURNING id, name, item_category_id, archived_at
+            """)
+        ).first()
+        return None if row is None else (self._item(row), row.archived_at)
+
+    def unarchive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
+        """Unarchive one of a user's archived items, leaving its sizes as they are.
+
+        The item is unarchived only while its item category is active.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item to unarchive.
+
+        Returns:
+            The active item and the time it had been archived at, or ``None`` if
+            the user has no archived item with that id or its item category is
+            archived.
+        """
+        # Locking the item category before it's checked means an archive of the
+        # item category that is in progress is waited for and seen, rather than
+        # missed.
+        self._lock_item_category_of_item(user_id, item_id)
+        # Locking the item as it's found means that of two concurrent
+        # unarchives, only one finds it archived and returns its archive time.
+        row = self._connection.execute(
+            tstring(t"""
+                WITH archived_item AS (
+                    SELECT items.id, items.archived_at
+                    FROM items
+                        JOIN item_categories
+                            ON items.item_category_id = item_categories.id
+                    WHERE items.user_id = {user_id}
+                        AND items.id = {item_id}
+                        AND items.archived_at IS NOT NULL
+                        AND item_categories.archived_at IS NULL
+                    FOR UPDATE OF items
+                )
+                UPDATE items
+                SET archived_at = NULL
+                FROM archived_item
+                WHERE items.id = archived_item.id
+                RETURNING
+                    items.id,
+                    items.name,
+                    items.item_category_id,
+                    items.archived_at,
+                    archived_item.archived_at AS previous_archived_at
+            """)
+        ).first()
+        if row is None:
+            return None
+        return self._item(row), row.previous_archived_at
+
+    def archive_sizes(
+        self, user_id: UUID, item_id: UUID, archived_at: datetime
+    ) -> None:
+        """Archive the active sizes of one of a user's items.
+
+        Sizes already archived keep their archive time. Sizes have no owner of
+        their own, so they're scoped to the user through their item.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+            archived_at: The time to archive the sizes at.
+        """
+        self._connection.execute(
+            tstring(t"""
+                UPDATE item_sizes
+                SET archived_at = {archived_at}
+                FROM items
+                WHERE item_sizes.item_id = items.id
+                    AND items.user_id = {user_id}
+                    AND items.id = {item_id}
+                    AND item_sizes.archived_at IS NULL
+            """)
+        )
+
+    def unarchive_sizes(
+        self, user_id: UUID, item_id: UUID, archived_at: datetime
+    ) -> None:
+        """Unarchive the sizes of one of a user's items archived at a given time.
+
+        Sizes have no owner of their own, so they're scoped to the user through
+        their item.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+            archived_at: The time the sizes were archived at.
+        """
+        self._connection.execute(
+            tstring(t"""
+                UPDATE item_sizes
+                SET archived_at = NULL
+                FROM items
+                WHERE item_sizes.item_id = items.id
+                    AND items.user_id = {user_id}
+                    AND items.id = {item_id}
+                    AND item_sizes.archived_at = {archived_at}
+            """)
+        )
+
     def archive_in_category(
         self, user_id: UUID, item_category_id: UUID, archived_at: datetime
     ) -> None:
@@ -635,6 +816,27 @@ class SQLItemRepository(ItemRepository):
                 WHERE user_id = {user_id}
                     AND item_category_id = {item_category_id}
                     AND archived_at = {archived_at}
+            """)
+        )
+
+    def _lock_item_category_of_item(self, user_id: UUID, item_id: UUID) -> None:
+        """Lock the item category of one of a user's items, whatever its state.
+
+        The lock is held until the database transaction ends. Does nothing if
+        the user has no item with that id.
+
+        Args:
+            user_id: The id of the user who owns the item.
+            item_id: The id of the item.
+        """
+        self._connection.execute(
+            tstring(t"""
+                SELECT item_categories.id
+                FROM items
+                    JOIN item_categories
+                        ON items.item_category_id = item_categories.id
+                WHERE items.user_id = {user_id} AND items.id = {item_id}
+                FOR SHARE OF item_categories
             """)
         )
 

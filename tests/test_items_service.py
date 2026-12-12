@@ -1,11 +1,13 @@
 """Tests for the item business rules, with fake data access."""
 
+from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
 import pytest
 from constants import ARCHIVED_AT
 from fakes import (
+    NOW,
     OTHER_USER_ID,
     UNKNOWN_ID,
     USER_ID,
@@ -39,9 +41,12 @@ from app.domain.lists import ArchivedFilter, RecordPage, SortOrder
 from app.domain.references import Reference
 from app.services.items import (
     ItemNameConflictError,
+    ItemParentArchivedError,
+    archive_item,
     create_item,
     get_item,
     list_items,
+    unarchive_item,
     update_item,
 )
 
@@ -614,3 +619,127 @@ def test_update_item_raises_not_found_for_an_unknown_id(
             SIZES,
             [],
         )
+
+
+# =============================
+# |   Archive and unarchive   |
+# =============================
+
+
+def test_archive_item_archives_its_sizes_at_its_archive_time(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    milk: Item,
+) -> None:
+    (size,) = fake_item_repo.current_sizes(USER_ID, milk.id)
+    archive_item(fake_item_repo, fake_item_category_repo, USER_ID, milk.id)
+    assert fake_database.items == {
+        milk.id: Owned(USER_ID, replace(milk, archived_at=NOW))
+    }
+    assert stored_sizes(fake_database) == {(milk.id, Size(size.value, size.unit), NOW)}
+
+
+def test_archive_item_returns_it_with_the_sizes_archived_with_it(
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    drinks: ItemCategory,
+    milk: Item,
+) -> None:
+    (size,) = fake_item_repo.current_sizes(USER_ID, milk.id)
+    archived = archive_item(fake_item_repo, fake_item_category_repo, USER_ID, milk.id)
+    assert archived == ItemWithDetails(
+        replace(milk, archived_at=NOW),
+        expected_item_category_reference(drinks),
+        (replace(size, archived_at=NOW),),
+        (),
+    )
+
+
+def test_archive_item_leaves_an_archived_item_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    archived_milk: Item,
+) -> None:
+    sizes = dict(fake_database.sizes)
+    archived = archive_item(
+        fake_item_repo, fake_item_category_repo, USER_ID, archived_milk.id
+    )
+    assert archived.item == archived_milk
+    assert fake_database.items == {archived_milk.id: Owned(USER_ID, archived_milk)}
+    assert fake_database.sizes == sizes
+
+
+def test_archive_item_raises_not_found_for_another_users_item(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    category = fake_database.add_item_category("Drinks", OTHER_USER_ID)
+    item = fake_database.add_item(category, "Milk", OTHER_USER_ID)
+    fake_database.add_size(item, Decimal(2), SizeUnit.L)
+    with pytest.raises(NotFoundError):
+        archive_item(fake_item_repo, fake_item_category_repo, USER_ID, item.id)
+
+
+def test_unarchive_item_restores_the_sizes_archived_with_it(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    archived_milk: Item,
+) -> None:
+    unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, archived_milk.id)
+    assert fake_database.items == {
+        archived_milk.id: Owned(USER_ID, replace(archived_milk, archived_at=None))
+    }
+    assert stored_sizes(fake_database) == {
+        (archived_milk.id, Size(Decimal(2), SizeUnit.L), None)
+    }
+
+
+def test_unarchive_item_leaves_an_active_item_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    milk: Item,
+) -> None:
+    sizes = dict(fake_database.sizes)
+    unarchived = unarchive_item(
+        fake_item_repo, fake_item_category_repo, USER_ID, milk.id
+    )
+    assert unarchived.item == milk
+    assert fake_database.items == {milk.id: Owned(USER_ID, milk)}
+    assert fake_database.sizes == sizes
+
+
+def test_unarchive_item_raises_parent_archived_naming_its_item_category(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    drinks: ItemCategory,
+    archived_milk: Item,
+) -> None:
+    archived_drinks = fake_database.archive_item_category(drinks)
+    with pytest.raises(ItemParentArchivedError) as raised:
+        unarchive_item(
+            fake_item_repo, fake_item_category_repo, USER_ID, archived_milk.id
+        )
+    assert raised.value.item_category == expected_item_category_reference(
+        archived_drinks
+    )
+    assert fake_database.items == {archived_milk.id: Owned(USER_ID, archived_milk)}
+
+
+def test_unarchive_item_raises_not_found_for_another_users_item(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    category = fake_database.add_item_category("Drinks", OTHER_USER_ID)
+    item = fake_database.add_item(
+        category, "Milk", OTHER_USER_ID, archived_at=ARCHIVED_AT
+    )
+    fake_database.add_size(item, Decimal(2), SizeUnit.L, archived_at=ARCHIVED_AT)
+    with pytest.raises(NotFoundError):
+        unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, item.id)
