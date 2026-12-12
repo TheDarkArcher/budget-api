@@ -4,7 +4,7 @@ The current-user resolver runs in front of every request, whether or not
 its endpoint asks for the user.
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 
 from app.api.openapi import documented_problem
 from app.api.routing import SingleValueRoute
@@ -20,7 +20,11 @@ from app.api.v1 import (
 router = APIRouter(
     prefix="/api/v1",
     route_class=SingleValueRoute,
-    responses={403: documented_problem("The current user is not authorised")},
+    responses={
+        status.HTTP_403_FORBIDDEN: documented_problem(
+            "The current user is not authorised"
+        )
+    },
 )
 router.include_router(item_categories.router)
 router.include_router(items.router)

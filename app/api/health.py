@@ -59,7 +59,10 @@ async def live() -> LivenessResponse:
     response_model_exclude_none=True,
     response_description="All subsystems are healthy",
     responses={
-        503: {"model": ReadinessResponse, "description": "A subsystem is unhealthy"}
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ReadinessResponse,
+            "description": "A subsystem is unhealthy",
+        }
     },
 )
 async def ready(checks: HealthChecksDep, response: Response) -> ReadinessResponse:

@@ -68,7 +68,7 @@ def list_payees(
     summary="Create a payee",
     description="Create an active payee for the current user.",
     responses={
-        201: {
+        status.HTTP_201_CREATED: {
             "model": PayeeResponse,
             "description": "The new payee",
             "headers": {
@@ -78,7 +78,7 @@ def list_payees(
                 }
             },
         },
-        409: documented_problem(
+        status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has a payee with this name, ignoring case,"
             " archived or not; `existing` names it",
             PayeeNameConflictProblem,
@@ -126,7 +126,7 @@ def create_payee(
     summary="Get a payee",
     description="Return one of the current user's payees, archived or not.",
     response_description="The payee",
-    responses={404: PAYEE_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: PAYEE_NOT_FOUND},
 )
 def get_payee(
     payee_id: PayeeIdPath, payee_repo: PayeeRepositoryDep, user: CurrentUserDep
@@ -152,8 +152,8 @@ def get_payee(
     " Archive or unarchive a payee with its own endpoints.",
     response_description="The updated payee",
     responses={
-        404: PAYEE_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: PAYEE_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "The payee is archived (`/problems/archived`), or the current user"
             " already has another payee with this name, ignoring case, archived"
             " or not (`/problems/name-conflict`, with `existing` naming it)"
@@ -197,8 +197,8 @@ def update_payee(
     " payee that a transaction uses can't be deleted; archive it instead.",
     response_description="The payee was deleted",
     responses={
-        404: PAYEE_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: PAYEE_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "A transaction uses the payee (`/problems/in-use/transaction`), so it"
             " can't be deleted; archive it instead"
         ),
@@ -225,7 +225,7 @@ def delete_payee(
     " lists by default. Archiving an archived payee changes nothing, so its"
     " `archivedAt` keeps its first value and the request is safe to repeat.",
     response_description="The archived payee",
-    responses={404: PAYEE_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: PAYEE_NOT_FOUND},
 )
 def archive_payee(
     payee_id: PayeeIdPath, payee_repo: PayeeRepositoryDep, user: CurrentUserDep
@@ -250,7 +250,7 @@ def archive_payee(
     description="Unarchive one of the current user's payees. Unarchiving an"
     " active payee changes nothing, so the request is safe to repeat.",
     response_description="The active payee",
-    responses={404: PAYEE_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: PAYEE_NOT_FOUND},
 )
 def unarchive_payee(
     payee_id: PayeeIdPath, payee_repo: PayeeRepositoryDep, user: CurrentUserDep

@@ -79,7 +79,7 @@ def list_transaction_categories(
     description="Create an active transaction category for the current user."
     " Its `type` can't be changed later.",
     responses={
-        201: {
+        status.HTTP_201_CREATED: {
             "model": TransactionCategoryResponse,
             "description": "The new transaction category",
             "headers": {
@@ -89,7 +89,7 @@ def list_transaction_categories(
                 }
             },
         },
-        409: documented_problem(
+        status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has a transaction category with this name,"
             " ignoring case, archived or not; `existing` names it",
             TransactionCategoryNameConflictProblem,
@@ -143,7 +143,7 @@ def create_transaction_category(
     description="Return one of the current user's transaction categories,"
     " archived or not.",
     response_description="The transaction category",
-    responses={404: TRANSACTION_CATEGORY_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: TRANSACTION_CATEGORY_NOT_FOUND},
 )
 def get_transaction_category(
     category_id: TransactionCategoryIdPath,
@@ -175,8 +175,8 @@ def get_transaction_category(
     " it. Archive or unarchive a category with its own endpoints.",
     response_description="The updated transaction category",
     responses={
-        404: TRANSACTION_CATEGORY_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: TRANSACTION_CATEGORY_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "The transaction category is archived (`/problems/archived`), or the"
             " current user already has another transaction category with this"
             " name, ignoring case, archived or not (`/problems/name-conflict`,"
@@ -226,8 +226,8 @@ def update_transaction_category(
     " its item categories first.",
     response_description="The transaction category was deleted",
     responses={
-        404: TRANSACTION_CATEGORY_NOT_FOUND,
-        409: documented_problem(
+        status.HTTP_404_NOT_FOUND: TRANSACTION_CATEGORY_NOT_FOUND,
+        status.HTTP_409_CONFLICT: documented_problem(
             "A transaction uses the category (`/problems/in-use/transaction`), so"
             " it can't be deleted; archive it instead. Otherwise, the category is"
             " active and linked to an active item category"
@@ -264,7 +264,7 @@ def delete_transaction_category(
     " category changes nothing, so its `archivedAt` keeps its first value and the"
     " request is safe to repeat.",
     response_description="The archived transaction category",
-    responses={404: TRANSACTION_CATEGORY_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: TRANSACTION_CATEGORY_NOT_FOUND},
 )
 def archive_transaction_category(
     category_id: TransactionCategoryIdPath,
@@ -297,7 +297,7 @@ def archive_transaction_category(
     " Unarchiving an active category changes nothing, so the request is safe to"
     " repeat.",
     response_description="The active transaction category",
-    responses={404: TRANSACTION_CATEGORY_NOT_FOUND},
+    responses={status.HTTP_404_NOT_FOUND: TRANSACTION_CATEGORY_NOT_FOUND},
 )
 def unarchive_transaction_category(
     category_id: TransactionCategoryIdPath,
