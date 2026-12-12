@@ -9,6 +9,7 @@ from app.core.errors import (
     NameConflictError,
     NoSizeError,
     NotFoundError,
+    ParentArchivedError,
 )
 from app.domain.items import (
     Item,
@@ -39,6 +40,19 @@ class ItemNameConflictError(NameConflictError):
         """
         super().__init__(f"name used by item {existing.id}")
         self.existing = existing
+        self.item_category = item_category
+
+
+class ItemParentArchivedError(ParentArchivedError):
+    """An item can't be unarchived while its item category is archived."""
+
+    def __init__(self, item_category: Reference) -> None:
+        """Name the archived item category.
+
+        Args:
+            item_category: A reference to the item's item category.
+        """
+        super().__init__(f"item category {item_category.id} is archived")
         self.item_category = item_category
 
 
@@ -200,6 +214,79 @@ def update_item(
     item_repo.set_sizes(user_id, item_id, sizes)
     item_repo.set_tags(user_id, item_id, tag_ids)
     return _with_details(item_repo, item_category_repo, user_id, updated)
+
+
+def archive_item(
+    item_repo: ItemRepository,
+    item_category_repo: ItemCategoryRepository,
+    user_id: UUID,
+    item_id: UUID,
+) -> ItemWithDetails:
+    """Archive one of a user's items, with its active sizes.
+
+    The sizes are archived at the item's archive time. An archived item is left
+    unchanged, with no cascade.
+
+    Args:
+        item_repo: The repository the item and its sizes are stored in.
+        item_category_repo: The repository to look its item category up in.
+        user_id: The id of the user who owns the item.
+        item_id: The id of the item to archive.
+
+    Returns:
+        The archived item, with its item category, the sizes archived with it
+        and its tags.
+
+    Raises:
+        NotFoundError: If the user has no item with that id, which includes
+            another user's item.
+    """
+    archived = item_repo.archive(user_id, item_id)
+    # The repository archives only an active item, so any other is looked up.
+    if archived is None:
+        return get_item(item_repo, item_category_repo, user_id, item_id)
+    item, archived_at = archived
+    item_repo.archive_sizes(user_id, item_id, archived_at)
+    return _with_details(item_repo, item_category_repo, user_id, item)
+
+
+def unarchive_item(
+    item_repo: ItemRepository,
+    item_category_repo: ItemCategoryRepository,
+    user_id: UUID,
+    item_id: UUID,
+) -> ItemWithDetails:
+    """Unarchive one of a user's items, with the sizes archived with it.
+
+    Only the sizes archived at the item's archive time are unarchived. An
+    active item is left unchanged, with no cascade.
+
+    Args:
+        item_repo: The repository the item and its sizes are stored in.
+        item_category_repo: The repository to look its item category up in.
+        user_id: The id of the user who owns the item.
+        item_id: The id of the item to unarchive.
+
+    Returns:
+        The active item, with its item category, sizes and tags.
+
+    Raises:
+        NotFoundError: If the user has no item with that id, which includes
+            another user's item.
+        ItemParentArchivedError: If the item is archived and its item category
+            is archived too.
+    """
+    unarchived = item_repo.unarchive(user_id, item_id)
+    if unarchived is not None:
+        item, archived_at = unarchived
+        item_repo.unarchive_sizes(user_id, item_id, archived_at)
+        return _with_details(item_repo, item_category_repo, user_id, item)
+    # The repository unarchives only an archived item in an active item
+    # category, so any other is looked up to find out why.
+    details = get_item(item_repo, item_category_repo, user_id, item_id)
+    if details.item.archived_at is not None:
+        raise ItemParentArchivedError(details.item_category)
+    return details
 
 
 def _with_details(

@@ -41,6 +41,10 @@ class ArchivedError(DomainError):
     """An archived record, or a link to an archived category, can't be changed."""
 
 
+class ParentArchivedError(DomainError):
+    """A record can't be unarchived while the record it belongs to is archived."""
+
+
 class TypeChangeError(DomainError):
     """A transaction category's type can't be changed after it's created."""
 

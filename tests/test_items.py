@@ -46,7 +46,7 @@ from responses import (
     response_parts,
     with_parsed_archive_time,
 )
-from sql import one
+from sql import one, transaction_time
 from sqlalchemy import Connection, tstring
 
 from app.domain.items import SizeUnit
@@ -135,6 +135,17 @@ def expected_size(
 
 def expected_tag(tag_id: UUID, name: str) -> dict[str, Any]:
     return {"id": str(tag_id), "name": name}
+
+
+def expected_parent_archived_problem(item_category: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "/problems/parent-archived/item-category",
+        "title": "Item category archived",
+        "status": 409,
+        "detail": f"The item category '{item_category['name']}' is archived;"
+        " unarchive it before the item.",
+        "itemCategory": item_category,
+    }
 
 
 def unknown_tag_error(index: int) -> dict[str, str]:
@@ -1245,3 +1256,115 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
     assert conflict["content"] == {
         "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
+
+
+# =============================
+# |   Archive and unarchive   |
+# =============================
+
+
+def test_archive_returns_the_item_with_the_sizes_archived_with_it(
+    client: TestClient, connection: Connection, drinks: UUID, milk: UUID
+) -> None:
+    size_id = size_id_of(connection, milk, "2", "L")
+    response = client.post(f"{PATH}/{milk}/archive")
+    assert response.status_code == 200
+    expected_archived_at = transaction_time(connection)
+    assert with_parsed_archive_times(response.json()) == expected_item(
+        milk,
+        "Milk",
+        expected_reference(drinks, "Drinks"),
+        [expected_size(size_id, "2", "L", expected_archived_at)],
+        expected_archived_at,
+    )
+
+
+def test_archive_returns_an_archived_item_unchanged(
+    client: TestClient, connection: Connection, drinks: UUID, archived_milk: UUID
+) -> None:
+    size_id = size_id_of(connection, archived_milk, "2", "L")
+    response = client.post(f"{PATH}/{archived_milk}/archive")
+    assert response.status_code == 200
+    assert with_parsed_archive_times(response.json()) == expected_item(
+        archived_milk,
+        "Milk",
+        expected_reference(drinks, "Drinks"),
+        [expected_size(size_id, "2", "L", ARCHIVED_AT)],
+        ARCHIVED_AT,
+    )
+
+
+def test_unarchive_returns_the_active_item_with_the_sizes_restored_with_it(
+    client: TestClient, connection: Connection, drinks: UUID, archived_milk: UUID
+) -> None:
+    size_id = size_id_of(connection, archived_milk, "2", "L")
+    response = client.post(f"{PATH}/{archived_milk}/unarchive")
+    assert response.status_code == 200
+    assert response.json() == expected_item(
+        archived_milk,
+        "Milk",
+        expected_reference(drinks, "Drinks"),
+        [expected_size(size_id, "2", "L")],
+    )
+
+
+def test_unarchive_returns_an_active_item_unchanged(
+    client: TestClient, connection: Connection, drinks: UUID, milk: UUID
+) -> None:
+    response = client.post(f"{PATH}/{milk}/unarchive")
+    assert response.status_code == 200
+    assert response.json() == expected_item(
+        milk,
+        "Milk",
+        expected_reference(drinks, "Drinks"),
+        [expected_size(size_id_of(connection, milk, "2", "L"), "2", "L")],
+    )
+
+
+def test_unarchive_returns_parent_archived_problem_for_an_archived_item_category(
+    client: TestClient, connection: Connection, drinks: UUID, archived_milk: UUID
+) -> None:
+    archive_item_category(connection, drinks)
+    response = client.post(f"{PATH}/{archived_milk}/unarchive")
+    problem_body = assert_problem(response, 409)
+    item_category = with_parsed_archive_time(problem_body["itemCategory"])
+    assert {
+        **problem_body,
+        "itemCategory": item_category,
+    } == expected_parent_archived_problem(
+        expected_reference(drinks, "Drinks", ARCHIVED_AT)
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("action", ["archive", "unarchive"])
+def test_archive_actions_return_not_found_problem_for_another_users_item(
+    client: TestClient, alice: World, action: str
+) -> None:
+    response = client.post(f"{PATH}/{alice.item}/{action}")
+    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize("action", ["archive", "unarchive"])
+def test_archive_actions_return_not_found_problem_for_a_malformed_id(
+    client: TestClient, action: str
+) -> None:
+    response = client.post(f"{PATH}/not-a-uuid/{action}")
+    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+
+
+def test_unarchive_documents_its_parent_archived_problem(client: TestClient) -> None:
+    document = client.get("/openapi.json").json()
+    operation = document["paths"][f"{PATH}/{{itemId}}/unarchive"]["post"]
+    schemas = document["components"]["schemas"]
+    conflict = operation["responses"]["409"]["content"]["application/problem+json"]
+    assert conflict["schema"] == {
+        "$ref": "#/components/schemas/ItemParentArchivedProblem"
+    }
+    properties = schemas["ItemParentArchivedProblem"]["properties"]
+    assert properties["type"]["const"] == "/problems/parent-archived/item-category"
+    assert (
+        properties["itemCategory"]["$ref"]
+        == "#/components/schemas/ItemCategoryReference"
+    )

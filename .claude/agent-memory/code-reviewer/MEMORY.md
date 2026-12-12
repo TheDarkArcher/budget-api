@@ -8,4 +8,4 @@
 - [Archive cascade](project_archive_cascade.md) — category archive/unarchive returns the cascade time; sizes scope through items; unarchive locks the category
 - [Item list filters](project_item_list_filters.md) — GET /items filter t-strings, tagId list exempt from single-value, fakes record criteria
 - [Item update sizes](project_item_update_sizes.md) — set_sizes/set_tags for PUT /items: FOR UPDATE lock soundness, size matching, use_size test helper
-- [Item category lock](project_item_category_lock.md) — FOR SHARE lock in item create/update: sound both orders, lock order, fake and tests match
+- [Item category lock](project_item_category_lock.md) — locks in item create/update/archive/unarchive: soundness, lock order, accepted race
