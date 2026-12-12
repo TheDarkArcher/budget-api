@@ -30,13 +30,13 @@ from records import (
     add_size,
     add_tag,
     add_transaction_category,
+    archive_category_link,
     archive_item,
     archive_item_category,
-    archive_link,
     archive_size,
     archive_transaction_category,
     item_size_rows,
-    link,
+    link_categories,
     table_id_named,
     table_rows_count,
     tag_item,
@@ -163,13 +163,13 @@ def expected_item_name_conflict_problem(
     }
 
 
-def with_parsed_archive_times(body: dict[str, Any]) -> dict[str, Any]:
+def with_parsed_item_archive_times(body: dict[str, Any]) -> dict[str, Any]:
     """Return an archived item's body with its own and its sizes' times parsed."""
     sizes = [with_parsed_archive_time(size) for size in body["sizes"]]
     return {**with_parsed_archive_time(body), "sizes": sizes}
 
 
-def with_parsed_size_archive_times(body: dict[str, Any]) -> dict[str, Any]:
+def with_parsed_size_list_archive_times(body: dict[str, Any]) -> dict[str, Any]:
     """Return a list of sizes with the archived sizes' times parsed."""
     data = [
         size if size["archivedAt"] is None else with_parsed_archive_time(size)
@@ -192,7 +192,7 @@ def expected_item_list_row(
     }
 
 
-def with_parsed_row_archive_times(row: dict[str, Any]) -> dict[str, Any]:
+def with_parsed_item_list_row_archive_times(row: dict[str, Any]) -> dict[str, Any]:
     """Return an archived list row with its own and its category's times parsed."""
     item_category = with_parsed_archive_time(row["itemCategory"])
     return {**with_parsed_archive_time(row), "itemCategory": item_category}
@@ -205,7 +205,7 @@ def unknown_filter_id(alice: World, parameter: str, reference: str) -> UUID:
         case ("tagId", "another user's"):
             return alice.tag
         case ("transactionCategoryId", "another user's"):
-            return alice.category
+            return alice.transaction_category
         case _:
             return uuid4()
 
@@ -628,7 +628,7 @@ def test_get_returns_an_archived_item_with_the_sizes_archived_with_it(
     archive_item(connection, item_id)
     response = client.get(f"{PATH}/{item_id}")
     assert response.status_code == 200
-    assert with_parsed_archive_times(response.json()) == expected_item(
+    assert with_parsed_item_archive_times(response.json()) == expected_item(
         item_id,
         "Milk",
         expected_reference(drinks, "Drinks"),
@@ -782,10 +782,10 @@ def test_list_returns_only_items_in_the_transaction_category_asked_for(
     snacks = add_item_category(connection, dummy_user, "Snacks")
     household = add_item_category(connection, dummy_user, "Household")
     pantry = add_item_category(connection, dummy_user, "Pantry")
-    link(connection, groceries, snacks)
-    link(connection, bills, household)
-    link(connection, groceries, pantry)
-    archive_link(connection, groceries, pantry)
+    link_categories(connection, groceries, snacks)
+    link_categories(connection, bills, household)
+    link_categories(connection, groceries, pantry)
+    archive_category_link(connection, groceries, pantry)
     crisps = add_item(connection, dummy_user, snacks, "Crisps")
     add_item(connection, dummy_user, household, "Soap")
     add_item(connection, dummy_user, pantry, "Rice")
@@ -808,8 +808,8 @@ def test_list_filters_by_transaction_category_when_either_category_is_archived(
     groceries = add_transaction_category(connection, dummy_user, "Groceries")
     snacks = add_item_category(connection, dummy_user, "Snacks")
     pantry = add_item_category(connection, dummy_user, "Pantry")
-    link(connection, groceries, snacks)
-    link(connection, groceries, pantry)
+    link_categories(connection, groceries, snacks)
+    link_categories(connection, groceries, pantry)
     crisps = add_item(connection, dummy_user, snacks, "Crisps")
     rice = add_item(connection, dummy_user, pantry, "Rice")
     # An archived item category's items are archived too.
@@ -822,7 +822,7 @@ def test_list_filters_by_transaction_category_when_either_category_is_archived(
     assert response.status_code == 200
     body = response.json()
     crisps_row, rice_row = body["data"]
-    data = [crisps_row, with_parsed_row_archive_times(rice_row)]
+    data = [crisps_row, with_parsed_item_list_row_archive_times(rice_row)]
     assert {**body, "data": data} == expected_page(
         [
             expected_item_list_row(
@@ -870,8 +870,8 @@ def test_list_returns_only_items_that_match_every_filter_given(
     household = add_item_category(connection, dummy_user, "Household")
     snacks = add_item_category(connection, dummy_user, "Snacks")
     salty = add_tag(connection, dummy_user, "Salty")
-    link(connection, bills, household)
-    link(connection, groceries, snacks)
+    link_categories(connection, bills, household)
+    link_categories(connection, groceries, snacks)
     bath_salts = add_item(connection, dummy_user, household, "Bath salts")
     add_item(connection, dummy_user, household, "Soap")
     crisps = add_item(connection, dummy_user, snacks, "Crisps")
@@ -1281,7 +1281,7 @@ def test_archive_returns_the_item_with_the_sizes_archived_with_it(
     response = client.post(f"{PATH}/{milk}/archive")
     assert response.status_code == 200
     expected_archived_at = transaction_time(connection)
-    assert with_parsed_archive_times(response.json()) == expected_item(
+    assert with_parsed_item_archive_times(response.json()) == expected_item(
         milk,
         "Milk",
         expected_reference(drinks, "Drinks"),
@@ -1296,7 +1296,7 @@ def test_archive_returns_an_archived_item_unchanged(
     size_id = size_id_of(connection, archived_milk, "2", "L")
     response = client.post(f"{PATH}/{archived_milk}/archive")
     assert response.status_code == 200
-    assert with_parsed_archive_times(response.json()) == expected_item(
+    assert with_parsed_item_archive_times(response.json()) == expected_item(
         archived_milk,
         "Milk",
         expected_reference(drinks, "Drinks"),
@@ -1471,7 +1471,7 @@ def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
     expected = {"data": [size_by_state[state] for state in listed_states]}
     response = client.get(f"{PATH}/{milk}/sizes", params=params)
     assert response.status_code == 200
-    assert with_parsed_size_archive_times(response.json()) == expected
+    assert with_parsed_size_list_archive_times(response.json()) == expected
 
 
 def test_list_sizes_returns_validation_problem_for_an_unknown_archived_filter(

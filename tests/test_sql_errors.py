@@ -11,7 +11,7 @@ from records import (
     add_transaction,
     add_transaction_category,
     archive_transaction_category,
-    link,
+    link_categories,
 )
 from sql import bound_tstring, one, run
 from sqlalchemy import Connection, TString, tstring
@@ -54,7 +54,7 @@ DUPLICATE_NAMES = [
 DELETES_IN_USE = [
     pytest.param(
         "DELETE FROM transaction_categories WHERE id = :id",
-        "category",
+        "transaction_category",
         Blocker.TRANSACTION,
         id="transaction category used by a transaction",
     ),
@@ -121,12 +121,14 @@ def refusals(connection: Connection, alice: World) -> Refusals:
     linked_category = add_transaction_category(connection, alice.user, "Bills")
     archived_category = add_transaction_category(connection, alice.user, "Rent")
     for category in (linked_category, archived_category):
-        link(connection, category, alice.item_category)
+        link_categories(connection, category, alice.item_category)
     # Archived after linking, as a link can't be added to an archived category.
     archive_transaction_category(connection, archived_category)
     archived_payee = add_payee(connection, alice.user, "Market", archived=True)
     # Uses the category, the payee and, through its line, the item's size.
-    transaction = add_transaction(connection, alice.user, alice.category, alice.payee)
+    transaction = add_transaction(
+        connection, alice.user, alice.transaction_category, alice.payee
+    )
     add_line(connection, transaction, alice.item_size, "3.50")
     return Refusals(linked_category, archived_category, archived_payee)
 
@@ -164,7 +166,7 @@ def test_changed_transaction_category_type_is_a_type_change(
         tstring(t"""
             UPDATE transaction_categories
             SET type = 'income'
-            WHERE id = {alice.category}
+            WHERE id = {alice.transaction_category}
         """),
     )
     assert type(error) is TypeChangeError
