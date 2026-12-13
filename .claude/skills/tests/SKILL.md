@@ -32,6 +32,7 @@ A helper module that uses `assert` is registered in `tests/conftest.py` with `py
 - A test of an error names the problem it returns, such as `..._returns_not_found_problem` or `..._returns_validation_problem`, since several problem types share a status. Where one error wins over another, the name says so with `..._even_if_...`.
 - A helper's name says what kind of value it returns: `expected_...` for a value a test expects, `..._count` for a count.
 - A value a test builds to compare against is named `expected`, or `expected_...` when there are several. A value the code under test returns is named for what it is, such as `renamed`, and is compared against the expected value, never used as its own expected value. The exception is a returned value read back as the reference for other values, such as an archive time a cascade's records must share: name it `expected_...`.
+- A fixture that adds a record to the fake database takes a name no database fixture uses, such as `beverages` where the database fixtures have `drinks`, and the record's name matches the fixture's. A shared name would hide whether a test's record is a fake or a database row.
 
 ## Parametrizing
 - Parametrize cases that test one rule, enforced in one place, and differ only in their data. Cases that test different rules get separate tests, even when the response is the same, so each test's name says which rule it covers.
