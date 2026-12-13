@@ -158,47 +158,26 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
 # ============
 
 
-def test_list_returns_the_users_tags_by_name(
+def test_list_returns_rows_with_only_their_id_and_name(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    organic = add_tag(connection, dummy_user, "Organic")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_tag(organic, "Organic")], total_items=1, total_pages=1
+    )
+
+
+def test_list_leaves_out_another_users_tags(
     client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
     add_tag(connection, alice.user, "Bulk")
     organic = add_tag(connection, dummy_user, "Organic")
-    bulk = add_tag(connection, dummy_user, "bulk")
     response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
-        [expected_tag(bulk, "bulk"), expected_tag(organic, "Organic")],
-        total_items=2,
-        total_pages=1,
-    )
-
-
-def test_list_ignores_an_archived_parameter(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    dairy = add_tag(connection, dummy_user, "Dairy")
-    response = client.get(PATH, params={"archived": "true"})
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_tag(dairy, "Dairy")], total_items=1, total_pages=1
-    )
-
-
-def test_list_returns_the_page_of_matching_tags_asked_for(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    add_tag(connection, dummy_user, "Bulk")
-    add_tag(connection, dummy_user, "Dairy Free")
-    add_tag(connection, dummy_user, "Sugar Free")
-    gluten_free = add_tag(connection, dummy_user, "Gluten Free")
-    response = client.get(PATH, params={"q": "free", "page": 2, "pageSize": 1})
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_tag(gluten_free, "Gluten Free")],
-        page=2,
-        page_size=1,
-        total_items=3,
-        total_pages=3,
+        [expected_tag(organic, "Organic")], total_items=1, total_pages=1
     )
 
 

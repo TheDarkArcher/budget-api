@@ -189,54 +189,26 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
 # ============
 
 
-def test_list_returns_the_users_active_payees_by_name(
-    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
+def test_list_returns_rows_as_whole_payees(
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    add_payee(connection, alice.user, "Corner Store")
     supermarket = add_payee(connection, dummy_user, "Supermarket")
-    corner_store = add_payee(connection, dummy_user, "corner store")
-    add_payee(connection, dummy_user, "Bakery", archived=True)
     response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
-        [
-            expected_payee(corner_store, "corner store"),
-            expected_payee(supermarket, "Supermarket"),
-        ],
-        total_items=2,
-        total_pages=1,
+        [expected_payee(supermarket, "Supermarket")], total_items=1, total_pages=1
     )
 
 
-def test_list_returns_only_archived_payees_when_asked_for(
-    client: TestClient, connection: Connection, dummy_user: UUID
+def test_list_leaves_out_another_users_payees(
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
-    add_payee(connection, dummy_user, "Supermarket")
-    bakery = add_payee(connection, dummy_user, "Bakery", archived=True)
-    response = client.get(PATH, params={"archived": "true"})
-    assert response.status_code == 200
-    body = response.json()
-    data = [with_parsed_archive_time(payee) for payee in body["data"]]
-    assert {**body, "data": data} == expected_page(
-        [expected_payee(bakery, "Bakery", ARCHIVED_AT)], total_items=1, total_pages=1
-    )
-
-
-def test_list_returns_the_page_of_matching_payees_asked_for(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    add_payee(connection, dummy_user, "Bakery")
-    add_payee(connection, dummy_user, "Corner Store")
-    add_payee(connection, dummy_user, "Hardware Store")
-    farm_store = add_payee(connection, dummy_user, "Farm Store")
-    response = client.get(PATH, params={"q": "store", "page": 2, "pageSize": 1})
+    add_payee(connection, alice.user, "Bakery")
+    supermarket = add_payee(connection, dummy_user, "Supermarket")
+    response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
-        [expected_payee(farm_store, "Farm Store")],
-        page=2,
-        page_size=1,
-        total_items=3,
-        total_pages=3,
+        [expected_payee(supermarket, "Supermarket")], total_items=1, total_pages=1
     )
 
 

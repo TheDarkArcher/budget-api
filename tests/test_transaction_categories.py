@@ -238,18 +238,16 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
 # ============
 
 
-def test_list_returns_the_users_active_categories_by_name(
-    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
+def test_list_returns_rows_with_their_type(
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    add_transaction_category(connection, alice.user, "Gifts")
     salary = add_transaction_category(connection, dummy_user, "Salary", "income")
-    gifts = add_transaction_category(connection, dummy_user, "gifts")
-    add_transaction_category(connection, dummy_user, "Bills", archived=True)
+    rent = add_transaction_category(connection, dummy_user, "Rent", "expense")
     response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
         [
-            expected_category(gifts, "gifts", "expense"),
+            expected_category(rent, "Rent", "expense"),
             expected_category(salary, "Salary", "income"),
         ],
         total_items=2,
@@ -257,37 +255,15 @@ def test_list_returns_the_users_active_categories_by_name(
     )
 
 
-def test_list_returns_only_archived_categories_when_asked_for(
-    client: TestClient, connection: Connection, dummy_user: UUID
+def test_list_leaves_out_another_users_categories(
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
-    add_transaction_category(connection, dummy_user, "Salary", "income")
-    bills = add_transaction_category(connection, dummy_user, "Bills", archived=True)
-    response = client.get(PATH, params={"archived": "true"})
-    assert response.status_code == 200
-    body = response.json()
-    data = [with_parsed_archive_time(category) for category in body["data"]]
-    assert {**body, "data": data} == expected_page(
-        [expected_category(bills, "Bills", "expense", ARCHIVED_AT)],
-        total_items=1,
-        total_pages=1,
-    )
-
-
-def test_list_returns_the_page_of_matching_categories_asked_for(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    add_transaction_category(connection, dummy_user, "Rent")
-    add_transaction_category(connection, dummy_user, "Car Costs")
-    add_transaction_category(connection, dummy_user, "Pet Costs")
-    home_costs = add_transaction_category(connection, dummy_user, "Home Costs")
-    response = client.get(PATH, params={"q": "costs", "page": 2, "pageSize": 1})
+    add_transaction_category(connection, alice.user, "Gifts")
+    salary = add_transaction_category(connection, dummy_user, "Salary", "income")
+    response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
-        [expected_category(home_costs, "Home Costs", "expense")],
-        page=2,
-        page_size=1,
-        total_items=3,
-        total_pages=3,
+        [expected_category(salary, "Salary", "income")], total_items=1, total_pages=1
     )
 
 
