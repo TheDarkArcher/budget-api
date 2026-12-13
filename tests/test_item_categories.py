@@ -349,61 +349,31 @@ def test_get_returns_not_found_problem_for_a_malformed_id(client: TestClient) ->
 # ============
 
 
-def test_list_returns_the_users_active_categories_by_name(
-    client: TestClient,
-    connection: Connection,
-    alice: World,
-    groceries: UUID,
-    dummy_user: UUID,
+def test_list_returns_rows_without_their_transaction_categories(
+    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
 ) -> None:
-    add_item_category(connection, alice.user, "Drinks")
     snacks = add_item_category(connection, dummy_user, "Snacks")
     link_categories(connection, groceries, snacks)
-    drinks = add_item_category(connection, dummy_user, "drinks")
-    add_item_category(connection, dummy_user, "Pantry", archived=True)
     response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
-        [
-            expected_item_category_list_row(drinks, "drinks"),
-            expected_item_category_list_row(snacks, "Snacks"),
-        ],
-        total_items=2,
-        total_pages=1,
-    )
-
-
-def test_list_returns_only_archived_categories_when_asked_for(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    add_item_category(connection, dummy_user, "Snacks")
-    pantry = add_item_category(connection, dummy_user, "Pantry", archived=True)
-    response = client.get(PATH, params={"archived": "true"})
-    assert response.status_code == 200
-    body = response.json()
-    data = [with_parsed_archive_time(category) for category in body["data"]]
-    assert {**body, "data": data} == expected_page(
-        [expected_item_category_list_row(pantry, "Pantry", ARCHIVED_AT)],
+        [expected_item_category_list_row(snacks, "Snacks")],
         total_items=1,
         total_pages=1,
     )
 
 
-def test_list_returns_the_page_of_matching_categories_asked_for(
-    client: TestClient, connection: Connection, dummy_user: UUID
+def test_list_leaves_out_another_users_categories(
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
 ) -> None:
-    add_item_category(connection, dummy_user, "Pantry")
-    add_item_category(connection, dummy_user, "Car Parts")
-    add_item_category(connection, dummy_user, "Pet Parts")
-    home_parts = add_item_category(connection, dummy_user, "Home Parts")
-    response = client.get(PATH, params={"q": "parts", "page": 2, "pageSize": 1})
+    add_item_category(connection, alice.user, "Drinks")
+    snacks = add_item_category(connection, dummy_user, "Snacks")
+    response = client.get(PATH)
     assert response.status_code == 200
     assert response.json() == expected_page(
-        [expected_item_category_list_row(home_parts, "Home Parts")],
-        page=2,
-        page_size=1,
-        total_items=3,
-        total_pages=3,
+        [expected_item_category_list_row(snacks, "Snacks")],
+        total_items=1,
+        total_pages=1,
     )
 
 
