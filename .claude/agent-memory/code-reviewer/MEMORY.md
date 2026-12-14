@@ -9,3 +9,4 @@
 - [Item list filters](project_item_list_filters.md) — GET /items filter t-strings, tagId list exempt from single-value, fakes record criteria
 - [Item update sizes](project_item_update_sizes.md) — set_sizes/set_tags for PUT /items: FOR UPDATE lock soundness, size matching, use_size test helper
 - [Item category lock](project_item_category_lock.md) — locks in item create/update/archive/unarchive: soundness, lock order, accepted race
+- [Cascade tests by layer](project_cascade_tests_by_layer.md) — item category cascade and link tests live in the service and repository test modules; API tests check responses only

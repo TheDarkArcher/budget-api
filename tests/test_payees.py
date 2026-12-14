@@ -25,7 +25,6 @@ from records import (
     World,
     add_payee,
     add_transaction,
-    table_archive_time,
     table_id_named,
     table_rows_count,
 )
@@ -59,7 +58,6 @@ def put_payee(
     return client.put(f"{PATH}/{payee_id}", json=body)
 
 
-archive_time = partial(table_archive_time, PAYEES)
 payee_id_named = partial(table_id_named, PAYEES)
 payees_count = partial(table_rows_count, PAYEES)
 
@@ -336,7 +334,6 @@ def test_archive_returns_an_archived_payee_unchanged(
     assert with_parsed_archive_time(response.json()) == expected_payee(
         payee_id, "Corner Store", ARCHIVED_AT
     )
-    assert archive_time(connection, payee_id) == ARCHIVED_AT
 
 
 def test_unarchive_returns_the_active_payee(

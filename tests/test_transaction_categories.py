@@ -32,7 +32,6 @@ from records import (
     archive_item_category,
     archive_transaction_category,
     link_categories,
-    table_archive_time,
     table_id_named,
     table_rows_count,
     transaction_category_link_rows,
@@ -67,7 +66,6 @@ def put_category(
     return client.put(f"{PATH}/{category_id}", json=body)
 
 
-archive_time = partial(table_archive_time, TRANSACTION_CATEGORIES)
 category_id_named = partial(table_id_named, TRANSACTION_CATEGORIES)
 categories_count = partial(table_rows_count, TRANSACTION_CATEGORIES)
 
@@ -445,7 +443,6 @@ def test_archive_returns_an_archived_category_unchanged(
     assert with_parsed_archive_time(response.json()) == expected_category(
         category_id, "Gifts", "expense", ARCHIVED_AT
     )
-    assert archive_time(connection, category_id) == ARCHIVED_AT
 
 
 def test_unarchive_returns_the_active_category(
@@ -466,21 +463,6 @@ def test_unarchive_returns_an_active_category_unchanged(
     response = client.post(f"{PATH}/{category_id}/unarchive")
     assert response.status_code == 200
     assert response.json() == expected_category(category_id, "Gifts", "expense")
-
-
-def test_archive_and_unarchive_leave_the_categorys_links_unchanged(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    category_id = add_transaction_category(connection, dummy_user, "Groceries")
-    food = add_item_category(connection, dummy_user, "Food & Drink")
-    household = add_item_category(connection, dummy_user, "Household")
-    link_categories(connection, category_id, food)
-    link_categories(connection, category_id, household)
-    expected_links = {(food, None), (household, None)}
-    assert client.post(f"{PATH}/{category_id}/archive").status_code == 200
-    assert transaction_category_link_rows(connection, category_id) == expected_links
-    assert client.post(f"{PATH}/{category_id}/unarchive").status_code == 200
-    assert transaction_category_link_rows(connection, category_id) == expected_links
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -552,7 +534,7 @@ def test_delete_returns_in_use_transaction_problem_even_if_a_link_is_active(
     assert problem_body == IN_USE_TRANSACTION_PROBLEM
 
 
-def test_delete_removes_an_archived_category_and_its_links(
+def test_delete_removes_an_archived_category(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     category_id, _ = linked_category(connection, dummy_user)
@@ -560,7 +542,6 @@ def test_delete_removes_an_archived_category_and_its_links(
     response = client.delete(f"{PATH}/{category_id}")
     assert response.status_code == 204
     assert categories_count(connection, dummy_user) == 0
-    assert transaction_category_link_rows(connection, category_id) == set()
 
 
 def test_delete_removes_a_category_linked_only_to_archived_item_categories(
@@ -571,7 +552,6 @@ def test_delete_removes_a_category_linked_only_to_archived_item_categories(
     response = client.delete(f"{PATH}/{category_id}")
     assert response.status_code == 204
     assert categories_count(connection, dummy_user) == 0
-    assert transaction_category_link_rows(connection, category_id) == set()
 
 
 def test_delete_removes_a_category_whose_links_are_archived(
@@ -582,7 +562,6 @@ def test_delete_removes_a_category_whose_links_are_archived(
     response = client.delete(f"{PATH}/{category_id}")
     assert response.status_code == 204
     assert categories_count(connection, dummy_user) == 0
-    assert transaction_category_link_rows(connection, category_id) == set()
 
 
 @pytest.mark.usefixtures("dummy_user")

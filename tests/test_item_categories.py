@@ -845,32 +845,6 @@ def test_delete_removes_the_category(
     assert categories_count(connection, dummy_user) == 0
 
 
-def test_delete_removes_the_categorys_links(
-    client: TestClient,
-    connection: Connection,
-    groceries: UUID,
-    snacks: UUID,
-    dummy_user: UUID,
-) -> None:
-    bills = add_transaction_category(connection, dummy_user, "Bills")
-    link_categories(connection, groceries, snacks)
-    link_categories(connection, bills, snacks)
-    archive_category_link(connection, bills, snacks)
-    response = client.delete(f"{PATH}/{snacks}")
-    assert response.status_code == 204
-    assert item_category_link_rows(connection, snacks) == set()
-
-
-def test_delete_removes_the_links_of_an_archived_category(
-    client: TestClient, connection: Connection, groceries: UUID, snacks: UUID
-) -> None:
-    link_categories(connection, groceries, snacks)
-    archive_item_category(connection, snacks)
-    response = client.delete(f"{PATH}/{snacks}")
-    assert response.status_code == 204
-    assert item_category_link_rows(connection, snacks) == set()
-
-
 @pytest.mark.parametrize(
     "archived", [pytest.param(False, id="active"), pytest.param(True, id="archived")]
 )

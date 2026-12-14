@@ -35,7 +35,6 @@ from records import (
     archive_item_category,
     archive_size,
     archive_transaction_category,
-    item_size_rows,
     link_categories,
     table_id_named,
     table_rows_count,
@@ -1023,20 +1022,6 @@ def test_update_without_tag_ids_clears_the_tags(
         expected_reference(drinks, "Drinks"),
         [expected_size(size_id_of(connection, milk_with_size, "2", "L"), "2", "L")],
     )
-
-
-def test_update_keeps_a_size_whose_value_is_the_same_number(
-    client: TestClient, connection: Connection, drinks: UUID, milk_with_size: UUID
-) -> None:
-    size_id = size_id_of(connection, milk_with_size, "2", "L")
-    sizes = [{"value": "2.00", "unit": "L"}]
-    response = put_item(
-        client,
-        milk_with_size,
-        {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes},
-    )
-    assert response.status_code == 200
-    assert item_size_rows(connection, milk_with_size) == {(size_id, None)}
 
 
 @pytest.mark.parametrize("name", ["Juice", "JUICE"])
