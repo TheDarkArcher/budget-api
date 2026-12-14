@@ -48,10 +48,14 @@ def cors_client() -> Iterator[TestClient]:
 # ==========================
 
 
-def test_preflight_from_allowed_origin(cors_client: TestClient) -> None:
+def test_preflight_from_allowed_origin_is_allowed(cors_client: TestClient) -> None:
     response = preflight(cors_client, ALLOWED_ORIGIN)
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
+
+
+def test_preflight_does_not_allow_credentials(cors_client: TestClient) -> None:
+    response = preflight(cors_client, ALLOWED_ORIGIN)
     assert "access-control-allow-credentials" not in response.headers
 
 
@@ -110,9 +114,13 @@ def test_every_listed_origin_is_allowed_after_trimming(
 # =================
 
 
-def test_response_exposes_location_to_allowed_origin(cors_client: TestClient) -> None:
+def test_response_echoes_an_allowed_origin(cors_client: TestClient) -> None:
     response = cors_client.get("/health/live", headers={"Origin": ALLOWED_ORIGIN})
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
+
+
+def test_response_exposes_location_to_allowed_origin(cors_client: TestClient) -> None:
+    response = cors_client.get("/health/live", headers={"Origin": ALLOWED_ORIGIN})
     assert response.headers["access-control-expose-headers"] == "Location"
 
 

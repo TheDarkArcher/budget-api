@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from problems import (
     VALIDATION_PROBLEM,
     assert_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     without_error_details,
 )
 from pydantic import Field
@@ -231,7 +231,7 @@ def test_idempotency_key_outside_its_length_returns_validation_problem(
 ) -> None:
     response = post_payee(probe_client, [key])
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         "Idempotency-Key"
     )
 

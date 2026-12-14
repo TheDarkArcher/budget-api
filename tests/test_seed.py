@@ -132,14 +132,19 @@ def test_seeding_again_changes_nothing(connection: Connection) -> None:
 
 
 @pytest.mark.usefixtures("savepoint_engine")
-def test_main_creates_the_dummy_user_then_finds_them(
+def test_main_creates_the_dummy_user(
     connection: Connection, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO)
     assert seed.main() == 0
     assert "Created the dummy user" in caplog.text
     assert dummy_user_data(connection)["user"] == {("Dummy user",)}
-    caplog.clear()
+
+
+@pytest.mark.usefixtures("savepoint_engine")
+def test_main_finds_an_existing_dummy_user(caplog: pytest.LogCaptureFixture) -> None:
+    seed.main()
+    caplog.set_level(logging.INFO)
     assert seed.main() == 0
     assert "already exists" in caplog.text
 

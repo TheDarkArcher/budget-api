@@ -4,10 +4,10 @@ from collections.abc import Generator
 from contextlib import contextmanager
 
 import pytest
-from constants import WRITTEN_USER_ID
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from problems import INTERNAL_ERROR_PROBLEM, assert_problem
+from records import add_written_user
 from sqlalchemy import Connection
 from sqlalchemy.exc import OperationalError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -15,7 +15,6 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.api.dependencies import ConnectionDep
 from app.database.engine import ConnectionOpener
 from app.main import create_app
-from app.repositories.users import SQLUserRepository
 
 
 class ResponseStartRecorder:
@@ -33,7 +32,7 @@ class ResponseStartRecorder:
 
 
 def create_written_user(connection: ConnectionDep) -> None:
-    SQLUserRepository(connection).create(WRITTEN_USER_ID, "Written")
+    add_written_user(connection)
 
 
 def recording_opener(connection: Connection, events: list[str]) -> ConnectionOpener:

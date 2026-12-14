@@ -49,6 +49,22 @@ def segments(path: str) -> list[str]:
     return VERSIONED_API_PATH.sub("/", path).strip("/").split("/")
 
 
+def is_collection(path: str) -> bool:
+    """Whether a path is a collection, such as /api/v1/payees, not a record."""
+    return len(segments(path)) == 1
+
+
+def operations_of(method: str, *, on_collection: bool = False) -> list[Any]:
+    """Return the OPERATIONS cases of a method, only those on a collection if asked."""
+    operations = []
+    for param in OPERATIONS:
+        # Each case's values are (method, path, operation), as OPERATIONS builds them.
+        param_method, path, _ = param.values
+        if param_method == method and (not on_collection or is_collection(str(path))):
+            operations.append(param)
+    return operations
+
+
 def is_placeholder(segment: str) -> bool:
     return segment.startswith("{")
 
@@ -125,17 +141,27 @@ def test_descriptions_are_written_for_clients() -> None:
 
 
 @pytest.mark.parametrize(("method", "path", "operation"), OPERATIONS)
-def test_operation_declares_its_responses(
+def test_operation_declares_its_problem_responses(
     method: str, path: str, operation: dict[str, Any]
 ) -> None:
     responses = operation["responses"]
     for status in expected_problem_statuses(path, operation):
         assert responses.get(status, {}).get("content") == PROBLEM_CONTENT, status
-    if method == "post" and len(segments(path)) == 1:
-        created = responses.get("201", {}).get("headers", {})
-        assert "Location" in created, "a create returns 201 with a Location header"
-    if method == "delete":
-        assert "204" in responses
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "operation"), operations_of("post", on_collection=True)
+)
+def test_create_declares_201_with_a_location_header(
+    method: str, path: str, operation: dict[str, Any]
+) -> None:
+    created = operation["responses"].get("201", {}).get("headers", {})
+    assert "Location" in created
+
+
+@pytest.mark.parametrize(("method", "path", "operation"), operations_of("delete"))
+def test_delete_declares_204(method: str, path: str, operation: dict[str, Any]) -> None:
+    assert "204" in operation["responses"]
 
 
 @pytest.mark.parametrize(("method", "path", "operation"), OPERATIONS)

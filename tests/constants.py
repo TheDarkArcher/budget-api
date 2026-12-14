@@ -16,6 +16,9 @@ ARCHIVED_AT = datetime(2026, 11, 1, tzinfo=UTC)
 # category was.
 EARLIER = datetime(2026, 10, 1, tzinfo=UTC)
 
+# The build label tests set as `APP_BUILD`.
+BUILD_LABEL = "0.2.0-dev.47+1a2b3c4"
+
 # The key the resource tests send to repeat a create request.
 IDEMPOTENCY_KEY = "5b0c3f3e-8f0a-4d55-9a6e-2f1d7c3b9e41"
 

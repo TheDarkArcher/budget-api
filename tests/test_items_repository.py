@@ -458,6 +458,8 @@ def test_unarchive_sizes_restores_only_the_sizes_archived_at_the_time_given(
     half_litre = add_size(connection, milk, "500", "mL")
     archive_size(connection, half_litre, EARLIER)
     archive_size(connection, two_litres_of_milk)
+    # The service unarchives the item before its sizes, so the sizes come back
+    # to an active item.
     item_repo.unarchive_sizes(dummy_user, milk, ARCHIVED_AT)
     assert item_size_rows(connection, milk) == {
         (two_litres_of_milk, None),

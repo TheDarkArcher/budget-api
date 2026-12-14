@@ -6,7 +6,11 @@ from typing import Annotated
 import pytest
 from fastapi import APIRouter, FastAPI, Query
 from fastapi.testclient import TestClient
-from problems import assert_problem, body_validation_problem, without_error_details
+from problems import (
+    assert_problem,
+    expected_body_validation_problem,
+    without_error_details,
+)
 from pydantic import Field
 
 from app.schemas.base import ApiModel, RequestBody
@@ -75,7 +79,9 @@ def test_undeclared_field_returns_body_validation_problem(
     body = {"name": "Milk", "archivedAt": None}
     response = probe_client.post("/api/v1/test/bodies", json=body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/archivedAt"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -85,7 +91,9 @@ def test_undeclared_field_in_a_nested_object_returns_body_validation_problem(
     body = {"name": "Milk", "sizes": [{"value": "2"}, {"value": "1", "id": "x"}]}
     response = probe_client.post("/api/v1/test/bodies", json=body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/sizes/1/id")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/sizes/1/id"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -95,7 +103,7 @@ def test_each_undeclared_field_has_its_own_errors_entry(
     body = {"name": "Milk", "id": "x", "archivedAt": None}
     response = probe_client.post("/api/v1/test/bodies", json=body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/id", "/archivedAt"
     )
 

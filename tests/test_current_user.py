@@ -7,7 +7,13 @@ import pytest
 from constants import ALLOWED_ORIGIN, WRITTEN_USER_ID
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
-from problems import FORBIDDEN_PROBLEM, NOT_FOUND_PROBLEM, assert_problem
+from problems import (
+    ARCHIVED_PROBLEM,
+    FORBIDDEN_PROBLEM,
+    NOT_FOUND_PROBLEM,
+    assert_problem,
+)
+from records import add_written_user
 from sql import count
 from sqlalchemy import Connection, tstring
 
@@ -17,7 +23,7 @@ from app.core.config import get_settings
 from app.core.dummy_user import DUMMY_USER_ID, DUMMY_USER_NAME
 from app.core.errors import ArchivedError
 from app.domain.users import User
-from app.repositories.users import SQLUserRepository, UserRepository
+from app.repositories.users import UserRepository
 from app.services.users import get_user
 
 # ====================
@@ -34,7 +40,7 @@ def whoami(user: CurrentUserDep) -> dict[str, str]:
 
 
 def write_then_refuse(connection: ConnectionDep) -> None:
-    SQLUserRepository(connection).create(WRITTEN_USER_ID, "Written")
+    add_written_user(connection)
     raise ArchivedError
 
 
@@ -102,7 +108,8 @@ def test_a_refused_request_keeps_none_of_its_writes(
     probe_client: TestClient, connection: Connection
 ) -> None:
     response = probe_client.post("/api/v1/test/write-then-refuse")
-    assert_problem(response, 409)
+    problem_body = assert_problem(response, 409)
+    assert problem_body == ARCHIVED_PROBLEM
     written = count(
         connection, tstring(t"SELECT count(*) FROM users WHERE id = {WRITTEN_USER_ID}")
     )

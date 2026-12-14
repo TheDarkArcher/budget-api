@@ -104,7 +104,7 @@ def without_error_details(problem_body: dict[str, Any]) -> dict[str, Any]:
     return {**problem_body, "errors": errors}
 
 
-def body_validation_problem(*pointers: str) -> dict[str, Any]:
+def expected_body_validation_problem(*pointers: str) -> dict[str, Any]:
     """The validation problem for errors at these body pointers, details removed."""
     return {
         **VALIDATION_PROBLEM,
@@ -112,7 +112,7 @@ def body_validation_problem(*pointers: str) -> dict[str, Any]:
     }
 
 
-def parameter_validation_problem(*parameters: str) -> dict[str, Any]:
+def expected_parameter_validation_problem(*parameters: str) -> dict[str, Any]:
     """The validation problem for errors in these parameters, details removed."""
     return {
         **VALIDATION_PROBLEM,
@@ -146,6 +146,17 @@ def with_parsed_existing_archive_time(problem_body: dict[str, Any]) -> dict[str,
     return {**problem_body, "existing": existing}
 
 
-def invalid_reference_problem(*errors: dict[str, str]) -> dict[str, Any]:
+def with_parsed_item_category_archive_time(
+    problem_body: dict[str, Any],
+) -> dict[str, Any]:
+    """Return a problem's body with ``itemCategory``'s ``archivedAt`` parsed.
+
+    The item category is archived, so its archive time is compared as a time.
+    """
+    item_category = with_parsed_archive_time(problem_body["itemCategory"])
+    return {**problem_body, "itemCategory": item_category}
+
+
+def expected_invalid_reference_problem(*errors: dict[str, str]) -> dict[str, Any]:
     """The invalid reference problem with these ``errors`` entries."""
     return {**INVALID_REFERENCE_PROBLEM, "errors": list(errors)}

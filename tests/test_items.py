@@ -15,11 +15,12 @@ from problems import (
     IN_USE_TRANSACTION_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
-    body_validation_problem,
+    expected_body_validation_problem,
+    expected_invalid_reference_problem,
     expected_name_conflict_problem,
-    invalid_reference_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     with_parsed_existing_archive_time,
+    with_parsed_item_category_archive_time,
     without_error_details,
 )
 from records import (
@@ -44,8 +45,10 @@ from records import (
 from responses import (
     expected_page,
     expected_reference,
+    expected_tag,
     response_parts,
     with_parsed_archive_time,
+    with_parsed_page_archive_times,
 )
 from sql import one, transaction_time
 from sqlalchemy import Connection, tstring
@@ -78,6 +81,16 @@ def post_item(
 ) -> httpx2.Response:
     headers = {} if key is None else {"Idempotency-Key": key}
     return client.post(PATH, json=body, headers=headers)
+
+
+def post_item_with_size_value(
+    client: TestClient, item_category: UUID, value: str
+) -> httpx2.Response:
+    """Create a Milk item whose second size has the value given."""
+    sizes = [{"value": "2", "unit": "L"}, {"value": value, "unit": "L"}]
+    return post_item(
+        client, {"name": "Milk", "itemCategoryId": str(item_category), "sizes": sizes}
+    )
 
 
 def put_item(
@@ -134,10 +147,6 @@ def expected_size(
     return {"id": str(size_id), "value": value, "unit": unit, "archivedAt": archived_at}
 
 
-def expected_tag(tag_id: UUID, name: str) -> dict[str, Any]:
-    return {"id": str(tag_id), "name": name}
-
-
 def expected_parent_archived_problem(item_category: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": "/problems/parent-archived/item-category",
@@ -166,15 +175,6 @@ def with_parsed_item_archive_times(body: dict[str, Any]) -> dict[str, Any]:
     """Return an archived item's body with its own and its sizes' times parsed."""
     sizes = [with_parsed_archive_time(size) for size in body["sizes"]]
     return {**with_parsed_archive_time(body), "sizes": sizes}
-
-
-def with_parsed_size_list_archive_times(body: dict[str, Any]) -> dict[str, Any]:
-    """Return a list of sizes with the archived sizes' times parsed."""
-    data = [
-        size if size["archivedAt"] is None else with_parsed_archive_time(size)
-        for size in body["data"]
-    ]
-    return {**body, "data": data}
 
 
 def expected_item_list_row(
@@ -313,7 +313,9 @@ def test_create_returns_validation_problem_without_a_size(
         client, {"name": "Milk", "itemCategoryId": str(drinks), **body}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/sizes")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/sizes"
+    )
     assert items_count(connection, dummy_user) == 0
 
 
@@ -330,7 +332,9 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_size(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/sizes/2")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/sizes/2"
+    )
     assert items_count(connection, dummy_user) == 0
 
 
@@ -349,32 +353,47 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
         },
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/tagIds/2")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/tagIds/2"
+    )
     assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize(
     "value",
-    [
-        pytest.param("0", id="zero"),
-        pytest.param("0.00", id="zero-with-decimals"),
-        pytest.param("1.255", id="three-decimal-places"),
-        pytest.param("12345678901.5", id="thirteen-digits"),
-    ],
+    [pytest.param("0", id="zero"), pytest.param("0.00", id="zero-with-decimals")],
 )
-def test_create_returns_validation_problem_for_a_size_value_out_of_range(
+def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive(
     client: TestClient,
     connection: Connection,
     drinks: UUID,
     value: str,
     dummy_user: UUID,
 ) -> None:
-    sizes = [{"value": "2", "unit": "L"}, {"value": value, "unit": "L"}]
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
+    problem_body = assert_problem(post_item_with_size_value(client, drinks, value), 422)
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/sizes/1/value"
     )
+    assert items_count(connection, dummy_user) == 0
+
+
+def test_create_returns_validation_problem_for_a_size_value_with_three_decimal_places(
+    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+) -> None:
+    response = post_item_with_size_value(client, drinks, "1.255")
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/sizes/1/value"
+    )
+    assert items_count(connection, dummy_user) == 0
+
+
+def test_create_returns_validation_problem_for_a_size_value_over_twelve_digits(
+    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+) -> None:
+    response = post_item_with_size_value(client, drinks, "1234567890123")
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/value"
     )
     assert items_count(connection, dummy_user) == 0
@@ -393,7 +412,7 @@ def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/unit"
     )
     assert items_count(connection, dummy_user) == 0
@@ -419,7 +438,7 @@ def test_create_returns_validation_problem_for_a_size_field_it_does_not_take(
     )
     problem_body = assert_problem(response, 422)
     (name,) = field
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         f"/sizes/0/{name}"
     )
     assert items_count(connection, dummy_user) == 0
@@ -438,7 +457,7 @@ def test_create_returns_invalid_reference_problem_for_its_item_category(
         client, {"name": "Milk", "itemCategoryId": str(category_id), "sizes": SIZES}
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
+    assert problem_body == expected_invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
     assert items_count(connection, dummy_user) == 0
 
 
@@ -463,7 +482,7 @@ def test_create_returns_invalid_reference_problem_for_a_tag(
         },
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(unknown_tag_error(1))
+    assert problem_body == expected_invalid_reference_problem(unknown_tag_error(1))
     assert items_count(connection, dummy_user) == 0
 
 
@@ -492,7 +511,7 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
         {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES, **references},
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(error)
+    assert problem_body == expected_invalid_reference_problem(error)
 
 
 def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
@@ -827,10 +846,9 @@ def test_list_filters_by_transaction_category_when_either_category_is_archived(
         PATH, params={"transactionCategoryId": str(groceries), "archived": "all"}
     )
     assert response.status_code == 200
-    body = response.json()
-    crisps_row, rice_row = body["data"]
-    data = [crisps_row, with_parsed_item_list_row_archive_times(rice_row)]
-    assert {**body, "data": data} == expected_page(
+    assert with_parsed_page_archive_times(
+        response.json(), with_parsed_item_list_row_archive_times
+    ) == expected_page(
         [
             expected_item_list_row(
                 crisps, "Crisps", expected_reference(snacks, "Snacks")
@@ -940,7 +958,7 @@ def test_list_returns_validation_problem_for_a_malformed_filter_id(
 ) -> None:
     response = client.get(PATH, params={parameter: "not-a-uuid"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         parameter
     )
 
@@ -954,7 +972,7 @@ def test_list_returns_validation_problem_for_a_filter_id_sent_twice(
         PATH, params=[(parameter, str(uuid4())), (parameter, str(uuid4()))]
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         parameter
     )
 
@@ -1058,7 +1076,9 @@ def test_update_returns_validation_problem_for_archived_at_in_the_body(
     }
     response = put_item(client, milk_with_size, body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/archivedAt"
+    )
 
 
 @pytest.mark.parametrize(
@@ -1072,7 +1092,9 @@ def test_update_returns_validation_problem_without_a_size(
         client, milk_with_size, {"name": "Milk", "itemCategoryId": str(drinks), **body}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/sizes")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/sizes"
+    )
 
 
 @pytest.mark.parametrize("repeat", REPEATED_SIZES)
@@ -1086,7 +1108,9 @@ def test_update_returns_validation_problem_pointing_at_a_repeated_size(
         {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes},
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/sizes/1")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/sizes/1"
+    )
 
 
 def test_update_returns_validation_problem_pointing_at_a_repeated_tag_id(
@@ -1108,7 +1132,9 @@ def test_update_returns_validation_problem_pointing_at_a_repeated_tag_id(
         },
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/tagIds/1")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/tagIds/1"
+    )
 
 
 @pytest.mark.parametrize("reference", ["unknown", "another user's", "archived"])
@@ -1127,7 +1153,7 @@ def test_update_returns_invalid_reference_problem_for_its_item_category(
         {"name": "Milk", "itemCategoryId": str(category_id), "sizes": SIZES},
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
+    assert problem_body == expected_invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
 
 
 @pytest.mark.parametrize("reference", ["unknown", "another user's"])
@@ -1153,7 +1179,7 @@ def test_update_returns_invalid_reference_problem_for_a_tag(
         },
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(unknown_tag_error(1))
+    assert problem_body == expected_invalid_reference_problem(unknown_tag_error(1))
 
 
 @pytest.mark.parametrize(
@@ -1183,7 +1209,7 @@ def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
         {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES, **references},
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(error)
+    assert problem_body == expected_invalid_reference_problem(error)
 
 
 def test_update_returns_name_conflict_problem_for_another_items_name(
@@ -1244,7 +1270,9 @@ def test_update_returns_validation_problem_even_if_the_item_is_archived(
         {"name": " ", "itemCategoryId": str(drinks), "sizes": SIZES},
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/name")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/name"
+    )
 
 
 def test_update_returns_not_found_problem_for_another_users_item(
@@ -1345,12 +1373,8 @@ def test_unarchive_returns_parent_archived_problem_for_an_archived_item_category
 ) -> None:
     archive_item_category(connection, drinks)
     response = client.post(f"{PATH}/{archived_milk}/unarchive")
-    problem_body = assert_problem(response, 409)
-    item_category = with_parsed_archive_time(problem_body["itemCategory"])
-    assert {
-        **problem_body,
-        "itemCategory": item_category,
-    } == expected_parent_archived_problem(
+    problem_body = with_parsed_item_category_archive_time(assert_problem(response, 409))
+    assert problem_body == expected_parent_archived_problem(
         expected_reference(drinks, "Drinks", ARCHIVED_AT)
     )
 
@@ -1406,7 +1430,7 @@ def test_delete_removes_the_item(
 @pytest.mark.parametrize(
     "archived", [pytest.param(False, id="active"), pytest.param(True, id="archived")]
 )
-def test_delete_returns_in_use_problem_for_an_item_a_transaction_uses(
+def test_delete_returns_in_use_transaction_problem_for_an_item_a_transaction_uses(
     client: TestClient,
     connection: Connection,
     drinks: UUID,
@@ -1484,7 +1508,7 @@ def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
     expected = {"data": [size_by_state[state] for state in listed_states]}
     response = client.get(f"{PATH}/{milk_with_size}/sizes", params=params)
     assert response.status_code == 200
-    assert with_parsed_size_list_archive_times(response.json()) == expected
+    assert with_parsed_page_archive_times(response.json()) == expected
 
 
 def test_list_sizes_returns_validation_problem_for_an_unknown_archived_filter(
@@ -1494,7 +1518,7 @@ def test_list_sizes_returns_validation_problem_for_an_unknown_archived_filter(
         f"{PATH}/{milk_with_size}/sizes", params={"archived": "maybe"}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         "archived"
     )
 

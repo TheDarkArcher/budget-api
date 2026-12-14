@@ -1,5 +1,6 @@
 """Helpers shared by tests of the API's success responses."""
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -18,11 +19,25 @@ def with_parsed_archive_time(body: dict[str, Any]) -> dict[str, Any]:
     return {**body, "archivedAt": archived_at}
 
 
+def with_parsed_page_archive_times(
+    body: dict[str, Any],
+    parse: Callable[[dict[str, Any]], dict[str, Any]] = with_parsed_archive_time,
+) -> dict[str, Any]:
+    """Return a list body with each archived row's times parsed by ``parse``."""
+    data = [row if row["archivedAt"] is None else parse(row) for row in body["data"]]
+    return {**body, "data": data}
+
+
 def expected_reference(
     record_id: UUID, name: str, archived_at: datetime | None = None
 ) -> dict[str, Any]:
     """The nested reference to a record, as a response or problem carries it."""
     return {"id": str(record_id), "name": name, "archivedAt": archived_at}
+
+
+def expected_tag(tag_id: UUID, name: str) -> dict[str, Any]:
+    """A tag as a response carries it: only its id and name."""
+    return {"id": str(tag_id), "name": name}
 
 
 def expected_page(

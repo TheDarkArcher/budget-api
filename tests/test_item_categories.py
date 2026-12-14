@@ -14,10 +14,10 @@ from problems import (
     IN_USE_ITEM_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
-    body_validation_problem,
+    expected_body_validation_problem,
+    expected_invalid_reference_problem,
     expected_name_conflict_problem,
-    invalid_reference_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     with_parsed_existing_archive_time,
     without_error_details,
 )
@@ -41,6 +41,7 @@ from responses import (
     expected_reference,
     response_parts,
     with_parsed_archive_time,
+    with_parsed_page_archive_times,
 )
 from sql import transaction_time
 from sqlalchemy import Connection
@@ -162,7 +163,7 @@ def test_create_returns_validation_problem_without_a_transaction_category(
 ) -> None:
     response = post_category(client, {"name": "Snacks", **body})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/transactionCategoryIds"
     )
     assert categories_count(connection, dummy_user) == 0
@@ -175,7 +176,7 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_id(
     ids = [str(groceries), str(bills), str(groceries)]
     response = post_category(client, {"name": "Snacks", "transactionCategoryIds": ids})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/transactionCategoryIds/2"
     )
     assert categories_count(connection, dummy_user) == 0
@@ -201,7 +202,9 @@ def test_create_returns_invalid_reference_problem_for_a_transaction_category(
         },
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(unknown_reference_error(1))
+    assert problem_body == expected_invalid_reference_problem(
+        unknown_reference_error(1)
+    )
     assert categories_count(connection, dummy_user) == 0
 
 
@@ -213,7 +216,9 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
         client, {"name": "Treats", "transactionCategoryIds": [str(uuid4())]}
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(unknown_reference_error(0))
+    assert problem_body == expected_invalid_reference_problem(
+        unknown_reference_error(0)
+    )
 
 
 def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
@@ -408,10 +413,7 @@ def test_list_matches_links_whether_or_not_either_category_is_archived(
         PATH, params={"transactionCategoryId": str(groceries), "archived": "all"}
     )
     assert response.status_code == 200
-    body = response.json()
-    pantry_row, snacks_row = body["data"]
-    data = [with_parsed_archive_time(pantry_row), snacks_row]
-    assert {**body, "data": data} == expected_page(
+    assert with_parsed_page_archive_times(response.json()) == expected_page(
         [
             expected_item_category_list_row(pantry, "Pantry", ARCHIVED_AT),
             expected_item_category_list_row(snacks, "Snacks"),
@@ -452,7 +454,7 @@ def test_list_returns_validation_problem_for_a_malformed_transaction_category_id
 ) -> None:
     response = client.get(PATH, params={"transactionCategoryId": "not-a-uuid"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         "transactionCategoryId"
     )
 
@@ -469,7 +471,7 @@ def test_list_returns_validation_problem_for_a_transaction_category_id_sent_twic
         ],
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         "transactionCategoryId"
     )
 
@@ -480,7 +482,9 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 ) -> None:
     response = client.get(PATH, params={"sort": "itemCategory"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem("sort")
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "sort"
+    )
 
 
 # ==============
@@ -582,7 +586,9 @@ def test_update_returns_validation_problem_for_archived_at_in_the_body(
     }
     response = put_category(client, snacks, body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/archivedAt"
+    )
 
 
 @pytest.mark.parametrize(
@@ -597,7 +603,7 @@ def test_update_returns_validation_problem_without_a_transaction_category(
 ) -> None:
     response = put_category(client, snacks, {"name": "Snacks", **body})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/transactionCategoryIds"
     )
 
@@ -615,7 +621,7 @@ def test_update_returns_validation_problem_pointing_at_a_repeated_id(
         client, snacks, {"name": "Snacks", "transactionCategoryIds": ids}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/transactionCategoryIds/2"
     )
 
@@ -640,7 +646,9 @@ def test_update_returns_invalid_reference_problem_for_a_transaction_category(
         {"name": "Treats", "transactionCategoryIds": [str(groceries), str(invalid_id)]},
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(unknown_reference_error(1))
+    assert problem_body == expected_invalid_reference_problem(
+        unknown_reference_error(1)
+    )
     assert item_category_link_rows(connection, snacks) == {(groceries, None)}
 
 
@@ -654,7 +662,9 @@ def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
         {"name": "Treats", "transactionCategoryIds": [str(uuid4())]},
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == invalid_reference_problem(unknown_reference_error(0))
+    assert problem_body == expected_invalid_reference_problem(
+        unknown_reference_error(0)
+    )
 
 
 def test_update_returns_name_conflict_problem_for_another_categorys_name(
@@ -714,7 +724,9 @@ def test_update_returns_validation_problem_even_if_the_category_is_archived(
         {"name": " ", "transactionCategoryIds": [str(groceries)]},
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/name")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/name"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -848,7 +860,7 @@ def test_delete_removes_the_category(
 @pytest.mark.parametrize(
     "archived", [pytest.param(False, id="active"), pytest.param(True, id="archived")]
 )
-def test_delete_returns_in_use_problem_for_a_category_an_item_uses(
+def test_delete_returns_in_use_item_problem_for_a_category_an_item_uses(
     client: TestClient,
     connection: Connection,
     archived: bool,

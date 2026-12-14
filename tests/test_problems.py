@@ -15,13 +15,15 @@ from problems import (
     ARCHIVED_PROBLEM,
     FORBIDDEN_PROBLEM,
     IN_USE_ITEM_CATEGORY_PROBLEM,
+    IN_USE_ITEM_PROBLEM,
     IN_USE_TRANSACTION_PROBLEM,
     INTERNAL_ERROR_PROBLEM,
     NOT_FOUND_PROBLEM,
+    VALIDATION_PROBLEM,
     assert_exception_logged,
     assert_problem,
-    body_validation_problem,
-    parameter_validation_problem,
+    expected_body_validation_problem,
+    expected_parameter_validation_problem,
     without_error_details,
 )
 
@@ -226,7 +228,7 @@ def test_invalid_body_returns_validation_problem_with_pointers(
         json={"pageSize": "many", "sizes": [{"unitName": "g"}, {"unitName": 1}]},
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/pageSize", "/sizes/1/unitName"
     )
 
@@ -241,7 +243,7 @@ def test_malformed_json_body_returns_validation_problem_for_the_whole_body(
         headers={"Content-Type": "application/json"},
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("")
+    assert without_error_details(problem_body) == expected_body_validation_problem("")
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -255,7 +257,7 @@ def test_invalid_parameters_are_named_in_the_validation_problem(
         headers={"Idempotency-Key": "k" * 256},
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         "Idempotency-Key", "pageSize"
     )
 
@@ -290,7 +292,7 @@ def test_well_formed_path_id_returns_validation_problem_for_the_body(
 ) -> None:
     response = probe_client.put(f"/api/v1/test/things/{THING_ID}", json={})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/pageSize", "/sizes"
     )
 
@@ -361,13 +363,7 @@ def test_named_problem_carries_its_errors_entries(probe_client: TestClient) -> N
         ),
         pytest.param(
             "in-use-item",
-            {
-                "type": "/problems/in-use/item",
-                "title": "In use by an item",
-                "status": 409,
-                "detail": "An item uses the record, so it can't be deleted;"
-                " archive it instead.",
-            },
+            IN_USE_ITEM_PROBLEM,
             id="in use by an item",
         ),
         pytest.param(
@@ -383,10 +379,7 @@ def test_named_problem_carries_its_errors_entries(probe_client: TestClient) -> N
         pytest.param(
             "type-change",
             {
-                "type": "/problems/validation",
-                "title": "Validation failed",
-                "status": 422,
-                "detail": "The request isn't valid; see errors for each problem.",
+                **VALIDATION_PROBLEM,
                 "errors": [
                     {
                         "detail": "A transaction category's type can't be changed.",
@@ -457,7 +450,7 @@ def test_invalid_request_returns_validation_problem_even_if_its_key_was_used(
         "/api/v1/test/things", json={}, headers={"Idempotency-Key": "key"}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem(
+    assert without_error_details(problem_body) == expected_body_validation_problem(
         "/pageSize", "/sizes"
     )
 
