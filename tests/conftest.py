@@ -19,7 +19,14 @@ from fakes import (
 )
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
-from records import World, add_item_category, delete_world, make_world
+from records import (
+    World,
+    add_item,
+    add_item_category,
+    add_transaction_category,
+    delete_world,
+    make_world,
+)
 from sqlalchemy import Connection, Engine
 from testcontainers.community.postgres import PostgresContainer
 
@@ -155,8 +162,23 @@ def carol(engine: Engine) -> Iterator[World]:
 
 
 @pytest.fixture
+def groceries(connection: Connection, dummy_user: UUID) -> UUID:
+    return add_transaction_category(connection, dummy_user, "Groceries")
+
+
+@pytest.fixture
 def drinks(connection: Connection, dummy_user: UUID) -> UUID:
     return add_item_category(connection, dummy_user, "Drinks")
+
+
+@pytest.fixture
+def snacks(connection: Connection, dummy_user: UUID) -> UUID:
+    return add_item_category(connection, dummy_user, "Snacks")
+
+
+@pytest.fixture
+def milk(connection: Connection, drinks: UUID, dummy_user: UUID) -> UUID:
+    return add_item(connection, dummy_user, drinks, "Milk")
 
 
 @pytest.fixture

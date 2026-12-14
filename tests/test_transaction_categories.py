@@ -519,12 +519,11 @@ def test_delete_removes_the_category(
 
 
 def test_delete_returns_in_use_transaction_problem_for_a_category_a_transaction_uses(
-    client: TestClient, connection: Connection, dummy_user: UUID
+    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
 ) -> None:
-    category_id = add_transaction_category(connection, dummy_user, "Groceries")
     payee_id = add_payee(connection, dummy_user, "Supermarket")
-    add_transaction(connection, dummy_user, category_id, payee_id)
-    response = client.delete(f"{PATH}/{category_id}")
+    add_transaction(connection, dummy_user, groceries, payee_id)
+    response = client.delete(f"{PATH}/{groceries}")
     problem_body = assert_problem(response, 409)
     assert problem_body == IN_USE_TRANSACTION_PROBLEM
     assert categories_count(connection, dummy_user) == 1
