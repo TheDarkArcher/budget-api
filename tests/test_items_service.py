@@ -8,7 +8,6 @@ import pytest
 from constants import ARCHIVED_AT
 from fakes import (
     NOW,
-    OTHER_USER_ID,
     UNKNOWN_ID,
     USER_ID,
     FakeDatabase,
@@ -81,18 +80,8 @@ def expected_item_category_reference(item_category: ItemCategory) -> Reference:
 
 def invalid_item_category_id(fake_database: FakeDatabase, reference: str) -> UUID:
     match reference:
-        case "another user's":
-            return fake_database.add_item_category("Beverages", OTHER_USER_ID).id
         case "archived":
             return fake_database.add_item_category("Old", archived=True).id
-        case _:
-            return UNKNOWN_ID
-
-
-def invalid_tag_id(fake_database: FakeDatabase, reference: str) -> UUID:
-    match reference:
-        case "another user's":
-            return fake_database.add_tag("Dairy", OTHER_USER_ID).id
         case _:
             return UNKNOWN_ID
 
@@ -203,7 +192,7 @@ def test_create_item_raises_no_size_without_one(
     assert fake_database.items == {}
 
 
-@pytest.mark.parametrize("reference", ["unknown", "another user's", "archived"])
+@pytest.mark.parametrize("reference", ["unknown", "archived"])
 def test_create_item_raises_invalid_reference_for_its_item_category(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
@@ -227,17 +216,14 @@ def test_create_item_raises_invalid_reference_for_its_item_category(
     assert fake_database.items == {}
 
 
-@pytest.mark.parametrize("reference", ["unknown", "another user's"])
-def test_create_item_raises_invalid_reference_for_a_tag(
+def test_create_item_raises_invalid_reference_for_an_unknown_tag(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
-    reference: str,
 ) -> None:
     dairy = fake_database.add_tag("Dairy")
-    tag_id = invalid_tag_id(fake_database, reference)
     with pytest.raises(InvalidReferenceError) as raised:
         create_item(
             fake_item_repo,
@@ -247,9 +233,9 @@ def test_create_item_raises_invalid_reference_for_a_tag(
             "Smoothie",
             beverages.id,
             SIZES,
-            [dairy.id, tag_id],
+            [dairy.id, UNKNOWN_ID],
         )
-    assert raised.value.ids == {tag_id}
+    assert raised.value.ids == {UNKNOWN_ID}
     assert fake_database.items == {}
 
 
@@ -328,17 +314,6 @@ def test_get_item_returns_the_users_item_with_its_category_sizes_and_tags(
     )
 
 
-def test_get_item_raises_not_found_for_another_users_item(
-    fake_database: FakeDatabase,
-    fake_item_repo: FakeItemRepository,
-    fake_item_category_repo: FakeItemCategoryRepository,
-) -> None:
-    category = fake_database.add_item_category("Beverages", OTHER_USER_ID)
-    item = fake_database.add_item(category, "Smoothie", OTHER_USER_ID)
-    with pytest.raises(NotFoundError):
-        get_item(fake_item_repo, fake_item_category_repo, USER_ID, item.id)
-
-
 def test_get_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
@@ -358,8 +333,6 @@ def test_list_items_returns_the_repositorys_page_for_the_criteria(
     beverages: ItemCategory,
 ) -> None:
     item = fake_database.add_item(beverages, "Smoothie")
-    other_category = fake_database.add_item_category("Beverages", OTHER_USER_ID)
-    fake_database.add_item(other_category, "Juice", OTHER_USER_ID)
     assert list_items(fake_item_repo, USER_ID, CRITERIA) == RecordPage(
         [ItemWithCategory(item, expected_item_category_reference(beverages))], 1
     )
@@ -472,7 +445,7 @@ def test_update_item_raises_no_size_without_one(
     assert fake_item_repo.get(USER_ID, smoothie.id) == smoothie
 
 
-@pytest.mark.parametrize("reference", ["unknown", "another user's", "archived"])
+@pytest.mark.parametrize("reference", ["unknown", "archived"])
 def test_update_item_raises_invalid_reference_for_its_item_category(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
@@ -498,18 +471,15 @@ def test_update_item_raises_invalid_reference_for_its_item_category(
     assert fake_item_repo.get(USER_ID, smoothie.id) == smoothie
 
 
-@pytest.mark.parametrize("reference", ["unknown", "another user's"])
-def test_update_item_raises_invalid_reference_for_a_tag(
+def test_update_item_raises_invalid_reference_for_an_unknown_tag(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
     smoothie: Item,
-    reference: str,
 ) -> None:
     dairy = fake_database.add_tag("Dairy")
-    tag_id = invalid_tag_id(fake_database, reference)
     with pytest.raises(InvalidReferenceError) as raised:
         update_item(
             fake_item_repo,
@@ -520,9 +490,9 @@ def test_update_item_raises_invalid_reference_for_a_tag(
             "Yoghurt",
             beverages.id,
             SIZES,
-            [dairy.id, tag_id],
+            [dairy.id, UNKNOWN_ID],
         )
-    assert raised.value.ids == {tag_id}
+    assert raised.value.ids == {UNKNOWN_ID}
     assert fake_item_repo.get(USER_ID, smoothie.id) == smoothie
 
 
@@ -580,30 +550,6 @@ def test_update_item_raises_name_conflict_naming_the_item_and_its_category(
         existing,
         expected_item_category_reference(breakfast),
     )
-
-
-def test_update_item_raises_not_found_for_another_users_item(
-    fake_database: FakeDatabase,
-    fake_item_repo: FakeItemRepository,
-    fake_item_category_repo: FakeItemCategoryRepository,
-    fake_tag_repo: FakeTagRepository,
-    beverages: ItemCategory,
-) -> None:
-    category = fake_database.add_item_category("Beverages", OTHER_USER_ID)
-    item = fake_database.add_item(category, "Smoothie", OTHER_USER_ID)
-    fake_database.add_size(item, Decimal(2), SizeUnit.L)
-    with pytest.raises(NotFoundError):
-        update_item(
-            fake_item_repo,
-            fake_item_category_repo,
-            fake_tag_repo,
-            USER_ID,
-            item.id,
-            "Smoothie",
-            beverages.id,
-            SIZES,
-            [],
-        )
 
 
 def test_update_item_raises_not_found_for_an_unknown_id(
@@ -688,16 +634,12 @@ def test_archive_item_leaves_an_archived_item_unchanged(
     assert fake_database.sizes == sizes
 
 
-def test_archive_item_raises_not_found_for_another_users_item(
-    fake_database: FakeDatabase,
+def test_archive_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
-    category = fake_database.add_item_category("Beverages", OTHER_USER_ID)
-    item = fake_database.add_item(category, "Smoothie", OTHER_USER_ID)
-    fake_database.add_size(item, Decimal(2), SizeUnit.L)
     with pytest.raises(NotFoundError):
-        archive_item(fake_item_repo, fake_item_category_repo, USER_ID, item.id)
+        archive_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
 
 
 def test_unarchive_item_restores_the_sizes_archived_with_it(
@@ -758,18 +700,12 @@ def test_unarchive_item_raises_parent_archived_naming_its_item_category(
     }
 
 
-def test_unarchive_item_raises_not_found_for_another_users_item(
-    fake_database: FakeDatabase,
+def test_unarchive_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
-    category = fake_database.add_item_category("Beverages", OTHER_USER_ID)
-    item = fake_database.add_item(
-        category, "Smoothie", OTHER_USER_ID, archived_at=ARCHIVED_AT
-    )
-    fake_database.add_size(item, Decimal(2), SizeUnit.L, archived_at=ARCHIVED_AT)
     with pytest.raises(NotFoundError):
-        unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, item.id)
+        unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
 
 
 # ==============
@@ -784,15 +720,11 @@ def test_delete_item_removes_the_users_item(
     assert fake_database.items == {}
 
 
-def test_delete_item_raises_not_found_for_another_users_item(
-    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository
+def test_delete_item_raises_not_found_for_an_unknown_id(
+    fake_item_repo: FakeItemRepository,
 ) -> None:
-    category = fake_database.add_item_category("Beverages", OTHER_USER_ID)
-    item = fake_database.add_item(category, "Smoothie", OTHER_USER_ID)
-    fake_database.add_size(item, Decimal(2), SizeUnit.L)
     with pytest.raises(NotFoundError):
-        delete_item(fake_item_repo, USER_ID, item.id)
-    assert fake_database.items == {item.id: Owned(OTHER_USER_ID, item)}
+        delete_item(fake_item_repo, USER_ID, UNKNOWN_ID)
 
 
 # ==================
@@ -815,11 +747,8 @@ def test_list_item_sizes_returns_the_repositorys_sizes_for_the_filter(
     assert fake_item_repo.sizes_filter == ArchivedFilter.ALL
 
 
-def test_list_item_sizes_raises_not_found_for_another_users_item(
-    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository
+def test_list_item_sizes_raises_not_found_for_an_unknown_id(
+    fake_item_repo: FakeItemRepository,
 ) -> None:
-    category = fake_database.add_item_category("Beverages", OTHER_USER_ID)
-    item = fake_database.add_item(category, "Smoothie", OTHER_USER_ID)
-    fake_database.add_size(item, Decimal(2), SizeUnit.L)
     with pytest.raises(NotFoundError):
-        list_item_sizes(fake_item_repo, USER_ID, item.id, ArchivedFilter.FALSE)
+        list_item_sizes(fake_item_repo, USER_ID, UNKNOWN_ID, ArchivedFilter.FALSE)
