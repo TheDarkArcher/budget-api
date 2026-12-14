@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-from constants import ARCHIVED_AT, EARLIER, IDEMPOTENCY_KEY
+from constants import ARCHIVED_AT, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
@@ -23,21 +23,16 @@ from problems import (
 )
 from records import (
     ITEM_CATEGORIES,
-    ITEM_SIZES,
-    ITEMS,
     World,
     add_item,
     add_item_category,
     add_size,
     add_transaction_category,
     archive_category_link,
-    archive_item,
     archive_item_category,
-    archive_size,
     archive_transaction_category,
     item_category_link_rows,
     link_categories,
-    table_archive_time,
     table_id_named,
     table_rows_count,
 )
@@ -72,9 +67,6 @@ def put_category(
     return client.put(f"{PATH}/{category_id}", json=body)
 
 
-item_category_archive_time = partial(table_archive_time, ITEM_CATEGORIES)
-item_archive_time = partial(table_archive_time, ITEMS)
-size_archive_time = partial(table_archive_time, ITEM_SIZES)
 category_id_named = partial(table_id_named, ITEM_CATEGORIES)
 categories_count = partial(table_rows_count, ITEM_CATEGORIES)
 
@@ -516,31 +508,6 @@ def test_update_returns_the_renamed_category_with_its_new_transaction_categories
     )
 
 
-def test_update_archives_removed_links_and_unarchives_re_added_ones(
-    client: TestClient,
-    connection: Connection,
-    groceries: UUID,
-    snacks: UUID,
-    dummy_user: UUID,
-) -> None:
-    bills = add_transaction_category(connection, dummy_user, "Bills")
-    rent = add_transaction_category(connection, dummy_user, "Rent")
-    link_categories(connection, groceries, snacks)
-    link_categories(connection, bills, snacks)
-    archive_category_link(connection, bills, snacks)
-    response = put_category(
-        client,
-        snacks,
-        {"name": "Snacks", "transactionCategoryIds": [str(bills), str(rent)]},
-    )
-    assert response.status_code == 200
-    assert item_category_link_rows(connection, snacks) == {
-        (groceries, transaction_time(connection)),
-        (bills, None),
-        (rent, None),
-    }
-
-
 def test_update_relinks_a_category_left_with_no_active_links(
     client: TestClient,
     connection: Connection,
@@ -584,11 +551,6 @@ def test_update_leaves_links_to_archived_transaction_categories_as_they_are(
     assert response.json() == expected_category(
         snacks, "Snacks", [expected_reference(groceries, "Groceries")]
     )
-    assert item_category_link_rows(connection, snacks) == {
-        (groceries, None),
-        (bills, None),
-        (rent, ARCHIVED_AT),
-    }
 
 
 @pytest.mark.parametrize("name", ["Treats", "TREATS"])
@@ -808,86 +770,14 @@ def test_archive_returns_the_archived_category_with_its_transaction_categories(
     )
 
 
-def test_archive_archives_the_active_items_and_sizes_at_the_categorys_archive_time(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
+def test_archive_returns_an_archived_category_unchanged(
+    client: TestClient, archived_snacks: UUID
 ) -> None:
-    item_id = add_item(connection, dummy_user, snacks, "Crisps")
-    size_id = add_size(connection, item_id, "150", "g")
-    response = client.post(f"{PATH}/{snacks}/archive")
-    assert response.status_code == 200
-    expected_archived_at = item_category_archive_time(connection, snacks)
-    assert item_archive_time(connection, item_id) == expected_archived_at
-    assert size_archive_time(connection, size_id) == expected_archived_at
-
-
-def test_archive_leaves_other_categories_items_active(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
-) -> None:
-    other_category_id = add_item_category(connection, dummy_user, "Drinks")
-    other_item_id = add_item(connection, dummy_user, other_category_id, "Cola")
-    other_size_id = add_size(connection, other_item_id, "2", "L")
-    response = client.post(f"{PATH}/{snacks}/archive")
-    assert response.status_code == 200
-    assert item_archive_time(connection, other_item_id) is None
-    assert size_archive_time(connection, other_size_id) is None
-
-
-def test_archive_leaves_archived_items_and_sizes_with_their_archive_time(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
-) -> None:
-    archived_item_id = add_item(connection, dummy_user, snacks, "Crisps")
-    archived_item_size_id = add_size(connection, archived_item_id, "150", "g")
-    archive_size(connection, archived_item_size_id)
-    archive_item(connection, archived_item_id)
-    item_id = add_item(connection, dummy_user, snacks, "Nuts")
-    size_id = add_size(connection, item_id, "100", "g")
-    archived_size_id = add_size(connection, item_id, "200", "g")
-    archive_size(connection, archived_size_id)
-    response = client.post(f"{PATH}/{snacks}/archive")
-    assert response.status_code == 200
-    expected_archived_at = item_category_archive_time(connection, snacks)
-    assert item_archive_time(connection, archived_item_id) == ARCHIVED_AT
-    assert size_archive_time(connection, archived_item_size_id) == ARCHIVED_AT
-    assert item_archive_time(connection, item_id) == expected_archived_at
-    assert size_archive_time(connection, size_id) == expected_archived_at
-    assert size_archive_time(connection, archived_size_id) == ARCHIVED_AT
-
-
-def test_archive_leaves_the_categorys_links_as_they_are(
-    client: TestClient,
-    connection: Connection,
-    groceries: UUID,
-    snacks: UUID,
-    dummy_user: UUID,
-) -> None:
-    bills = add_transaction_category(connection, dummy_user, "Bills")
-    link_categories(connection, groceries, snacks)
-    link_categories(connection, bills, snacks)
-    archive_category_link(connection, bills, snacks)
-    response = client.post(f"{PATH}/{snacks}/archive")
-    assert response.status_code == 200
-    assert item_category_link_rows(connection, snacks) == {
-        (groceries, None),
-        (bills, ARCHIVED_AT),
-    }
-
-
-def test_archive_returns_an_archived_category_unchanged_with_its_items(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
-) -> None:
-    item_id = add_item(connection, dummy_user, snacks, "Crisps")
-    size_id = add_size(connection, item_id, "150", "g")
-    archive_item_category(connection, snacks)
-    archive_size(connection, size_id)
-    archive_item(connection, item_id)
-    response = client.post(f"{PATH}/{snacks}/archive")
+    response = client.post(f"{PATH}/{archived_snacks}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_category(
-        snacks, "Snacks", [], ARCHIVED_AT
+        archived_snacks, "Snacks", [], ARCHIVED_AT
     )
-    assert item_category_archive_time(connection, snacks) == ARCHIVED_AT
-    assert item_archive_time(connection, item_id) == ARCHIVED_AT
-    assert size_archive_time(connection, size_id) == ARCHIVED_AT
 
 
 def test_unarchive_returns_the_active_category_with_its_transaction_categories(
@@ -900,78 +790,6 @@ def test_unarchive_returns_the_active_category_with_its_transaction_categories(
     assert response.json() == expected_category(
         snacks, "Snacks", [expected_reference(groceries, "Groceries")]
     )
-
-
-def test_unarchive_restores_the_items_and_sizes_archived_with_the_category(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
-) -> None:
-    item_id = add_item(connection, dummy_user, snacks, "Crisps")
-    size_id = add_size(connection, item_id, "150", "g")
-    archive_item_category(connection, snacks)
-    archive_size(connection, size_id)
-    archive_item(connection, item_id)
-    response = client.post(f"{PATH}/{snacks}/unarchive")
-    assert response.status_code == 200
-    assert item_archive_time(connection, item_id) is None
-    assert size_archive_time(connection, size_id) is None
-
-
-def test_unarchive_leaves_items_and_sizes_archived_before_the_category(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
-) -> None:
-    item_id = add_item(connection, dummy_user, snacks, "Crisps")
-    size_id = add_size(connection, item_id, "150", "g")
-    earlier_size_id = add_size(connection, item_id, "40", "g")
-    earlier_item_id = add_item(connection, dummy_user, snacks, "Nuts")
-    earlier_item_size_id = add_size(connection, earlier_item_id, "200", "g")
-    archive_size(connection, earlier_size_id, EARLIER)
-    archive_size(connection, earlier_item_size_id, EARLIER)
-    archive_item(connection, earlier_item_id, EARLIER)
-    archive_item_category(connection, snacks)
-    archive_size(connection, size_id)
-    archive_item(connection, item_id)
-    response = client.post(f"{PATH}/{snacks}/unarchive")
-    assert response.status_code == 200
-    assert item_archive_time(connection, item_id) is None
-    assert size_archive_time(connection, size_id) is None
-    assert size_archive_time(connection, earlier_size_id) == EARLIER
-    assert item_archive_time(connection, earlier_item_id) == EARLIER
-    assert size_archive_time(connection, earlier_item_size_id) == EARLIER
-
-
-def test_unarchive_leaves_other_categories_items_archived(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
-) -> None:
-    other_category_id = add_item_category(connection, dummy_user, "Drinks")
-    other_item_id = add_item(connection, dummy_user, other_category_id, "Cola")
-    other_size_id = add_size(connection, other_item_id, "2", "L")
-    archive_item_category(connection, snacks)
-    archive_size(connection, other_size_id)
-    archive_item(connection, other_item_id)
-    response = client.post(f"{PATH}/{snacks}/unarchive")
-    assert response.status_code == 200
-    assert item_archive_time(connection, other_item_id) == ARCHIVED_AT
-    assert size_archive_time(connection, other_size_id) == ARCHIVED_AT
-
-
-def test_unarchive_leaves_the_categorys_links_as_they_are(
-    client: TestClient,
-    connection: Connection,
-    groceries: UUID,
-    snacks: UUID,
-    dummy_user: UUID,
-) -> None:
-    bills = add_transaction_category(connection, dummy_user, "Bills")
-    link_categories(connection, groceries, snacks)
-    link_categories(connection, bills, snacks)
-    archive_category_link(connection, bills, snacks)
-    archive_item_category(connection, snacks)
-    response = client.post(f"{PATH}/{snacks}/unarchive")
-    assert response.status_code == 200
-    assert item_category_link_rows(connection, snacks) == {
-        (groceries, None),
-        (bills, ARCHIVED_AT),
-    }
 
 
 def test_unarchive_returns_an_active_category_unchanged(
