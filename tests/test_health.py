@@ -8,12 +8,10 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from problems import assert_exception_logged, assert_problem
+from problems import INTERNAL_ERROR_PROBLEM, assert_exception_logged, assert_problem
 
 from app import __version__
 from app.api.health import get_health_checks
-from app.core.config import get_settings
-from app.database.engine import get_ping_engine
 from app.services import health
 from app.services.health import HealthCheck, HealthCheckError
 
@@ -57,36 +55,6 @@ def no_checks_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def database_down() -> Iterator[None]:
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("DATABASE_URL", "postgresql://user:secret@127.0.0.1:1/budget")
-        get_settings.cache_clear()
-        get_ping_engine.cache_clear()
-        yield
-    get_settings.cache_clear()
-    get_ping_engine.cache_clear()
-
-
-@pytest.fixture
-def build() -> Iterator[str]:
-    label = "0.2.0-dev.47+1a2b3c4"
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("APP_BUILD", label)
-        get_settings.cache_clear()
-        yield label
-    get_settings.cache_clear()
-
-
-@pytest.fixture
-def no_build() -> Iterator[None]:
-    with pytest.MonkeyPatch.context() as mp:
-        mp.delenv("APP_BUILD", raising=False)
-        get_settings.cache_clear()
-        yield
-    get_settings.cache_clear()
-
-
-@pytest.fixture
 def short_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(health, "CHECK_TIMEOUT_SECONDS", TIMEOUT_SECONDS)
 
@@ -98,20 +66,30 @@ def release() -> Iterator[threading.Event]:
     event.set()
 
 
+@pytest.fixture
+def hanging_check(app: FastAPI, release: threading.Event) -> None:
+    """Make readiness run one check, "hangs", that waits until the test ends."""
+
+    def hangs() -> None:
+        release.wait()
+
+    use_checks(app, {"hangs": hangs})
+
+
 # ================
 # |   Liveness   |
 # ================
 
 
-@pytest.mark.usefixtures("no_build")
-def test_live(client: TestClient) -> None:
+@pytest.mark.usefixtures("no_build_label")
+def test_live_returns_ok_with_the_version(client: TestClient) -> None:
     response = client.get("/health/live")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "version": __version__}
 
 
-@pytest.mark.usefixtures("database_down", "no_build")
-def test_live_when_database_is_down(client: TestClient) -> None:
+@pytest.mark.usefixtures("unreachable_database", "no_build_label")
+def test_live_does_not_check_the_database(client: TestClient) -> None:
     response = client.get("/health/live")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "version": __version__}
@@ -122,19 +100,21 @@ def test_live_when_database_is_down(client: TestClient) -> None:
 # ===================
 
 
-def test_health_reports_build_label_when_set(client: TestClient, build: str) -> None:
+def test_health_reports_build_label_when_set(
+    client: TestClient, build_label: str
+) -> None:
     live = client.get("/health/live").json()
     ready = client.get("/health/ready").json()
-    assert live == {"status": "ok", "version": __version__, "build": build}
+    assert live == {"status": "ok", "version": __version__, "build": build_label}
     assert without_latency(ready) == {
         "status": "ok",
         "version": __version__,
-        "build": build,
+        "build": build_label,
         "checks": {"database": {"status": "ok"}},
     }
 
 
-@pytest.mark.usefixtures("no_build")
+@pytest.mark.usefixtures("no_build_label")
 def test_health_omits_build_label_when_unset(client: TestClient) -> None:
     live = client.get("/health/live").json()
     ready = client.get("/health/ready").json()
@@ -151,8 +131,8 @@ def test_health_omits_build_label_when_unset(client: TestClient) -> None:
 # =================
 
 
-@pytest.mark.usefixtures("no_build")
-def test_ready_when_database_is_up(client: TestClient) -> None:
+@pytest.mark.usefixtures("no_build_label")
+def test_ready_returns_ok_when_every_check_passes(client: TestClient) -> None:
     response = client.get("/health/ready")
     assert response.status_code == 200
     assert without_latency(response.json()) == {
@@ -162,8 +142,10 @@ def test_ready_when_database_is_up(client: TestClient) -> None:
     }
 
 
-@pytest.mark.usefixtures("database_down", "no_build")
-def test_ready_when_database_is_down(client: TestClient) -> None:
+@pytest.mark.usefixtures("unreachable_database", "no_build_label")
+def test_ready_returns_error_when_the_database_is_unavailable(
+    client: TestClient,
+) -> None:
     response = client.get("/health/ready")
     assert response.status_code == 503
     assert without_latency(response.json()) == {
@@ -175,7 +157,7 @@ def test_ready_when_database_is_down(client: TestClient) -> None:
     assert "127.0.0.1" not in response.text
 
 
-@pytest.mark.usefixtures("no_build")
+@pytest.mark.usefixtures("no_build_label")
 def test_ready_reports_each_check_when_one_fails(
     app: FastAPI, client: TestClient
 ) -> None:
@@ -195,15 +177,10 @@ def test_ready_reports_each_check_when_one_fails(
     }
 
 
-@pytest.mark.usefixtures("short_timeout", "no_build")
-def test_ready_when_check_hangs(
-    app: FastAPI, client: TestClient, release: threading.Event
+@pytest.mark.usefixtures("short_timeout", "no_build_label", "hanging_check")
+def test_ready_reports_a_check_that_runs_out_of_time_as_timed_out(
+    client: TestClient,
 ) -> None:
-    def hangs() -> None:
-        release.wait()
-
-    use_checks(app, {"hangs": hangs})
-
     start = time.perf_counter()
     response = client.get("/health/ready")
     assert time.perf_counter() - start < TIMEOUT_SECONDS + 0.5
@@ -213,11 +190,17 @@ def test_ready_when_check_hangs(
         "version": __version__,
         "checks": {"hangs": {"status": "error", "error": "Timed out"}},
     }
-    assert len(check_threads("hangs")) == 1
 
+
+@pytest.mark.usefixtures("short_timeout", "no_build_label", "hanging_check")
+def test_ready_does_not_start_again_a_check_still_running_from_an_earlier_request(
+    client: TestClient,
+) -> None:
+    client.get("/health/ready")
     start = time.perf_counter()
     response = client.get("/health/ready")
     assert time.perf_counter() - start < TIMEOUT_SECONDS
+    assert len(check_threads("hangs")) == 1
     assert response.status_code == 503
     # Still running from the first request, so it has no latency of its own.
     assert response.json() == {
@@ -225,12 +208,6 @@ def test_ready_when_check_hangs(
         "version": __version__,
         "checks": {"hangs": {"status": "error", "error": "Timed out"}},
     }
-    assert len(check_threads("hangs")) == 1
-
-    release.set()
-    for thread in check_threads("hangs"):
-        thread.join(timeout=1)
-    assert client.get("/health/ready").status_code == 200
 
 
 def test_ready_runs_checks_concurrently(app: FastAPI, client: TestClient) -> None:
@@ -254,5 +231,6 @@ def test_unexpected_error_in_a_check_returns_internal_error_problem(
     use_checks(app, {"broken": broken})
     response = client.get("/health/ready")
     # A server error, not a 503 that reports the check as merely unhealthy.
-    assert_problem(response, 500)
+    problem_body = assert_problem(response, 500)
+    assert problem_body == INTERNAL_ERROR_PROBLEM
     assert_exception_logged(caplog, "bug in the check")

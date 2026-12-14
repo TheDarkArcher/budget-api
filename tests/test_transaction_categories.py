@@ -15,9 +15,9 @@ from problems import (
     IN_USE_TRANSACTION_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
-    body_validation_problem,
+    expected_body_validation_problem,
     expected_name_conflict_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     with_parsed_existing_archive_time,
     without_error_details,
 )
@@ -122,7 +122,9 @@ def test_create_returns_validation_problem_for_a_type_other_than_income_or_expen
 ) -> None:
     response = post_category(client, {"name": "Gifts", "type": "transfer"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/type")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/type"
+    )
     assert categories_count(connection, dummy_user) == 0
 
 
@@ -131,7 +133,9 @@ def test_create_returns_validation_problem_without_a_type(
 ) -> None:
     response = post_category(client, {"name": "Gifts"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/type")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/type"
+    )
     assert categories_count(connection, dummy_user) == 0
 
 
@@ -289,7 +293,9 @@ def test_list_returns_validation_problem_for_a_type_other_than_income_or_expense
 ) -> None:
     response = client.get(PATH, params={"type": "transfer"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem("type")
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "type"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -298,7 +304,9 @@ def test_list_returns_validation_problem_for_a_type_sent_twice(
 ) -> None:
     response = client.get(PATH, params=[("type", "income"), ("type", "expense")])
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem("type")
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "type"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -307,7 +315,9 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 ) -> None:
     response = client.get(PATH, params={"sort": "itemCategory"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem("sort")
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "sort"
+    )
 
 
 # ==============
@@ -341,7 +351,9 @@ def test_update_returns_validation_problem_for_archived_at_in_the_body(
     body = {"name": "Presents", "archivedAt": "2026-11-01T00:00:00Z"}
     response = put_category(client, category_id, body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/archivedAt"
+    )
 
 
 @pytest.mark.parametrize("category_type", ["income", "expense"])
@@ -352,7 +364,9 @@ def test_update_returns_validation_problem_for_type_in_the_body(
     body = {"name": "Presents", "type": category_type}
     response = put_category(client, category_id, body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/type")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/type"
+    )
 
 
 def test_update_returns_name_conflict_problem_for_another_categorys_name(
@@ -387,7 +401,9 @@ def test_update_returns_validation_problem_even_if_the_category_is_archived(
     )
     response = put_category(client, category_id, {"name": " "})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/name")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/name"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")

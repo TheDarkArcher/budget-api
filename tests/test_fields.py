@@ -9,7 +9,11 @@ from uuid import UUID
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
-from problems import assert_problem, body_validation_problem, without_error_details
+from problems import (
+    assert_problem,
+    expected_body_validation_problem,
+    without_error_details,
+)
 
 from app.schemas.base import ApiModel
 from app.schemas.fields import DecimalString, Name, Reference
@@ -77,9 +81,9 @@ def probe_client(
 @pytest.mark.parametrize(
     ("sent", "kept"),
     [
-        ("  Corner Store \t", "Corner Store"),
-        ("x", "x"),
-        (f" {'x' * 100} ", "x" * 100),
+        pytest.param("  Corner Store \t", "Corner Store", id="surrounding whitespace"),
+        pytest.param("x", "x", id="shortest"),
+        pytest.param(f" {'x' * 100} ", "x" * 100, id="longest after trimming"),
     ],
 )
 def test_name_is_trimmed_and_kept(
@@ -93,7 +97,14 @@ def test_name_is_trimmed_and_kept(
 
 
 @pytest.mark.usefixtures("dummy_user")
-@pytest.mark.parametrize("sent", ["", "   ", "x" * 101])
+@pytest.mark.parametrize(
+    "sent",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("   ", id="spaces"),
+        pytest.param("x" * 101, id="too long"),
+    ],
+)
 def test_name_outside_its_length_after_trimming_returns_validation_problem(
     probe_client: TestClient, sent: str
 ) -> None:
@@ -101,7 +112,9 @@ def test_name_outside_its_length_after_trimming_returns_validation_problem(
         "/api/v1/test/fields", json={**VALID_BODY, "name": sent}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/name")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/name"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -112,7 +125,9 @@ def test_name_with_a_nul_character_returns_validation_problem(
         "/api/v1/test/fields", json={**VALID_BODY, "name": "Corner\x00Store"}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/name")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/name"
+    )
 
 
 # =======================
@@ -158,21 +173,21 @@ def test_stored_decimal_is_returned_as_a_string_without_trailing_zeros(
 @pytest.mark.parametrize(
     "sent",
     [
-        500,
-        3.5,
-        None,
-        "",
-        " ",
-        "1.",
-        ".5",
-        "-1",
-        "+1",
-        "1e3",
-        "1,5",
-        "1 000",
-        "NaN",
-        "Infinity",
-        "٣",
+        pytest.param(500, id="integer"),
+        pytest.param(3.5, id="float"),
+        pytest.param(None, id="null"),
+        pytest.param("", id="empty"),
+        pytest.param(" ", id="space"),
+        pytest.param("1.", id="no digit after the point"),
+        pytest.param(".5", id="no digit before the point"),
+        pytest.param("-1", id="minus sign"),
+        pytest.param("+1", id="plus sign"),
+        pytest.param("1e3", id="exponent"),
+        pytest.param("1,5", id="comma"),
+        pytest.param("1 000", id="space between digits"),
+        pytest.param("NaN", id="not a number"),
+        pytest.param("Infinity", id="infinity"),
+        pytest.param("٣", id="non-ASCII digit"),
     ],
 )
 def test_decimal_that_is_not_a_plain_decimal_string_returns_validation_problem(
@@ -182,7 +197,9 @@ def test_decimal_that_is_not_a_plain_decimal_string_returns_validation_problem(
         "/api/v1/test/fields", json={**VALID_BODY, "value": sent}
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/value")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/value"
+    )
 
 
 # ==================

@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from constants import ARCHIVED_AT
+from constants import ARCHIVED_AT, WRITTEN_USER_ID
 from sql import count, one, rows, run
 from sqlalchemy import Connection, TextClause, text, tstring
 
@@ -83,6 +83,14 @@ def add_user(connection: Connection, name: str) -> UUID:
         connection, tstring(t"INSERT INTO users (name) VALUES ({name}) RETURNING id")
     )
     return user
+
+
+def add_written_user(connection: Connection) -> None:
+    """Insert the user that probe routes write, under the id tests look for."""
+    run(
+        connection,
+        tstring(t"INSERT INTO users (id, name) VALUES ({WRITTEN_USER_ID}, 'Written')"),
+    )
 
 
 def add_transaction_category(

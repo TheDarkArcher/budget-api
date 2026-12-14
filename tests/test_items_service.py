@@ -669,13 +669,19 @@ def test_archive_item_leaves_an_archived_item_unchanged(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
+    beverages: ItemCategory,
     archived_smoothie: Item,
 ) -> None:
     sizes = dict(fake_database.sizes)
+    (size,) = fake_item_repo.list_sizes(
+        USER_ID, archived_smoothie.id, ArchivedFilter.ALL
+    )
     archived = archive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id
     )
-    assert archived.item == archived_smoothie
+    assert archived == ItemWithDetails(
+        archived_smoothie, expected_item_category_reference(beverages), (size,), ()
+    )
     assert fake_database.items == {
         archived_smoothie.id: Owned(USER_ID, archived_smoothie)
     }
@@ -717,13 +723,17 @@ def test_unarchive_item_leaves_an_active_item_unchanged(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
+    beverages: ItemCategory,
     smoothie: Item,
 ) -> None:
     sizes = dict(fake_database.sizes)
+    (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
     unarchived = unarchive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
     )
-    assert unarchived.item == smoothie
+    assert unarchived == ItemWithDetails(
+        smoothie, expected_item_category_reference(beverages), (size,), ()
+    )
     assert fake_database.items == {smoothie.id: Owned(USER_ID, smoothie)}
     assert fake_database.sizes == sizes
 

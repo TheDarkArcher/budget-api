@@ -1,7 +1,6 @@
 """Tests for the ``/api/v1/tags`` endpoints."""
 
 from functools import partial
-from typing import Any
 from uuid import UUID
 
 import httpx2
@@ -11,9 +10,9 @@ from fastapi.testclient import TestClient
 from problems import (
     NOT_FOUND_PROBLEM,
     assert_problem,
-    body_validation_problem,
+    expected_body_validation_problem,
     expected_name_conflict_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     without_error_details,
 )
 from records import (
@@ -23,7 +22,7 @@ from records import (
     table_id_named,
     table_rows_count,
 )
-from responses import expected_page, response_parts
+from responses import expected_page, expected_tag, response_parts
 from sqlalchemy import Connection
 
 # ============================
@@ -47,10 +46,6 @@ def put_tag(
 
 tag_id_named = partial(table_id_named, TAGS)
 tags_count = partial(table_rows_count, TAGS)
-
-
-def expected_tag(tag_id: UUID, name: str) -> dict[str, Any]:
-    return {"id": str(tag_id), "name": name}
 
 
 # ==============
@@ -176,7 +171,9 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 ) -> None:
     response = client.get(PATH, params={"sort": "itemCategory"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem("sort")
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "sort"
+    )
 
 
 # ==============
@@ -210,7 +207,9 @@ def test_update_returns_validation_problem_for_archived_at_in_the_body(
     body = {"name": "Dairy Free", "archivedAt": "2026-11-01T00:00:00Z"}
     response = put_tag(client, tag_id, body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/archivedAt"
+    )
 
 
 def test_update_returns_name_conflict_problem_for_another_tags_name(

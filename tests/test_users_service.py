@@ -13,11 +13,6 @@ from app.domain.users import User
 from app.services import users
 from app.services.users import get_user, provision_user
 
-# ============================
-# |   Helpers and fixtures   |
-# ============================
-
-
 # ====================
 # |   Provisioning   |
 # ====================

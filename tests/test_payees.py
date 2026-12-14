@@ -14,9 +14,9 @@ from problems import (
     IN_USE_TRANSACTION_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
-    body_validation_problem,
+    expected_body_validation_problem,
     expected_name_conflict_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     with_parsed_existing_archive_time,
     without_error_details,
 )
@@ -215,7 +215,9 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 ) -> None:
     response = client.get(PATH, params={"sort": "itemCategory"})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem("sort")
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "sort"
+    )
 
 
 # ==============
@@ -249,7 +251,9 @@ def test_update_returns_validation_problem_for_archived_at_in_the_body(
     body = {"name": "Corner Shop", "archivedAt": "2026-11-01T00:00:00Z"}
     response = put_payee(client, payee_id, body)
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/archivedAt")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/archivedAt"
+    )
 
 
 def test_update_returns_name_conflict_problem_for_another_payees_name(
@@ -280,7 +284,9 @@ def test_update_returns_validation_problem_even_if_the_payee_is_archived(
     payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
     response = put_payee(client, payee_id, {"name": " "})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == body_validation_problem("/name")
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/name"
+    )
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -389,7 +395,7 @@ def test_delete_removes_the_payee(
     assert payees_count(connection, dummy_user) == 0
 
 
-def test_delete_returns_in_use_problem_for_a_payee_a_transaction_uses(
+def test_delete_returns_in_use_transaction_problem_for_a_payee_a_transaction_uses(
     client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
 ) -> None:
     payee_id = add_payee(connection, dummy_user, "Corner Store")

@@ -219,7 +219,7 @@ def test_list_item_categories_returns_the_repositorys_page_for_the_criteria(
 # ==============
 
 
-def test_update_item_category_renames_the_category_and_replaces_its_links(
+def test_update_item_category_returns_the_category_with_its_new_values(
     fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,

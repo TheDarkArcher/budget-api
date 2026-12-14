@@ -12,7 +12,7 @@ from problems import (
     NOT_FOUND_PROBLEM,
     VALIDATION_PROBLEM,
     assert_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     without_error_details,
 )
 from pydantic import Field
@@ -70,9 +70,13 @@ def probe_client(
 @pytest.mark.parametrize(
     ("query", "parameter"),
     [
-        ("page=1&page=2", "page"),
-        ("pageSize=5&pageSize=5", "pageSize"),
-        (f"categoryId={THING_ID}&categoryId={OTHER_ID}", "categoryId"),
+        pytest.param("page=1&page=2", "page", id="page"),
+        pytest.param("pageSize=5&pageSize=5", "pageSize", id="pageSize"),
+        pytest.param(
+            f"categoryId={THING_ID}&categoryId={OTHER_ID}",
+            "categoryId",
+            id="categoryId",
+        ),
     ],
 )
 def test_parameter_sent_twice_returns_validation_problem(
@@ -96,7 +100,7 @@ def test_parameter_sent_twice_is_reported_with_the_other_errors(
         "/api/v1/test/things?page=1&page=1&pageSize=0&categoryId=not-an-id"
     )
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         "page", "pageSize", "categoryId"
     )
 

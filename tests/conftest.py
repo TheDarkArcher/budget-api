@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 from alembic import command
 from alembic.config import Config
+from constants import BUILD_LABEL
 from fakes import (
     FakeDatabase,
     FakeItemCategoryRepository,
@@ -92,6 +93,40 @@ def connection(engine: Engine) -> Iterator[Connection]:
         transaction = connection.begin()
         yield connection
         transaction.rollback()
+
+
+@pytest.fixture
+def unreachable_database() -> Iterator[None]:
+    """Settings whose database nothing listens on, so any connection fails."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("DATABASE_URL", "postgresql://user:secret@127.0.0.1:1/budget")
+        get_settings.cache_clear()
+        get_ping_engine.cache_clear()
+        yield
+    get_settings.cache_clear()
+    get_ping_engine.cache_clear()
+
+
+@pytest.fixture
+def no_build_label() -> Iterator[None]:
+    """Settings with no build label set."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("APP_BUILD", raising=False)
+        get_settings.cache_clear()
+        yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def build_label(no_build_label: None) -> Iterator[str]:
+    """Settings whose build label is ``BUILD_LABEL``, which it yields."""
+    # Taking no_build_label makes it set up first, so a module that applies
+    # no_build_label to every test can't clear the label this fixture sets.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("APP_BUILD", BUILD_LABEL)
+        get_settings.cache_clear()
+        yield BUILD_LABEL
+    get_settings.cache_clear()
 
 
 @pytest.fixture

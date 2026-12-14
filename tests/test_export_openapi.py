@@ -1,14 +1,13 @@
 """Tests for the OpenAPI schema's version and the export script."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from constants import BUILD_LABEL
 from fastapi.testclient import TestClient
 
 from app import __version__
-from app.core.config import get_settings
 from app.main import create_app
 from export_openapi import OPENAPI_PATH, export, openapi_json
 
@@ -17,30 +16,14 @@ from export_openapi import OPENAPI_PATH, export, openapi_json
 # ============================
 
 
-BUILD_LABEL = "0.2.0-dev.47+1a2b3c4"
+# Nothing here may reach a database or report a build label it didn't set.
+pytestmark = pytest.mark.usefixtures("unreachable_database", "no_build_label")
 
 
 def served_version() -> str:
     with TestClient(create_app()) as client:
         version: str = client.get("/openapi.json").json()["info"]["version"]
     return version
-
-
-@pytest.fixture(autouse=True)
-def unreachable_database() -> Iterator[None]:
-    # Nothing listens on port 1, so any attempt to connect would fail.
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("DATABASE_URL", "postgresql://user:password@127.0.0.1:1/budget")
-        mp.delenv("APP_BUILD", raising=False)
-        get_settings.cache_clear()
-        yield
-    get_settings.cache_clear()
-
-
-@pytest.fixture
-def build_label(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_BUILD", BUILD_LABEL)
-    get_settings.cache_clear()
 
 
 # ==============

@@ -117,4 +117,4 @@ def test_marks_untracked_files_as_dirty(repo: Path) -> None:
 
 def test_reads_the_version_from_the_working_tree(repo: Path) -> None:
     (repo / "pyproject.toml").write_text('[project]\nversion = "1.3.0"\n')
-    assert build_label(repo).startswith("1.3.0-dev.")
+    assert build_label(repo) == f"1.3.0-dev.1+{short_sha(repo)}.dirty"

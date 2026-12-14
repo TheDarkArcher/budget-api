@@ -116,6 +116,12 @@ def translated_error(connection: Connection, sql: TString) -> DomainError:
     return caught.value
 
 
+def record_id(alice: World, refusals: Refusals, record: str) -> UUID:
+    """Return the id of the record a case names, from Alice's world or the refusals."""
+    ids: dict[str, UUID] = vars(alice) | vars(refusals)
+    return ids[record]
+
+
 @pytest.fixture
 def refusals(connection: Connection, alice: World) -> Refusals:
     linked_category = add_transaction_category(connection, alice.user, "Bills")
@@ -151,8 +157,7 @@ def test_refused_delete_is_in_use_by_what_blocks_it(
     record: str,
     blocker: Blocker,
 ) -> None:
-    ids = vars(alice) | vars(refusals)
-    sql = bound_tstring(raw_sql, id=ids[record])
+    sql = bound_tstring(raw_sql, id=record_id(alice, refusals, record))
     error = translated_error(connection, sql)
     assert isinstance(error, InUseError)
     assert error.blocked_by is blocker
@@ -174,9 +179,13 @@ def test_changed_transaction_category_type_is_a_type_change(
 
 @pytest.mark.parametrize(("raw_sql", "record"), ARCHIVED_CHANGES)
 def test_refused_change_while_archived_is_archived(
-    connection: Connection, refusals: Refusals, raw_sql: str, record: str
+    connection: Connection,
+    alice: World,
+    refusals: Refusals,
+    raw_sql: str,
+    record: str,
 ) -> None:
-    sql = bound_tstring(raw_sql, id=vars(refusals)[record])
+    sql = bound_tstring(raw_sql, id=record_id(alice, refusals, record))
     error = translated_error(connection, sql)
     assert type(error) is ArchivedError
 

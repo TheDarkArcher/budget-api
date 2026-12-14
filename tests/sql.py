@@ -29,6 +29,11 @@ def rows(connection: Connection, sql: TString) -> set[tuple[Any, ...]]:
     return {tuple(row) for row in connection.execute(sql)}
 
 
+def ordered_rows(connection: Connection, sql: TString) -> list[tuple[Any, ...]]:
+    """Run a query and return its rows as a list of tuples, in the query's order."""
+    return [tuple(row) for row in connection.execute(sql)]
+
+
 def transaction_time(connection: Connection) -> datetime:
     """Return the start time of the test's transaction, which ``now()`` gives.
 

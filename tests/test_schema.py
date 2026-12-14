@@ -27,7 +27,16 @@ from records import (
     make_world,
     tag_item,
 )
-from sql import bound_tstring, count, one, one_row, run, wait_until_blocked
+from sql import (
+    bound_tstring,
+    count,
+    one,
+    one_row,
+    ordered_rows,
+    run,
+    transaction_time,
+    wait_until_blocked,
+)
 from sqlalchemy import Connection, Engine, TString, tstring
 from sqlalchemy.exc import DBAPIError
 
@@ -173,6 +182,14 @@ def add_world_transaction(connection: Connection, world: World, *totals: str) ->
     return transaction
 
 
+def category_link_ids(world: World) -> dict[str, UUID]:
+    """Return the ids of a world's category link, keyed by their SQL parameters."""
+    return {
+        "transaction_category": world.transaction_category,
+        "item_category": world.item_category,
+    }
+
+
 def add_unlinked_categories(connection: Connection, user: UUID) -> dict[str, UUID]:
     return {
         "transaction_category": add_transaction_category(connection, user, "Rent"),
@@ -235,17 +252,19 @@ def bob(connection: Connection) -> World:
 # =========================
 
 
-def test_ids_are_uuid_v7_and_timestamps_default(
+def test_ids_default_to_uuid_v7(connection: Connection, alice: World) -> None:
+    user = one_row(connection, tstring(t"SELECT id FROM users WHERE id = {alice.user}"))
+    assert user.id.version == 7
+
+
+def test_created_at_and_updated_at_default_to_the_same_time(
     connection: Connection, alice: World
 ) -> None:
-    row = one_row(
+    user = one_row(
         connection,
-        tstring(
-            t"SELECT id, created_at, updated_at FROM users WHERE id = {alice.user}"
-        ),
+        tstring(t"SELECT created_at, updated_at FROM users WHERE id = {alice.user}"),
     )
-    assert row.id.version == 7
-    assert row.created_at == row.updated_at
+    assert user.created_at == user.updated_at
 
 
 # =====================
@@ -492,7 +511,12 @@ def test_setting_user_id_to_its_current_value_is_allowed(
 
 @pytest.mark.parametrize(
     ("quantity", "line_total"),
-    [("0", "1.00"), ("-1", "1.00"), ("1", "0"), ("1", "-0.01")],
+    [
+        pytest.param("0", "1.00", id="zero quantity"),
+        pytest.param("-1", "1.00", id="negative quantity"),
+        pytest.param("1", "0", id="zero total"),
+        pytest.param("1", "-0.01", id="negative total"),
+    ],
 )
 def test_rejects_non_positive_quantities_and_totals(
     connection: Connection, alice: World, quantity: str, line_total: str
@@ -535,17 +559,32 @@ def test_rejects_non_positive_item_sizes(
 @pytest.mark.parametrize(
     "sql",
     [
-        "INSERT INTO users (name) VALUES (:name)",
-        "INSERT INTO transaction_categories (user_id, name, type)"
-        " VALUES (:user, :name, 'expense')",
-        "INSERT INTO item_categories (user_id, name) VALUES (:user, :name)",
-        "INSERT INTO payees (user_id, name) VALUES (:user, :name)",
-        "INSERT INTO tags (user_id, name) VALUES (:user, :name)",
-        "INSERT INTO items (user_id, name, item_category_id)"
-        " VALUES (:user, :name, :item_category)",
+        pytest.param("INSERT INTO users (name) VALUES (:name)", id="user"),
+        pytest.param(
+            "INSERT INTO transaction_categories (user_id, name, type)"
+            " VALUES (:user, :name, 'expense')",
+            id="transaction category",
+        ),
+        pytest.param(
+            "INSERT INTO item_categories (user_id, name) VALUES (:user, :name)",
+            id="item category",
+        ),
+        pytest.param(
+            "INSERT INTO payees (user_id, name) VALUES (:user, :name)", id="payee"
+        ),
+        pytest.param(
+            "INSERT INTO tags (user_id, name) VALUES (:user, :name)", id="tag"
+        ),
+        pytest.param(
+            "INSERT INTO items (user_id, name, item_category_id)"
+            " VALUES (:user, :name, :item_category)",
+            id="item",
+        ),
     ],
 )
-@pytest.mark.parametrize("name", ["", "   "])
+@pytest.mark.parametrize(
+    "name", [pytest.param("", id="empty"), pytest.param("   ", id="spaces")]
+)
 def test_rejects_blank_names(
     connection: Connection, alice: World, sql: str, name: str
 ) -> None:
@@ -606,13 +645,28 @@ def test_size_units_are_a_fixed_case_sensitive_list(
 @pytest.mark.parametrize(
     "sql",
     [
-        "INSERT INTO transaction_categories (user_id, name, type)"
-        " VALUES (:user, 'GROCERIES', 'expense')",
-        "INSERT INTO item_categories (user_id, name) VALUES (:user, 'food & drink')",
-        "INSERT INTO payees (user_id, name) VALUES (:user, 'SUPERMARKET')",
-        "INSERT INTO tags (user_id, name) VALUES (:user, 'dairy')",
-        "INSERT INTO items (user_id, name, item_category_id)"
-        " VALUES (:user, 'MILK', :item_category)",
+        pytest.param(
+            "INSERT INTO transaction_categories (user_id, name, type)"
+            " VALUES (:user, 'GROCERIES', 'expense')",
+            id="transaction category",
+        ),
+        pytest.param(
+            "INSERT INTO item_categories (user_id, name)"
+            " VALUES (:user, 'food & drink')",
+            id="item category",
+        ),
+        pytest.param(
+            "INSERT INTO payees (user_id, name) VALUES (:user, 'SUPERMARKET')",
+            id="payee",
+        ),
+        pytest.param(
+            "INSERT INTO tags (user_id, name) VALUES (:user, 'dairy')", id="tag"
+        ),
+        pytest.param(
+            "INSERT INTO items (user_id, name, item_category_id)"
+            " VALUES (:user, 'MILK', :item_category)",
+            id="item",
+        ),
     ],
 )
 def test_names_are_unique_per_user_ignoring_case(
@@ -698,7 +752,7 @@ def test_deleting_a_tag_removes_it_from_items(
     assert links == 0
 
 
-def test_deleting_an_item_removes_its_tags_and_sizes(
+def test_deleting_an_item_removes_its_tags(
     connection: Connection, alice: World
 ) -> None:
     run(connection, tstring(t"DELETE FROM items WHERE id = {alice.item}"))
@@ -706,11 +760,17 @@ def test_deleting_an_item_removes_its_tags_and_sizes(
         connection,
         tstring(t"SELECT count(*) FROM item_tags WHERE tag_id = {alice.tag}"),
     )
+    assert links == 0
+
+
+def test_deleting_an_item_removes_its_sizes(
+    connection: Connection, alice: World
+) -> None:
+    run(connection, tstring(t"DELETE FROM items WHERE id = {alice.item}"))
     sizes = count(
         connection,
         tstring(t"SELECT count(*) FROM item_sizes WHERE item_id = {alice.item}"),
     )
-    assert links == 0
     assert sizes == 0
 
 
@@ -866,10 +926,7 @@ def test_item_size_cannot_move_to_another_item(
 def test_links_cannot_change_while_a_category_is_archived(
     connection: Connection, alice: World, archive: str, change: str
 ) -> None:
-    ids = {
-        "transaction_category": alice.transaction_category,
-        "item_category": alice.item_category,
-    }
+    ids = category_link_ids(alice)
     run(connection, bound_tstring(archive, **ids))
     fails(
         connection,
@@ -885,10 +942,7 @@ def test_links_cannot_be_unarchived_while_a_category_is_archived(
 ) -> None:
     # The link is archived while both categories are active, then one of them
     # is archived.
-    ids = {
-        "transaction_category": alice.transaction_category,
-        "item_category": alice.item_category,
-    }
+    ids = category_link_ids(alice)
     run(connection, bound_tstring(ARCHIVE_CATEGORY_LINK, **ids))
     run(connection, bound_tstring(archive, **ids))
     fails(
@@ -905,10 +959,7 @@ def test_links_cannot_be_added_while_a_category_is_archived(
 ) -> None:
     # The new link joins the archived one of Alice's categories to a new
     # active category on the other side.
-    ids = {
-        "transaction_category": alice.transaction_category,
-        "item_category": alice.item_category,
-    }
+    ids = category_link_ids(alice)
     run(connection, bound_tstring(archive, **ids))
     new_ids = add_unlinked_categories(connection, alice.user)
     fails(
@@ -929,10 +980,7 @@ def test_adding_a_link_during_a_concurrent_archive_is_refused(
     # must wait and then see the category as archived, rather than link it.
     with engine.begin() as setup:
         new_ids = add_unlinked_categories(setup, carol.user)
-    ids = {
-        "transaction_category": carol.transaction_category,
-        "item_category": carol.item_category,
-    }
+    ids = category_link_ids(carol)
     link_ids = new_ids | {archived_side: ids[archived_side]}
     # The executor comes first so that, on a failure, the connections close
     # and release the archive's lock before the executor waits for the link.
@@ -1148,7 +1196,7 @@ def test_idempotency_key_responses_are_stored_whole(
 def test_deleting_a_user_removes_their_idempotency_keys(
     connection: Connection,
 ) -> None:
-    user = add_user(connection, "Carol")
+    user = add_user(connection, "Dana")
     run(
         connection,
         tstring(t"""
@@ -1181,8 +1229,7 @@ def test_view_derives_total_and_line_count(
             WHERE id = {transaction}
         """),
     )
-    assert row.total == Decimal("6.20")
-    assert row.line_count == 2
+    assert row._asdict() == {"total": Decimal("6.20"), "line_count": 2}
 
 
 def test_view_shows_transactions_without_lines(
@@ -1197,8 +1244,7 @@ def test_view_shows_transactions_without_lines(
             WHERE id = {transaction}
         """),
     )
-    assert row.total == 0
-    assert row.line_count == 0
+    assert row._asdict() == {"total": 0, "line_count": 0}
 
 
 # ==============================
@@ -1211,24 +1257,19 @@ def test_items_information_has_one_row_per_size_with_all_tags(
 ) -> None:
     add_size(connection, alice.item, "1.5", "L")
     tag_item(connection, alice.item, add_tag(connection, alice.user, "Breakfast"))
-    rows = (
-        connection.execute(
-            tstring(t"""
-                SELECT *
-                FROM items_information
-                WHERE item_id = {alice.item}
-                ORDER BY size_value
-            """)
-        )
-        .mappings()
-        .all()
+    rows = ordered_rows(
+        connection,
+        tstring(t"""
+            SELECT user_id, name, item_category_id, tags, size_value
+            FROM items_information
+            WHERE item_id = {alice.item}
+            ORDER BY size_value
+        """),
     )
-    assert [row["size_value"] for row in rows] == [Decimal("1.50"), Decimal("2.00")]
-    for row in rows:
-        assert row["user_id"] == alice.user
-        assert row["name"] == "Milk"
-        assert row["item_category_id"] == alice.item_category
-        assert row["tags"] == ["Breakfast", "Dairy"]
+    assert rows == [
+        (alice.user, "Milk", alice.item_category, ["Breakfast", "Dairy"], size_value)
+        for size_value in (Decimal("1.50"), Decimal("2.00"))
+    ]
 
 
 def test_items_information_leaves_out_archived_tags(
@@ -1277,13 +1318,15 @@ def test_updates_set_updated_at(connection: Connection, alice: World) -> None:
     row = one_row(
         connection,
         tstring(t"""
-            SELECT created_at, updated_at, now() AS now
+            SELECT created_at, updated_at
             FROM payees
             WHERE id = {alice.payee}
         """),
     )
-    assert row.created_at == past
-    assert row.updated_at == row.now
+    assert row._asdict() == {
+        "created_at": past,
+        "updated_at": transaction_time(connection),
+    }
 
 
 def test_every_table_with_updated_at_has_the_trigger(connection: Connection) -> None:

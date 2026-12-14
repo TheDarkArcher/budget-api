@@ -10,7 +10,7 @@ from fastapi import APIRouter, FastAPI, Query
 from fastapi.testclient import TestClient
 from problems import (
     assert_problem,
-    parameter_validation_problem,
+    expected_parameter_validation_problem,
     without_error_details,
 )
 from records import add_item, add_item_category, add_payee, add_tag, add_user
@@ -130,9 +130,9 @@ def list_items(
 # ============================
 
 
-def expected_records(listed: list[str]) -> list[dict[str, Any]]:
+def expected_records(names: list[str]) -> list[dict[str, Any]]:
     """The probe's rows for the record names, in order."""
-    return [{"recordName": name} for name in listed]
+    return [{"recordName": name} for name in names]
 
 
 @pytest.fixture
@@ -175,7 +175,7 @@ def test_list_defaults_to_the_first_page_of_active_records_by_name(
 
 @pytest.mark.usefixtures("payees")
 @pytest.mark.parametrize(
-    ("page", "listed"),
+    ("page", "expected_names"),
     [
         pytest.param(1, ["Apple", "banana"], id="first page"),
         pytest.param(3, ["Elder"], id="last page"),
@@ -184,14 +184,14 @@ def test_list_defaults_to_the_first_page_of_active_records_by_name(
     ],
 )
 def test_page_holds_its_records_and_the_totals(
-    probe_client: TestClient, page: int, listed: list[str]
+    probe_client: TestClient, page: int, expected_names: list[str]
 ) -> None:
     response = probe_client.get(
         "/api/v1/test/payees", params={"page": page, "pageSize": 2}
     )
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(listed),
+        expected_records(expected_names),
         page=page,
         page_size=2,
         total_items=5,
@@ -229,7 +229,7 @@ def test_empty_result_has_no_pages(probe_client: TestClient) -> None:
 
 @pytest.mark.usefixtures("payees")
 @pytest.mark.parametrize(
-    ("archived", "listed", "total_items"),
+    ("archived", "expected_names", "expected_total_items"),
     [
         pytest.param(
             "false", ["Apple", "banana", "cherry", "Damson", "Elder"], 5, id="false"
@@ -244,12 +244,17 @@ def test_empty_result_has_no_pages(probe_client: TestClient) -> None:
     ],
 )
 def test_archived_chooses_which_records_are_listed(
-    probe_client: TestClient, archived: str, listed: list[str], total_items: int
+    probe_client: TestClient,
+    archived: str,
+    expected_names: list[str],
+    expected_total_items: int,
 ) -> None:
     response = probe_client.get("/api/v1/test/payees", params={"archived": archived})
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(listed), total_items=total_items, total_pages=1
+        expected_records(expected_names),
+        total_items=expected_total_items,
+        total_pages=1,
     )
 
 
@@ -265,7 +270,7 @@ def test_records_that_are_never_archived_take_no_archived_filter(
 
 
 @pytest.mark.parametrize(
-    ("q", "listed", "total_items", "total_pages"),
+    ("q", "expected_names", "expected_total_items", "expected_total_pages"),
     [
         pytest.param("CORNER", ["Corner Store"], 1, 1, id="different case"),
         pytest.param("ner st", ["Corner Store"], 1, 1, id="middle of a name"),
@@ -285,9 +290,9 @@ def test_q_matches_names_that_contain_it(
     probe_client: TestClient,
     connection: Connection,
     q: str,
-    listed: list[str],
-    total_items: int,
-    total_pages: int,
+    expected_names: list[str],
+    expected_total_items: int,
+    expected_total_pages: int,
     dummy_user: UUID,
 ) -> None:
     for name in (
@@ -302,7 +307,9 @@ def test_q_matches_names_that_contain_it(
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(listed), total_items=total_items, total_pages=total_pages
+        expected_records(expected_names),
+        total_items=expected_total_items,
+        total_pages=expected_total_pages,
     )
 
 
@@ -356,7 +363,7 @@ def test_equal_sort_keys_are_ordered_by_id_in_the_same_order(
     everyones_payees = tstring(t"SELECT id, name, archived_at FROM payees")
     lists = SQLLookupResourceLists(connection, SQL_NAME_SORTS)
 
-    def listed(order: SortOrder, page: int = 1, page_size: int = 2) -> list[str]:
+    def listed_names(order: SortOrder, page: int = 1, page_size: int = 2) -> list[str]:
         criteria = LookupResourceCriteria(
             q="",
             archived=ArchivedFilter.ALL,
@@ -368,10 +375,10 @@ def test_equal_sort_keys_are_ordered_by_id_in_the_same_order(
         fetched = lists.fetch_page(everyones_payees, criteria)
         return [row.name for row in fetched.records]
 
-    assert listed(SortOrder.ASC) == ["same", "SAME"]
-    assert listed(SortOrder.DESC) == ["SAME", "same"]
-    assert listed(SortOrder.ASC, page=1, page_size=1) == ["same"]
-    assert listed(SortOrder.ASC, page=2, page_size=1) == ["SAME"]
+    assert listed_names(SortOrder.ASC) == ["same", "SAME"]
+    assert listed_names(SortOrder.DESC) == ["SAME", "same"]
+    assert listed_names(SortOrder.ASC, page=1, page_size=1) == ["same"]
+    assert listed_names(SortOrder.ASC, page=2, page_size=1) == ["SAME"]
 
 
 def test_order_reverses_every_key_of_a_sort(
@@ -425,7 +432,7 @@ def test_parameter_outside_its_allowed_values_returns_validation_problem(
 ) -> None:
     response = probe_client.get("/api/v1/test/payees", params={parameter: value})
     problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == parameter_validation_problem(
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
         parameter
     )
 
