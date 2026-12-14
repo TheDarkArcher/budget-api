@@ -12,7 +12,6 @@ from records import (
     ITEM_SIZES,
     ITEMS,
     World,
-    add_item,
     add_item_category,
     add_line,
     add_size,
@@ -90,12 +89,7 @@ def item_repo(connection: Connection) -> SQLItemRepository:
 
 
 @pytest.fixture
-def milk(connection: Connection, drinks: UUID, dummy_user: UUID) -> UUID:
-    return add_item(connection, dummy_user, drinks, "Milk")
-
-
-@pytest.fixture
-def two_litres(connection: Connection, milk: UUID) -> UUID:
+def two_litres_of_milk(connection: Connection, milk: UUID) -> UUID:
     return add_size(connection, milk, "2", "L")
 
 
@@ -162,7 +156,7 @@ def test_an_item_category_archived_while_an_item_is_created_archives_the_item(
         assert table_archive_time(ITEMS, watcher, juice.id) is not None
 
 
-@pytest.mark.usefixtures("two_litres")
+@pytest.mark.usefixtures("two_litres_of_milk")
 def test_update_raises_invalid_reference_for_an_archived_item_category(
     connection: Connection,
     item_repo: SQLItemRepository,
@@ -232,12 +226,12 @@ def test_set_sizes_deletes_a_removed_size_no_transaction_line_uses(
     connection: Connection,
     item_repo: SQLItemRepository,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     add_size(connection, milk, "500", "mL")
     item_repo.set_sizes(dummy_user, milk, [TWO_LITRES])
-    assert item_size_rows(connection, milk) == {(two_litres, None)}
+    assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
 
 
 def test_set_sizes_archives_a_removed_size_a_transaction_line_uses(
@@ -245,14 +239,14 @@ def test_set_sizes_archives_a_removed_size_a_transaction_line_uses(
     item_repo: SQLItemRepository,
     drinks: UUID,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     half_litre = add_size(connection, milk, "500", "mL")
     use_size(connection, dummy_user, drinks, half_litre)
     item_repo.set_sizes(dummy_user, milk, [TWO_LITRES])
     assert item_size_rows(connection, milk) == {
-        (two_litres, None),
+        (two_litres_of_milk, None),
         (half_litre, transaction_time(connection)),
     }
 
@@ -286,13 +280,13 @@ def test_set_sizes_replaces_a_size_with_one_of_a_different_value(
     connection: Connection,
     item_repo: SQLItemRepository,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     item_repo.set_sizes(dummy_user, milk, [Size(Decimal(3), SizeUnit.L)])
     (three_litres,) = item_repo.current_sizes(dummy_user, milk)
     assert three_litres == ItemSize(three_litres.id, Decimal(3), SizeUnit.L, None)
-    assert three_litres.id != two_litres
+    assert three_litres.id != two_litres_of_milk
     assert item_size_rows(connection, milk) == {(three_litres.id, None)}
 
 
@@ -300,12 +294,15 @@ def test_set_sizes_unarchives_an_archived_size_it_adds_back(
     connection: Connection,
     item_repo: SQLItemRepository,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     half_litre = add_size(connection, milk, "500", "mL", archived=True)
     item_repo.set_sizes(dummy_user, milk, [TWO_LITRES, HALF_LITRE])
-    assert item_size_rows(connection, milk) == {(two_litres, None), (half_litre, None)}
+    assert item_size_rows(connection, milk) == {
+        (two_litres_of_milk, None),
+        (half_litre, None),
+    }
 
 
 def test_set_sizes_leaves_an_archived_size_not_given_with_its_archive_time(
@@ -313,7 +310,7 @@ def test_set_sizes_leaves_an_archived_size_not_given_with_its_archive_time(
     item_repo: SQLItemRepository,
     drinks: UUID,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     half_litre = add_size(connection, milk, "500", "mL")
@@ -321,7 +318,7 @@ def test_set_sizes_leaves_an_archived_size_not_given_with_its_archive_time(
     archive_size(connection, half_litre)
     item_repo.set_sizes(dummy_user, milk, [TWO_LITRES])
     assert item_size_rows(connection, milk) == {
-        (two_litres, None),
+        (two_litres_of_milk, None),
         (half_litre, ARCHIVED_AT),
     }
 
@@ -330,11 +327,11 @@ def test_set_sizes_keeps_a_size_whose_value_is_the_same_number(
     connection: Connection,
     item_repo: SQLItemRepository,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     item_repo.set_sizes(dummy_user, milk, [Size(Decimal("2.00"), SizeUnit.L)])
-    assert item_size_rows(connection, milk) == {(two_litres, None)}
+    assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
 
 
 def test_set_sizes_leaves_another_users_item_unchanged(
@@ -357,7 +354,7 @@ def test_set_sizes_leaves_another_users_item_unchanged(
 # ================
 
 
-@pytest.mark.usefixtures("two_litres")
+@pytest.mark.usefixtures("two_litres_of_milk")
 def test_set_tags_deletes_the_links_to_tags_it_removes(
     connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
 ) -> None:
@@ -384,13 +381,12 @@ def test_set_tags_leaves_another_users_item_unchanged(
 
 
 def test_current_sizes_are_ordered_by_unit_then_value(
-    connection: Connection, item_repo: SQLItemRepository, drinks: UUID, dummy_user: UUID
+    connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
 ) -> None:
-    item_id = add_item(connection, dummy_user, drinks, "Milk")
-    ten_litres = add_size(connection, item_id, "10", "L")
-    two_litres = add_size(connection, item_id, "2", "L")
-    half_litre = add_size(connection, item_id, "500", "mL")
-    sizes = item_repo.current_sizes(dummy_user, item_id)
+    ten_litres = add_size(connection, milk, "10", "L")
+    two_litres = add_size(connection, milk, "2", "L")
+    half_litre = add_size(connection, milk, "500", "mL")
+    sizes = item_repo.current_sizes(dummy_user, milk)
     # mL comes before L in the unit list, and 2 before 10 as numbers.
     assert sizes == (
         ItemSize(half_litre, Decimal(500), SizeUnit.ML, None),
@@ -405,13 +401,12 @@ def test_current_sizes_are_ordered_by_unit_then_value(
 
 
 def test_list_sizes_are_ordered_by_unit_then_value(
-    connection: Connection, item_repo: SQLItemRepository, drinks: UUID, dummy_user: UUID
+    connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
 ) -> None:
-    item_id = add_item(connection, dummy_user, drinks, "Milk")
-    ten_litres = add_size(connection, item_id, "10", "L", archived=True)
-    two_litres = add_size(connection, item_id, "2", "L")
-    half_litre = add_size(connection, item_id, "500", "mL", archived=True)
-    sizes = item_repo.list_sizes(dummy_user, item_id, ArchivedFilter.ALL)
+    ten_litres = add_size(connection, milk, "10", "L", archived=True)
+    two_litres = add_size(connection, milk, "2", "L")
+    half_litre = add_size(connection, milk, "500", "mL", archived=True)
+    sizes = item_repo.list_sizes(dummy_user, milk, ArchivedFilter.ALL)
     # mL comes before L in the unit list, and 2 before 10 as numbers.
     assert sizes == (
         ItemSize(half_litre, Decimal(500), SizeUnit.ML, ARCHIVED_AT),
@@ -429,7 +424,7 @@ def test_archive_sizes_archives_the_active_sizes_at_the_time_given(
     connection: Connection,
     item_repo: SQLItemRepository,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     half_litre = add_size(connection, milk, "500", "mL")
@@ -437,7 +432,7 @@ def test_archive_sizes_archives_the_active_sizes_at_the_time_given(
     archive_item(connection, milk)
     item_repo.archive_sizes(dummy_user, milk, ARCHIVED_AT)
     assert item_size_rows(connection, milk) == {
-        (two_litres, ARCHIVED_AT),
+        (two_litres_of_milk, ARCHIVED_AT),
         (half_litre, EARLIER),
     }
 
@@ -456,15 +451,15 @@ def test_unarchive_sizes_restores_only_the_sizes_archived_at_the_time_given(
     connection: Connection,
     item_repo: SQLItemRepository,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
     half_litre = add_size(connection, milk, "500", "mL")
     archive_size(connection, half_litre, EARLIER)
-    archive_size(connection, two_litres)
+    archive_size(connection, two_litres_of_milk)
     item_repo.unarchive_sizes(dummy_user, milk, ARCHIVED_AT)
     assert item_size_rows(connection, milk) == {
-        (two_litres, None),
+        (two_litres_of_milk, None),
         (half_litre, EARLIER),
     }
 
@@ -486,10 +481,10 @@ def test_unarchive_leaves_an_item_archived_while_its_item_category_is_archived(
     item_repo: SQLItemRepository,
     drinks: UUID,
     milk: UUID,
-    two_litres: UUID,
+    two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
-    archive_size(connection, two_litres)
+    archive_size(connection, two_litres_of_milk)
     archive_item(connection, milk)
     archive_item_category(connection, drinks)
     unarchived = item_repo.unarchive(dummy_user, milk)
