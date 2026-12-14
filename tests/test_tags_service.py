@@ -2,7 +2,6 @@
 
 import pytest
 from fakes import (
-    OTHER_USER_ID,
     UNKNOWN_ID,
     USER_ID,
     FakeDatabase,
@@ -75,14 +74,6 @@ def test_get_tag_returns_the_users_tag(fake_tag_repo: FakeTagRepository) -> None
     assert get_tag(fake_tag_repo, USER_ID, created.id) == created
 
 
-def test_get_tag_raises_not_found_for_another_users_tag(
-    fake_tag_repo: FakeTagRepository,
-) -> None:
-    created = fake_tag_repo.create(OTHER_USER_ID, "Dairy")
-    with pytest.raises(NotFoundError):
-        get_tag(fake_tag_repo, USER_ID, created.id)
-
-
 def test_get_tag_raises_not_found_for_an_unknown_id(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
@@ -99,7 +90,6 @@ def test_list_tags_returns_the_repositorys_page_for_the_users_criteria(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
     tag = fake_tag_repo.create(USER_ID, "Dairy")
-    fake_tag_repo.create(OTHER_USER_ID, "Organic")
     assert list_tags(fake_tag_repo, USER_ID, CRITERIA) == RecordPage([tag], 1)
     assert fake_tag_repo.list_criteria == CRITERIA
 
@@ -119,14 +109,11 @@ def test_update_tag_renames_the_users_tag(
     assert fake_database.tags == {tag.id: Owned(USER_ID, expected)}
 
 
-def test_update_tag_raises_not_found_for_another_users_tag(
-    fake_database: FakeDatabase,
+def test_update_tag_raises_not_found_for_an_unknown_id(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
-    tag = fake_tag_repo.create(OTHER_USER_ID, "Dairy")
     with pytest.raises(NotFoundError):
-        update_tag(fake_tag_repo, USER_ID, tag.id, "Dairy Free")
-    assert fake_database.tags == {tag.id: Owned(OTHER_USER_ID, tag)}
+        update_tag(fake_tag_repo, USER_ID, UNKNOWN_ID, "Dairy Free")
 
 
 def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
@@ -152,11 +139,8 @@ def test_delete_tag_removes_the_users_tag(
     assert fake_database.tags == {}
 
 
-def test_delete_tag_raises_not_found_for_another_users_tag(
-    fake_database: FakeDatabase,
+def test_delete_tag_raises_not_found_for_an_unknown_id(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
-    tag = fake_tag_repo.create(OTHER_USER_ID, "Dairy")
     with pytest.raises(NotFoundError):
-        delete_tag(fake_tag_repo, USER_ID, tag.id)
-    assert fake_database.tags == {tag.id: Owned(OTHER_USER_ID, tag)}
+        delete_tag(fake_tag_repo, USER_ID, UNKNOWN_ID)

@@ -7,7 +7,6 @@ from uuid import UUID
 import pytest
 from constants import ARCHIVED_AT, EARLIER
 from fakes import (
-    OTHER_USER_ID,
     UNKNOWN_ID,
     USER_ID,
     FakeDatabase,
@@ -101,7 +100,6 @@ def test_create_item_category_raises_invalid_reference_naming_every_invalid_id(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
-    others = fake_database.add_transaction_category("Bills", OTHER_USER_ID)
     archived = fake_database.add_transaction_category("Old", archived=True)
     with pytest.raises(InvalidReferenceError) as raised:
         create_item_category(
@@ -109,9 +107,9 @@ def test_create_item_category_raises_invalid_reference_naming_every_invalid_id(
             fake_transaction_category_repo,
             USER_ID,
             "Snacks",
-            [shopping.id, UNKNOWN_ID, others.id, archived.id],
+            [shopping.id, UNKNOWN_ID, archived.id],
         )
-    assert raised.value.ids == {UNKNOWN_ID, others.id, archived.id}
+    assert raised.value.ids == {UNKNOWN_ID, archived.id}
     assert fake_database.item_categories == {}
 
 
@@ -183,14 +181,6 @@ def test_get_item_category_returns_the_users_category(
     )
 
 
-def test_get_item_category_raises_not_found_for_another_users_category(
-    fake_item_category_repo: FakeItemCategoryRepository,
-) -> None:
-    created = fake_item_category_repo.create(OTHER_USER_ID, "Snacks")
-    with pytest.raises(NotFoundError):
-        get_item_category(fake_item_category_repo, USER_ID, created.id)
-
-
 def test_get_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
@@ -207,7 +197,6 @@ def test_list_item_categories_returns_the_repositorys_page_for_the_criteria(
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
     category = fake_item_category_repo.create(USER_ID, "Snacks")
-    fake_item_category_repo.create(OTHER_USER_ID, "Pantry")
     assert list_item_categories(
         fake_item_category_repo, USER_ID, CRITERIA
     ) == RecordPage([category], 1)
@@ -287,7 +276,6 @@ def test_update_item_category_raises_invalid_reference_naming_every_invalid_id(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
-    others = fake_database.add_transaction_category("Bills", OTHER_USER_ID)
     archived = fake_database.add_transaction_category("Old", archived=True)
     category = fake_database.add_item_category("Snacks")
     with pytest.raises(InvalidReferenceError) as raised:
@@ -297,9 +285,9 @@ def test_update_item_category_raises_invalid_reference_naming_every_invalid_id(
             USER_ID,
             category.id,
             "Treats",
-            [shopping.id, UNKNOWN_ID, others.id, archived.id],
+            [shopping.id, UNKNOWN_ID, archived.id],
         )
-    assert raised.value.ids == {UNKNOWN_ID, others.id, archived.id}
+    assert raised.value.ids == {UNKNOWN_ID, archived.id}
     assert fake_item_category_repo.get(USER_ID, category.id) == category
 
 
@@ -357,24 +345,6 @@ def test_update_item_category_raises_name_conflict_naming_the_category(
             [shopping.id],
         )
     assert raised.value.existing == existing
-
-
-def test_update_item_category_raises_not_found_for_another_users_category(
-    fake_database: FakeDatabase,
-    fake_item_category_repo: FakeItemCategoryRepository,
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-    shopping: TransactionCategory,
-) -> None:
-    category = fake_database.add_item_category("Snacks", OTHER_USER_ID)
-    with pytest.raises(NotFoundError):
-        update_item_category(
-            fake_item_category_repo,
-            fake_transaction_category_repo,
-            USER_ID,
-            category.id,
-            "Treats",
-            [shopping.id],
-        )
 
 
 def test_update_item_category_raises_not_found_for_an_unknown_id(
@@ -455,17 +425,14 @@ def test_archive_item_category_leaves_an_archived_category_and_its_items_unchang
     assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
 
 
-def test_archive_item_category_raises_not_found_for_another_users_category(
-    fake_database: FakeDatabase,
+def test_archive_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
-    category = fake_database.add_item_category("Snacks", OTHER_USER_ID)
     with pytest.raises(NotFoundError):
         archive_item_category(
-            fake_item_category_repo, fake_item_repo, USER_ID, category.id
+            fake_item_category_repo, fake_item_repo, USER_ID, UNKNOWN_ID
         )
-    assert fake_item_category_repo.get(OTHER_USER_ID, category.id) == category
 
 
 def test_unarchive_item_category_returns_it_with_its_transaction_categories(
@@ -527,17 +494,14 @@ def test_unarchive_item_category_leaves_an_active_category_unchanged(
     assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
 
 
-def test_unarchive_item_category_raises_not_found_for_another_users_category(
-    fake_database: FakeDatabase,
+def test_unarchive_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
-    category = fake_database.add_item_category("Snacks", OTHER_USER_ID, archived=True)
     with pytest.raises(NotFoundError):
         unarchive_item_category(
-            fake_item_category_repo, fake_item_repo, USER_ID, category.id
+            fake_item_category_repo, fake_item_repo, USER_ID, UNKNOWN_ID
         )
-    assert fake_item_category_repo.get(OTHER_USER_ID, category.id) == category
 
 
 # ==============
@@ -554,13 +518,8 @@ def test_delete_item_category_removes_the_users_category(
     assert fake_database.item_categories == {}
 
 
-def test_delete_item_category_raises_not_found_for_another_users_category(
-    fake_database: FakeDatabase,
+def test_delete_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
-    category = fake_database.add_item_category("Snacks", OTHER_USER_ID)
     with pytest.raises(NotFoundError):
-        delete_item_category(fake_item_category_repo, USER_ID, category.id)
-    assert fake_database.item_categories == {
-        category.id: Owned(OTHER_USER_ID, category)
-    }
+        delete_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)

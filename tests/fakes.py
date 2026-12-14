@@ -41,10 +41,8 @@ from app.repositories.tags import TagRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
 from app.repositories.users import UserRepository
 
-# The user the service tests act for, another user whose records that user can't
-# reach, and an id no record has.
+# The user the service tests act for, and an id that no record has.
 USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
-OTHER_USER_ID = UUID("0192f0c4-0000-7000-8000-000000000002")
 UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
 
 # The time the fake repositories archive records at.
