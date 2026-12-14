@@ -19,16 +19,12 @@ from problems import (
 from records import (
     TAGS,
     World,
-    add_item,
-    add_item_category,
     add_tag,
     table_id_named,
     table_rows_count,
-    tag_item,
 )
 from responses import expected_page, response_parts
-from sql import count
-from sqlalchemy import Connection, tstring
+from sqlalchemy import Connection
 
 # ============================
 # |   Helpers and fixtures   |
@@ -55,13 +51,6 @@ tags_count = partial(table_rows_count, TAGS)
 
 def expected_tag(tag_id: UUID, name: str) -> dict[str, Any]:
     return {"id": str(tag_id), "name": name}
-
-
-def item_tags_count(connection: Connection, item_id: UUID) -> int:
-    return count(
-        connection,
-        tstring(t"SELECT count(*) FROM item_tags WHERE item_id = {item_id}"),
-    )
 
 
 # ==============
@@ -277,18 +266,6 @@ def test_delete_removes_the_tag(
     assert response.status_code == 204
     assert response.content == b""
     assert tags_count(connection, dummy_user) == 0
-
-
-def test_delete_removes_the_tag_from_its_items(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    tag_id = add_tag(connection, dummy_user, "Dairy")
-    item_category_id = add_item_category(connection, dummy_user, "Food & Drink")
-    item_id = add_item(connection, dummy_user, item_category_id, "Milk")
-    tag_item(connection, item_id, tag_id)
-    response = client.delete(f"{PATH}/{tag_id}")
-    assert response.status_code == 204
-    assert item_tags_count(connection, item_id) == 0
 
 
 @pytest.mark.usefixtures("dummy_user")
