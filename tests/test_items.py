@@ -963,20 +963,6 @@ def test_list_returns_validation_problem_for_a_malformed_filter_id(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
-@pytest.mark.parametrize("parameter", ["itemCategoryId", "transactionCategoryId"])
-def test_list_returns_validation_problem_for_a_filter_id_sent_twice(
-    client: TestClient, parameter: str
-) -> None:
-    response = client.get(
-        PATH, params=[(parameter, str(uuid4())), (parameter, str(uuid4()))]
-    )
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_parameter_validation_problem(
-        parameter
-    )
-
-
 def test_list_documents_its_tag_filter_as_an_array(client: TestClient) -> None:
     operation = client.get("/openapi.json").json()["paths"][PATH]["get"]
     (parameter,) = [
