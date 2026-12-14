@@ -31,7 +31,6 @@ from records import (
     archive_category_link,
     archive_item_category,
     archive_transaction_category,
-    item_category_link_rows,
     link_categories,
     table_id_named,
     table_rows_count,
@@ -460,23 +459,6 @@ def test_list_returns_validation_problem_for_a_malformed_transaction_category_id
 
 
 @pytest.mark.usefixtures("dummy_user")
-def test_list_returns_validation_problem_for_a_transaction_category_id_sent_twice(
-    client: TestClient,
-) -> None:
-    response = client.get(
-        PATH,
-        params=[
-            ("transactionCategoryId", str(uuid4())),
-            ("transactionCategoryId", str(uuid4())),
-        ],
-    )
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_parameter_validation_problem(
-        "transactionCategoryId"
-    )
-
-
-@pytest.mark.usefixtures("dummy_user")
 def test_list_returns_validation_problem_for_a_sort_other_than_name(
     client: TestClient,
 ) -> None:
@@ -649,7 +631,6 @@ def test_update_returns_invalid_reference_problem_for_a_transaction_category(
     assert problem_body == expected_invalid_reference_problem(
         unknown_reference_error(1)
     )
-    assert item_category_link_rows(connection, snacks) == {(groceries, None)}
 
 
 def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(

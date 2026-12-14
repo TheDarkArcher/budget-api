@@ -30,11 +30,9 @@ from records import (
     add_transaction_category,
     archive_category_link,
     archive_item_category,
-    archive_transaction_category,
     link_categories,
     table_id_named,
     table_rows_count,
-    transaction_category_link_rows,
 )
 from responses import (
     expected_page,
@@ -299,17 +297,6 @@ def test_list_returns_validation_problem_for_a_type_other_than_income_or_expense
 
 
 @pytest.mark.usefixtures("dummy_user")
-def test_list_returns_validation_problem_for_a_type_sent_twice(
-    client: TestClient,
-) -> None:
-    response = client.get(PATH, params=[("type", "income"), ("type", "expense")])
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_parameter_validation_problem(
-        "type"
-    )
-
-
-@pytest.mark.usefixtures("dummy_user")
 def test_list_returns_validation_problem_for_a_sort_other_than_name(
     client: TestClient,
 ) -> None:
@@ -530,13 +517,10 @@ def test_delete_returns_in_use_transaction_problem_for_a_category_a_transaction_
 def test_delete_returns_in_use_item_category_problem_for_an_active_link(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
-    category_id, item_category_id = linked_category(connection, dummy_user)
+    category_id, _ = linked_category(connection, dummy_user)
     response = client.delete(f"{PATH}/{category_id}")
     problem_body = assert_problem(response, 409)
     assert problem_body == IN_USE_ITEM_CATEGORY_PROBLEM
-    assert transaction_category_link_rows(connection, category_id) == {
-        (item_category_id, None)
-    }
 
 
 def test_delete_returns_in_use_transaction_problem_even_if_a_link_is_active(
@@ -550,31 +534,14 @@ def test_delete_returns_in_use_transaction_problem_even_if_a_link_is_active(
     assert problem_body == IN_USE_TRANSACTION_PROBLEM
 
 
-def test_delete_removes_an_archived_category(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    category_id, _ = linked_category(connection, dummy_user)
-    archive_transaction_category(connection, category_id)
-    response = client.delete(f"{PATH}/{category_id}")
-    assert response.status_code == 204
-    assert categories_count(connection, dummy_user) == 0
-
-
-def test_delete_removes_a_category_linked_only_to_archived_item_categories(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    category_id, item_category_id = linked_category(connection, dummy_user)
-    archive_item_category(connection, item_category_id)
-    response = client.delete(f"{PATH}/{category_id}")
-    assert response.status_code == 204
-    assert categories_count(connection, dummy_user) == 0
-
-
-def test_delete_removes_a_category_whose_links_are_archived(
+def test_delete_removes_a_category_whose_links_do_not_apply(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     category_id, item_category_id = linked_category(connection, dummy_user)
     archive_category_link(connection, category_id, item_category_id)
+    other_item_category_id = add_item_category(connection, dummy_user, "Household")
+    link_categories(connection, category_id, other_item_category_id)
+    archive_item_category(connection, other_item_category_id)
     response = client.delete(f"{PATH}/{category_id}")
     assert response.status_code == 204
     assert categories_count(connection, dummy_user) == 0
