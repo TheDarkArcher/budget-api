@@ -12,6 +12,7 @@ from records import (
     ITEM_SIZES,
     ITEMS,
     World,
+    add_item,
     add_item_category,
     add_line,
     add_size,
@@ -585,3 +586,133 @@ def test_archive_keeps_its_archive_time_if_its_item_category_is_archived_concurr
         assert item_size_rows(watcher, carol.item) == {
             (carol.item_size, expected_archived_at)
         }
+
+
+def test_archive_in_category_archives_the_active_items_and_sizes_at_the_time_given(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    drinks: UUID,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    item_repo.archive_in_category(dummy_user, drinks, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, milk) == ARCHIVED_AT
+    assert item_size_rows(connection, milk) == {(two_litres_of_milk, ARCHIVED_AT)}
+
+
+def test_archive_in_category_leaves_archived_items_and_sizes_with_their_archive_time(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    drinks: UUID,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    half_litre = add_size(connection, milk, "500", "mL")
+    archive_size(connection, half_litre, EARLIER)
+    juice = add_item(connection, dummy_user, drinks, "Juice")
+    one_litre = add_size(connection, juice, "1", "L")
+    archive_size(connection, one_litre, EARLIER)
+    archive_item(connection, juice, EARLIER)
+    item_repo.archive_in_category(dummy_user, drinks, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, milk) == ARCHIVED_AT
+    assert item_size_rows(connection, milk) == {
+        (two_litres_of_milk, ARCHIVED_AT),
+        (half_litre, EARLIER),
+    }
+    assert table_archive_time(ITEMS, connection, juice) == EARLIER
+    assert item_size_rows(connection, juice) == {(one_litre, EARLIER)}
+
+
+def test_archive_in_category_leaves_other_categories_items_active(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    snacks: UUID,
+    dummy_user: UUID,
+) -> None:
+    item_repo.archive_in_category(dummy_user, snacks, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, milk) is None
+    assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
+
+
+def test_archive_in_category_leaves_another_users_items_unchanged(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    alice: World,
+    dummy_user: UUID,
+) -> None:
+    item_repo.archive_in_category(dummy_user, alice.item_category, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, alice.item) is None
+    assert item_size_rows(connection, alice.item) == {(alice.item_size, None)}
+
+
+def test_unarchive_in_category_restores_the_items_and_sizes_archived_at_the_time_given(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    drinks: UUID,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    archive_size(connection, two_litres_of_milk)
+    archive_item(connection, milk)
+    item_repo.unarchive_in_category(dummy_user, drinks, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, milk) is None
+    assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
+
+
+def test_unarchive_in_category_leaves_items_and_sizes_archived_at_another_time(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    drinks: UUID,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    half_litre = add_size(connection, milk, "500", "mL")
+    archive_size(connection, half_litre, EARLIER)
+    juice = add_item(connection, dummy_user, drinks, "Juice")
+    one_litre = add_size(connection, juice, "1", "L")
+    archive_size(connection, one_litre, EARLIER)
+    archive_item(connection, juice, EARLIER)
+    archive_size(connection, two_litres_of_milk)
+    archive_item(connection, milk)
+    item_repo.unarchive_in_category(dummy_user, drinks, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, milk) is None
+    assert item_size_rows(connection, milk) == {
+        (two_litres_of_milk, None),
+        (half_litre, EARLIER),
+    }
+    assert table_archive_time(ITEMS, connection, juice) == EARLIER
+    assert item_size_rows(connection, juice) == {(one_litre, EARLIER)}
+
+
+def test_unarchive_in_category_leaves_other_categories_items_archived(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    snacks: UUID,
+    dummy_user: UUID,
+) -> None:
+    archive_size(connection, two_litres_of_milk)
+    archive_item(connection, milk)
+    item_repo.unarchive_in_category(dummy_user, snacks, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, milk) == ARCHIVED_AT
+    assert item_size_rows(connection, milk) == {(two_litres_of_milk, ARCHIVED_AT)}
+
+
+def test_unarchive_in_category_leaves_another_users_items_unchanged(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    alice: World,
+    dummy_user: UUID,
+) -> None:
+    archive_size(connection, alice.item_size)
+    archive_item(connection, alice.item)
+    item_repo.unarchive_in_category(dummy_user, alice.item_category, ARCHIVED_AT)
+    assert table_archive_time(ITEMS, connection, alice.item) == ARCHIVED_AT
+    assert item_size_rows(connection, alice.item) == {(alice.item_size, ARCHIVED_AT)}
