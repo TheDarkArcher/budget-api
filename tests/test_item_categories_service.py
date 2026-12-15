@@ -84,13 +84,13 @@ def test_create_item_category_stores_an_active_category_linked_as_given(
         [shopping.id, bills.id],
     )
     expected = ItemCategory(id=category.category.id, name="Snacks", archived_at=None)
-    assert category == ItemCategoryWithLinks(
-        expected,
-        (
-            Reference(id=bills.id, name="Bills", archived_at=None),
-            Reference(id=shopping.id, name="Shopping", archived_at=None),
-        ),
-    )
+    assert category.category == expected
+    # The service doesn't depend on the links' order, which is decided by the
+    # repository, so they're compared as a set.
+    assert set(category.transaction_categories) == {
+        Reference(id=shopping.id, name="Shopping", archived_at=None),
+        Reference(id=bills.id, name="Bills", archived_at=None),
+    }
     assert fake_item_category_repo.get(USER_ID, category.category.id) == expected
 
 
