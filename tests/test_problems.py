@@ -417,7 +417,7 @@ def test_domain_error_returns_its_problem(
                 "content": b'{"pageSize": ',
                 "headers": {"Content-Type": "application/json"},
             },
-            id="malformed-json",
+            id="malformed JSON",
         ),
         pytest.param(
             "POST",
@@ -426,7 +426,7 @@ def test_domain_error_returns_its_problem(
             id="parameters",
         ),
         pytest.param(
-            "PUT", "/api/v1/test/things/not-an-id", {"json": {}}, id="path-id"
+            "PUT", "/api/v1/test/things/not-an-id", {"json": {}}, id="path id"
         ),
     ],
 )

@@ -68,8 +68,8 @@ UNKNOWN_CATEGORY_ERROR = {
 UNKNOWN_TAG_DETAIL = "There is no tag with this id."
 SIZES = [{"value": "2", "unit": "L"}]
 REPEATED_SIZES = [
-    pytest.param({"value": "2", "unit": "L"}, id="same-value"),
-    pytest.param({"value": "2.00", "unit": "L"}, id="trailing-zeros"),
+    pytest.param({"value": "2", "unit": "L"}, id="same value"),
+    pytest.param({"value": "2.00", "unit": "L"}, id="trailing zeros"),
 ]
 
 item_id_named = partial(table_id_named, ITEMS)
@@ -361,7 +361,7 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
 
 @pytest.mark.parametrize(
     "value",
-    [pytest.param("0", id="zero"), pytest.param("0.00", id="zero-with-decimals")],
+    [pytest.param("0", id="zero"), pytest.param("0.00", id="zero with decimals")],
 )
 def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive(
     client: TestClient,
