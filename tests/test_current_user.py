@@ -124,11 +124,11 @@ def test_a_refused_request_keeps_none_of_its_writes(
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        pytest.param("GET", "/api/v1/test/whoami", id="asks-for-user"),
-        pytest.param("GET", "/api/v1/test/open", id="doesnt-ask-for-user"),
-        pytest.param("GET", "/api/v1/test/unknown", id="unknown-path"),
-        pytest.param("DELETE", "/api/v1/test/open", id="unsupported-method"),
-        pytest.param("GET", "/api/v2/test/open", id="later-version"),
+        pytest.param("GET", "/api/v1/test/whoami", id="asks for user"),
+        pytest.param("GET", "/api/v1/test/open", id="doesn't ask for user"),
+        pytest.param("GET", "/api/v1/test/unknown", id="unknown path"),
+        pytest.param("DELETE", "/api/v1/test/open", id="unsupported method"),
+        pytest.param("GET", "/api/v2/test/open", id="later version"),
     ],
 )
 def test_requests_return_forbidden_problem_without_the_dummy_user(

@@ -39,6 +39,7 @@ A helper module that uses `assert` is registered in `tests/conftest.py` with `py
 - Parametrize cases that test one rule, enforced in one place, and differ only in their data. Cases that test different rules get separate tests, even when the response is the same, so each test's name says which rule it covers.
 - When each value reads well as a test id, such as `"GET"` or `"Dairy"`, list the values plainly: `@pytest.mark.parametrize("method", ["GET", "POST"])`.
 - For other values, such as a dict body, a long string, an exception or several arguments, wrap each case in `pytest.param(..., id="...")`, so its id sits beside its value.
+- Write an id as words separated by spaces, not hyphens or underscores, such as `id="trailing zeros"`. A word keeps its own spelling, such as a field (`pageSize`), a header, an acronym (`JSON`) or a hyphenated word (`non-ASCII`): `id="pageSize zero"`, `id="malformed JSON"`.
 - When a case needs records the fixtures insert, such as another user's id, parametrize a plain label and build the value with a helper function in the module. Call that helper from every test parametrized over those labels.
 
 ## Module layout
