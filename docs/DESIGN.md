@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-11 |
+| **Last updated** | 2026-12-15 |
 
 ---
 
@@ -166,7 +166,11 @@ flowchart LR
     - The endpoints outside the versioned API paths, listed in [API Design](#8-api-design), don't need a current user.
 - **Database:** the single source of truth; schema managed with versioned migrations.
 - **Containers:** Docker Compose runs PostgreSQL and the backend, as described in [Local Development](#96-local-development).
-- **CORS:** allowed origins come from `CORS_ALLOWED_ORIGINS`. Preflight requests are answered before the current-user resolver, and every response, errors included, carries the CORS headers.
+- **CORS:**
+  - Allowed origins come from `CORS_ALLOWED_ORIGINS`.
+  - Preflight requests are answered before the current-user resolver.
+  - Every response, errors included, carries the CORS headers.
+  - Responses expose the `Location` header, so a browser client on an allowed origin can read the path of a record it created ([Status Codes](#88-status-codes)).
 - **Configuration:** environment variables, documented in a committed `.env.example`.
 
 ---
