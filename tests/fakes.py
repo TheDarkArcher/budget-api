@@ -502,6 +502,28 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         self.database.item_categories[item_category_id] = Owned(user_id, updated)
         return updated
 
+    def set_transaction_categories(
+        self,
+        user_id: UUID,
+        item_category_id: UUID,
+        transaction_category_ids: Iterable[UUID],
+    ) -> None:
+        if self.get(user_id, item_category_id) is None:
+            return
+        wanted = set(transaction_category_ids)
+        categories = self.database.transaction_categories
+        links = self.database.category_links
+        for link, archived_at in list(links.items()):
+            if (
+                link.item_category_id == item_category_id
+                and link.transaction_category_id not in wanted
+                and archived_at is None
+                and categories[link.transaction_category_id].record.archived_at is None
+            ):
+                links[link] = self.database.now
+        for transaction_category_id in wanted:
+            links[CategoryLink(item_category_id, transaction_category_id)] = None
+
     def archive(
         self, user_id: UUID, item_category_id: UUID
     ) -> tuple[ItemCategory, datetime] | None:
@@ -558,28 +580,6 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
             Reference(id=category.id, name=category.name, archived_at=None)
             for category in active
         )
-
-    def set_transaction_categories(
-        self,
-        user_id: UUID,
-        item_category_id: UUID,
-        transaction_category_ids: Iterable[UUID],
-    ) -> None:
-        if self.get(user_id, item_category_id) is None:
-            return
-        wanted = set(transaction_category_ids)
-        categories = self.database.transaction_categories
-        links = self.database.category_links
-        for link, archived_at in list(links.items()):
-            if (
-                link.item_category_id == item_category_id
-                and link.transaction_category_id not in wanted
-                and archived_at is None
-                and categories[link.transaction_category_id].record.archived_at is None
-            ):
-                links[link] = self.database.now
-        for transaction_category_id in wanted:
-            links[CategoryLink(item_category_id, transaction_category_id)] = None
 
 
 class FakeItemRepository(ItemRepository):
