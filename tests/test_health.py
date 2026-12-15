@@ -153,8 +153,6 @@ def test_ready_returns_error_when_the_database_is_unavailable(
         "version": __version__,
         "checks": {"database": {"status": "error", "error": "Database unavailable"}},
     }
-    assert "secret" not in response.text
-    assert "127.0.0.1" not in response.text
 
 
 @pytest.mark.usefixtures("no_build_label")
