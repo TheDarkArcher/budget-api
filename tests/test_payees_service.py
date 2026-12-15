@@ -46,6 +46,19 @@ CRITERIA = LookupResourceCriteria(
 )
 
 
+# ============
+# |   List   |
+# ============
+
+
+def test_list_payees_returns_the_repositorys_page_for_the_users_criteria(
+    fake_payee_repo: FakePayeeRepository,
+) -> None:
+    payee = fake_payee_repo.create(USER_ID, "Corner Store")
+    assert list_payees(fake_payee_repo, USER_ID, CRITERIA) == RecordPage([payee], 1)
+    assert fake_payee_repo.list_criteria == CRITERIA
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -91,19 +104,6 @@ def test_get_payee_raises_not_found_for_an_unknown_id(
         get_payee(fake_payee_repo, USER_ID, UNKNOWN_ID)
 
 
-# ============
-# |   List   |
-# ============
-
-
-def test_list_payees_returns_the_repositorys_page_for_the_users_criteria(
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    payee = fake_payee_repo.create(USER_ID, "Corner Store")
-    assert list_payees(fake_payee_repo, USER_ID, CRITERIA) == RecordPage([payee], 1)
-    assert fake_payee_repo.list_criteria == CRITERIA
-
-
 # ==============
 # |   Update   |
 # ==============
@@ -145,6 +145,27 @@ def test_update_payee_raises_name_conflict_naming_the_payee_with_the_name(
     with pytest.raises(PayeeNameConflictError) as raised:
         update_payee(fake_payee_repo, USER_ID, payee.id, "supermarket")
     assert raised.value.existing == existing
+
+
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_payee_removes_the_users_payee(
+    fake_database: FakeDatabase,
+    fake_payee_repo: FakePayeeRepository,
+) -> None:
+    payee = fake_payee_repo.create(USER_ID, "Corner Store")
+    delete_payee(fake_payee_repo, USER_ID, payee.id)
+    assert fake_database.payees == {}
+
+
+def test_delete_payee_raises_not_found_for_an_unknown_id(
+    fake_payee_repo: FakePayeeRepository,
+) -> None:
+    with pytest.raises(NotFoundError):
+        delete_payee(fake_payee_repo, USER_ID, UNKNOWN_ID)
 
 
 # =============================
@@ -204,24 +225,3 @@ def test_unarchive_payee_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         unarchive_payee(fake_payee_repo, USER_ID, UNKNOWN_ID)
-
-
-# ==============
-# |   Delete   |
-# ==============
-
-
-def test_delete_payee_removes_the_users_payee(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    payee = fake_payee_repo.create(USER_ID, "Corner Store")
-    delete_payee(fake_payee_repo, USER_ID, payee.id)
-    assert fake_database.payees == {}
-
-
-def test_delete_payee_raises_not_found_for_an_unknown_id(
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    with pytest.raises(NotFoundError):
-        delete_payee(fake_payee_repo, USER_ID, UNKNOWN_ID)

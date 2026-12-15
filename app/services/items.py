@@ -57,6 +57,22 @@ class ItemParentArchivedError(ParentArchivedError):
         self.item_category = item_category
 
 
+def list_items(
+    item_repo: ItemRepository, user_id: UUID, criteria: ItemCriteria
+) -> RecordPage[ItemWithCategory]:
+    """List one page of a user's items, each with its item category.
+
+    Args:
+        item_repo: The repository to list the items from.
+        user_id: The id of the user who owns the items.
+        criteria: Which of the items to list, and which page of them.
+
+    Returns:
+        The items on the page, and how many match in all.
+    """
+    return item_repo.list(user_id, criteria)
+
+
 def create_item(
     item_repo: ItemRepository,
     item_category_repo: ItemCategoryRepository,
@@ -135,22 +151,6 @@ def get_item(
     return _with_details(item_repo, item_category_repo, user_id, item)
 
 
-def list_items(
-    item_repo: ItemRepository, user_id: UUID, criteria: ItemCriteria
-) -> RecordPage[ItemWithCategory]:
-    """List one page of a user's items, each with its item category.
-
-    Args:
-        item_repo: The repository to list the items from.
-        user_id: The id of the user who owns the items.
-        criteria: Which of the items to list, and which page of them.
-
-    Returns:
-        The items on the page, and how many match in all.
-    """
-    return item_repo.list(user_id, criteria)
-
-
 def update_item(
     item_repo: ItemRepository,
     item_category_repo: ItemCategoryRepository,
@@ -215,6 +215,23 @@ def update_item(
     item_repo.set_sizes(user_id, item_id, sizes)
     item_repo.set_tags(user_id, item_id, tag_ids)
     return _with_details(item_repo, item_category_repo, user_id, updated)
+
+
+def delete_item(item_repo: ItemRepository, user_id: UUID, item_id: UUID) -> None:
+    """Delete one of a user's items, archived or not, with its sizes and tags.
+
+    Args:
+        item_repo: The repository the item is stored in.
+        user_id: The id of the user who owns the item.
+        item_id: The id of the item to delete.
+
+    Raises:
+        NotFoundError: If the user has no item with that id, which includes
+            another user's item.
+        InUseError: If a transaction line uses one of the item's sizes.
+    """
+    if not item_repo.delete(user_id, item_id):
+        raise NotFoundError
 
 
 def archive_item(
@@ -288,23 +305,6 @@ def unarchive_item(
     if details.item.archived_at is not None:
         raise ItemParentArchivedError(details.item_category)
     return details
-
-
-def delete_item(item_repo: ItemRepository, user_id: UUID, item_id: UUID) -> None:
-    """Delete one of a user's items, archived or not, with its sizes and tags.
-
-    Args:
-        item_repo: The repository the item is stored in.
-        user_id: The id of the user who owns the item.
-        item_id: The id of the item to delete.
-
-    Raises:
-        NotFoundError: If the user has no item with that id, which includes
-            another user's item.
-        InUseError: If a transaction line uses one of the item's sizes.
-    """
-    if not item_repo.delete(user_id, item_id):
-        raise NotFoundError
 
 
 def list_item_sizes(

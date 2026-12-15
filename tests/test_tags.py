@@ -48,6 +48,45 @@ tag_id_named = partial(table_id_named, TAGS)
 tags_count = partial(table_rows_count, TAGS)
 
 
+# ============
+# |   List   |
+# ============
+
+
+def test_list_returns_rows_with_only_their_id_and_name(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    organic = add_tag(connection, dummy_user, "Organic")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_tag(organic, "Organic")], total_items=1, total_pages=1
+    )
+
+
+def test_list_leaves_out_another_users_tags(
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
+) -> None:
+    add_tag(connection, alice.user, "Bulk")
+    organic = add_tag(connection, dummy_user, "Organic")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_tag(organic, "Organic")], total_items=1, total_pages=1
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_sort_other_than_name(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params={"sort": "itemCategory"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "sort"
+    )
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -135,45 +174,6 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
     response = client.get(f"{PATH}/not-an-id")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_returns_rows_with_only_their_id_and_name(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    organic = add_tag(connection, dummy_user, "Organic")
-    response = client.get(PATH)
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_tag(organic, "Organic")], total_items=1, total_pages=1
-    )
-
-
-def test_list_leaves_out_another_users_tags(
-    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
-) -> None:
-    add_tag(connection, alice.user, "Bulk")
-    organic = add_tag(connection, dummy_user, "Organic")
-    response = client.get(PATH)
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_tag(organic, "Organic")], total_items=1, total_pages=1
-    )
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_list_returns_validation_problem_for_a_sort_other_than_name(
-    client: TestClient,
-) -> None:
-    response = client.get(PATH, params={"sort": "itemCategory"})
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_parameter_validation_problem(
-        "sort"
-    )
 
 
 # ==============

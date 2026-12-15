@@ -113,6 +113,133 @@ def archived_snacks(connection: Connection, snacks: UUID) -> UUID:
     return snacks
 
 
+# ============
+# |   List   |
+# ============
+
+
+def test_list_returns_rows_without_their_transaction_categories(
+    client: TestClient, connection: Connection, groceries: UUID, snacks: UUID
+) -> None:
+    link_categories(connection, groceries, snacks)
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_item_category_list_row(snacks, "Snacks")],
+        total_items=1,
+        total_pages=1,
+    )
+
+
+def test_list_leaves_out_another_users_categories(
+    client: TestClient, connection: Connection, alice: World, snacks: UUID
+) -> None:
+    add_item_category(connection, alice.user, "Drinks")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_item_category_list_row(snacks, "Snacks")],
+        total_items=1,
+        total_pages=1,
+    )
+
+
+def test_list_returns_only_categories_linked_to_the_transaction_category_asked_for(
+    client: TestClient,
+    connection: Connection,
+    groceries: UUID,
+    snacks: UUID,
+    dummy_user: UUID,
+) -> None:
+    bills = add_transaction_category(connection, dummy_user, "Bills")
+    household = add_item_category(connection, dummy_user, "Household")
+    pantry = add_item_category(connection, dummy_user, "Pantry")
+    link_categories(connection, groceries, snacks)
+    link_categories(connection, bills, household)
+    link_categories(connection, groceries, pantry)
+    archive_category_link(connection, groceries, pantry)
+    response = client.get(PATH, params={"transactionCategoryId": str(groceries)})
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_item_category_list_row(snacks, "Snacks")],
+        total_items=1,
+        total_pages=1,
+    )
+
+
+def test_list_matches_links_whether_or_not_either_category_is_archived(
+    client: TestClient,
+    connection: Connection,
+    groceries: UUID,
+    snacks: UUID,
+    dummy_user: UUID,
+) -> None:
+    pantry = add_item_category(connection, dummy_user, "Pantry")
+    link_categories(connection, groceries, snacks)
+    link_categories(connection, groceries, pantry)
+    archive_item_category(connection, pantry)
+    archive_transaction_category(connection, groceries)
+    response = client.get(
+        PATH, params={"transactionCategoryId": str(groceries), "archived": "all"}
+    )
+    assert response.status_code == 200
+    assert with_parsed_page_archive_times(response.json()) == expected_page(
+        [
+            expected_item_category_list_row(pantry, "Pantry", ARCHIVED_AT),
+            expected_item_category_list_row(snacks, "Snacks"),
+        ],
+        total_items=2,
+        total_pages=1,
+    )
+
+
+@pytest.mark.parametrize("reference", ["unknown", "another user's"])
+def test_list_returns_no_categories_for_a_transaction_category_the_user_lacks(
+    client: TestClient,
+    connection: Connection,
+    alice: World,
+    groceries: UUID,
+    snacks: UUID,
+    reference: str,
+    dummy_user: UUID,
+) -> None:
+    link_categories(connection, groceries, snacks)
+    transaction_category_id = invalid_transaction_category_id(
+        connection, dummy_user, alice, reference
+    )
+    response = client.get(
+        PATH,
+        params={
+            "transactionCategoryId": str(transaction_category_id),
+            "archived": "all",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_page([], total_items=0, total_pages=0)
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_malformed_transaction_category_id(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params={"transactionCategoryId": "not-an-id"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "transactionCategoryId"
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_sort_other_than_name(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params={"sort": "itemCategory"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "sort"
+    )
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -342,133 +469,6 @@ def test_get_returns_not_found_problem_for_a_malformed_id(client: TestClient) ->
     response = client.get(f"{PATH}/not-an-id")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_returns_rows_without_their_transaction_categories(
-    client: TestClient, connection: Connection, groceries: UUID, snacks: UUID
-) -> None:
-    link_categories(connection, groceries, snacks)
-    response = client.get(PATH)
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_item_category_list_row(snacks, "Snacks")],
-        total_items=1,
-        total_pages=1,
-    )
-
-
-def test_list_leaves_out_another_users_categories(
-    client: TestClient, connection: Connection, alice: World, snacks: UUID
-) -> None:
-    add_item_category(connection, alice.user, "Drinks")
-    response = client.get(PATH)
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_item_category_list_row(snacks, "Snacks")],
-        total_items=1,
-        total_pages=1,
-    )
-
-
-def test_list_returns_only_categories_linked_to_the_transaction_category_asked_for(
-    client: TestClient,
-    connection: Connection,
-    groceries: UUID,
-    snacks: UUID,
-    dummy_user: UUID,
-) -> None:
-    bills = add_transaction_category(connection, dummy_user, "Bills")
-    household = add_item_category(connection, dummy_user, "Household")
-    pantry = add_item_category(connection, dummy_user, "Pantry")
-    link_categories(connection, groceries, snacks)
-    link_categories(connection, bills, household)
-    link_categories(connection, groceries, pantry)
-    archive_category_link(connection, groceries, pantry)
-    response = client.get(PATH, params={"transactionCategoryId": str(groceries)})
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_item_category_list_row(snacks, "Snacks")],
-        total_items=1,
-        total_pages=1,
-    )
-
-
-def test_list_matches_links_whether_or_not_either_category_is_archived(
-    client: TestClient,
-    connection: Connection,
-    groceries: UUID,
-    snacks: UUID,
-    dummy_user: UUID,
-) -> None:
-    pantry = add_item_category(connection, dummy_user, "Pantry")
-    link_categories(connection, groceries, snacks)
-    link_categories(connection, groceries, pantry)
-    archive_item_category(connection, pantry)
-    archive_transaction_category(connection, groceries)
-    response = client.get(
-        PATH, params={"transactionCategoryId": str(groceries), "archived": "all"}
-    )
-    assert response.status_code == 200
-    assert with_parsed_page_archive_times(response.json()) == expected_page(
-        [
-            expected_item_category_list_row(pantry, "Pantry", ARCHIVED_AT),
-            expected_item_category_list_row(snacks, "Snacks"),
-        ],
-        total_items=2,
-        total_pages=1,
-    )
-
-
-@pytest.mark.parametrize("reference", ["unknown", "another user's"])
-def test_list_returns_no_categories_for_a_transaction_category_the_user_lacks(
-    client: TestClient,
-    connection: Connection,
-    alice: World,
-    groceries: UUID,
-    snacks: UUID,
-    reference: str,
-    dummy_user: UUID,
-) -> None:
-    link_categories(connection, groceries, snacks)
-    transaction_category_id = invalid_transaction_category_id(
-        connection, dummy_user, alice, reference
-    )
-    response = client.get(
-        PATH,
-        params={
-            "transactionCategoryId": str(transaction_category_id),
-            "archived": "all",
-        },
-    )
-    assert response.status_code == 200
-    assert response.json() == expected_page([], total_items=0, total_pages=0)
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_list_returns_validation_problem_for_a_malformed_transaction_category_id(
-    client: TestClient,
-) -> None:
-    response = client.get(PATH, params={"transactionCategoryId": "not-an-id"})
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_parameter_validation_problem(
-        "transactionCategoryId"
-    )
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_list_returns_validation_problem_for_a_sort_other_than_name(
-    client: TestClient,
-) -> None:
-    response = client.get(PATH, params={"sort": "itemCategory"})
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_parameter_validation_problem(
-        "sort"
-    )
 
 
 # ==============
@@ -746,6 +746,65 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
     }
 
 
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_removes_the_category(
+    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
+) -> None:
+    response = client.delete(f"{PATH}/{snacks}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert categories_count(connection, dummy_user) == 0
+
+
+@pytest.mark.parametrize(
+    "archived", [pytest.param(False, id="active"), pytest.param(True, id="archived")]
+)
+def test_delete_returns_in_use_item_problem_for_a_category_an_item_uses(
+    client: TestClient,
+    connection: Connection,
+    archived: bool,
+    snacks: UUID,
+    dummy_user: UUID,
+) -> None:
+    item_id = add_item(connection, dummy_user, snacks, "Crisps", archived=archived)
+    add_size(connection, item_id, "150", "g", archived=archived)
+    response = client.delete(f"{PATH}/{snacks}")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == IN_USE_ITEM_PROBLEM
+    assert categories_count(connection, dummy_user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_another_users_category(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    response = client.delete(f"{PATH}/{alice.item_category}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+    assert categories_count(connection, alice.user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.delete(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    conflict = paths[f"{PATH}/{{itemCategoryId}}"]["delete"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }
+
+
 # =============================
 # |   Archive and unarchive   |
 # =============================
@@ -824,62 +883,3 @@ def test_archive_actions_return_not_found_problem_for_a_malformed_id(
     response = client.post(f"{PATH}/not-an-id/{action}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-
-
-# ==============
-# |   Delete   |
-# ==============
-
-
-def test_delete_removes_the_category(
-    client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
-) -> None:
-    response = client.delete(f"{PATH}/{snacks}")
-    assert response.status_code == 204
-    assert response.content == b""
-    assert categories_count(connection, dummy_user) == 0
-
-
-@pytest.mark.parametrize(
-    "archived", [pytest.param(False, id="active"), pytest.param(True, id="archived")]
-)
-def test_delete_returns_in_use_item_problem_for_a_category_an_item_uses(
-    client: TestClient,
-    connection: Connection,
-    archived: bool,
-    snacks: UUID,
-    dummy_user: UUID,
-) -> None:
-    item_id = add_item(connection, dummy_user, snacks, "Crisps", archived=archived)
-    add_size(connection, item_id, "150", "g", archived=archived)
-    response = client.delete(f"{PATH}/{snacks}")
-    problem_body = assert_problem(response, 409)
-    assert problem_body == IN_USE_ITEM_PROBLEM
-    assert categories_count(connection, dummy_user) == 1
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_delete_returns_not_found_problem_for_another_users_category(
-    client: TestClient, connection: Connection, alice: World
-) -> None:
-    response = client.delete(f"{PATH}/{alice.item_category}")
-    problem_body = assert_problem(response, 404)
-    assert problem_body == NOT_FOUND_PROBLEM
-    assert categories_count(connection, alice.user) == 1
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_delete_returns_not_found_problem_for_a_malformed_id(
-    client: TestClient,
-) -> None:
-    response = client.delete(f"{PATH}/not-an-id")
-    problem_body = assert_problem(response, 404)
-    assert problem_body == NOT_FOUND_PROBLEM
-
-
-def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
-    paths = client.get("/openapi.json").json()["paths"]
-    conflict = paths[f"{PATH}/{{itemCategoryId}}"]["delete"]["responses"]["409"]
-    assert conflict["content"] == {
-        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
-    }

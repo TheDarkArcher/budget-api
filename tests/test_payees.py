@@ -68,6 +68,45 @@ def expected_payee(
     return {"id": str(payee_id), "name": name, "archivedAt": archived_at}
 
 
+# ============
+# |   List   |
+# ============
+
+
+def test_list_returns_rows_as_whole_payees(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    supermarket = add_payee(connection, dummy_user, "Supermarket")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_payee(supermarket, "Supermarket")], total_items=1, total_pages=1
+    )
+
+
+def test_list_leaves_out_another_users_payees(
+    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
+) -> None:
+    add_payee(connection, alice.user, "Bakery")
+    supermarket = add_payee(connection, dummy_user, "Supermarket")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [expected_payee(supermarket, "Supermarket")], total_items=1, total_pages=1
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_list_returns_validation_problem_for_a_sort_other_than_name(
+    client: TestClient,
+) -> None:
+    response = client.get(PATH, params={"sort": "itemCategory"})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_parameter_validation_problem(
+        "sort"
+    )
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -181,45 +220,6 @@ def test_get_returns_not_found_problem_for_a_malformed_id(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-# ============
-# |   List   |
-# ============
-
-
-def test_list_returns_rows_as_whole_payees(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    supermarket = add_payee(connection, dummy_user, "Supermarket")
-    response = client.get(PATH)
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_payee(supermarket, "Supermarket")], total_items=1, total_pages=1
-    )
-
-
-def test_list_leaves_out_another_users_payees(
-    client: TestClient, connection: Connection, alice: World, dummy_user: UUID
-) -> None:
-    add_payee(connection, alice.user, "Bakery")
-    supermarket = add_payee(connection, dummy_user, "Supermarket")
-    response = client.get(PATH)
-    assert response.status_code == 200
-    assert response.json() == expected_page(
-        [expected_payee(supermarket, "Supermarket")], total_items=1, total_pages=1
-    )
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_list_returns_validation_problem_for_a_sort_other_than_name(
-    client: TestClient,
-) -> None:
-    response = client.get(PATH, params={"sort": "itemCategory"})
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_parameter_validation_problem(
-        "sort"
-    )
-
-
 # ==============
 # |   Update   |
 # ==============
@@ -315,6 +315,59 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
     }
 
 
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_removes_the_payee(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
+    response = client.delete(f"{PATH}/{payee_id}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert payees_count(connection, dummy_user) == 0
+
+
+def test_delete_returns_in_use_transaction_problem_for_a_payee_a_transaction_uses(
+    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
+) -> None:
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
+    add_transaction(connection, dummy_user, groceries, payee_id)
+    response = client.delete(f"{PATH}/{payee_id}")
+    problem_body = assert_problem(response, 409)
+    assert problem_body == IN_USE_TRANSACTION_PROBLEM
+    assert payees_count(connection, dummy_user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_another_users_payee(
+    client: TestClient, connection: Connection, alice: World
+) -> None:
+    response = client.delete(f"{PATH}/{alice.payee}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+    assert payees_count(connection, alice.user) == 1
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_delete_returns_not_found_problem_for_a_malformed_id(
+    client: TestClient,
+) -> None:
+    response = client.delete(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
+
+
+def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
+    operation = client.get("/openapi.json").json()["paths"][f"{PATH}/{{payeeId}}"]
+    conflict = operation["delete"]["responses"]["409"]
+    assert conflict["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+    }
+
+
 # =============================
 # |   Archive and unarchive   |
 # =============================
@@ -378,56 +431,3 @@ def test_archive_actions_return_not_found_problem_for_a_malformed_id(
     response = client.post(f"{PATH}/not-an-id/{action}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-
-
-# ==============
-# |   Delete   |
-# ==============
-
-
-def test_delete_removes_the_payee(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    payee_id = add_payee(connection, dummy_user, "Corner Store")
-    response = client.delete(f"{PATH}/{payee_id}")
-    assert response.status_code == 204
-    assert response.content == b""
-    assert payees_count(connection, dummy_user) == 0
-
-
-def test_delete_returns_in_use_transaction_problem_for_a_payee_a_transaction_uses(
-    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
-) -> None:
-    payee_id = add_payee(connection, dummy_user, "Corner Store")
-    add_transaction(connection, dummy_user, groceries, payee_id)
-    response = client.delete(f"{PATH}/{payee_id}")
-    problem_body = assert_problem(response, 409)
-    assert problem_body == IN_USE_TRANSACTION_PROBLEM
-    assert payees_count(connection, dummy_user) == 1
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_delete_returns_not_found_problem_for_another_users_payee(
-    client: TestClient, connection: Connection, alice: World
-) -> None:
-    response = client.delete(f"{PATH}/{alice.payee}")
-    problem_body = assert_problem(response, 404)
-    assert problem_body == NOT_FOUND_PROBLEM
-    assert payees_count(connection, alice.user) == 1
-
-
-@pytest.mark.usefixtures("dummy_user")
-def test_delete_returns_not_found_problem_for_a_malformed_id(
-    client: TestClient,
-) -> None:
-    response = client.delete(f"{PATH}/not-an-id")
-    problem_body = assert_problem(response, 404)
-    assert problem_body == NOT_FOUND_PROBLEM
-
-
-def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
-    operation = client.get("/openapi.json").json()["paths"][f"{PATH}/{{payeeId}}"]
-    conflict = operation["delete"]["responses"]["409"]
-    assert conflict["content"] == {
-        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
-    }

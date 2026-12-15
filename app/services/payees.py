@@ -21,6 +21,24 @@ class PayeeNameConflictError(NameConflictError):
         self.existing = existing
 
 
+def list_payees(
+    payee_repo: PayeeRepository,
+    user_id: UUID,
+    criteria: LookupResourceCriteria[NameSort],
+) -> RecordPage[Payee]:
+    """List one page of a user's payees.
+
+    Args:
+        payee_repo: The repository to list the payees from.
+        user_id: The id of the user who owns the payees.
+        criteria: Which of the payees to list, and which page of them.
+
+    Returns:
+        The payees on the page, and how many match in all.
+    """
+    return payee_repo.list(user_id, criteria)
+
+
 def create_payee(payee_repo: PayeeRepository, user_id: UUID, name: str) -> Payee:
     """Create an active payee for a user.
 
@@ -63,24 +81,6 @@ def get_payee(payee_repo: PayeeRepository, user_id: UUID, payee_id: UUID) -> Pay
     return payee
 
 
-def list_payees(
-    payee_repo: PayeeRepository,
-    user_id: UUID,
-    criteria: LookupResourceCriteria[NameSort],
-) -> RecordPage[Payee]:
-    """List one page of a user's payees.
-
-    Args:
-        payee_repo: The repository to list the payees from.
-        user_id: The id of the user who owns the payees.
-        criteria: Which of the payees to list, and which page of them.
-
-    Returns:
-        The payees on the page, and how many match in all.
-    """
-    return payee_repo.list(user_id, criteria)
-
-
 def update_payee(
     payee_repo: PayeeRepository, user_id: UUID, payee_id: UUID, name: str
 ) -> Payee:
@@ -112,6 +112,23 @@ def update_payee(
     if updated is None:
         raise NotFoundError
     return updated
+
+
+def delete_payee(payee_repo: PayeeRepository, user_id: UUID, payee_id: UUID) -> None:
+    """Delete one of a user's payees, archived or not.
+
+    Args:
+        payee_repo: The repository the payee is stored in.
+        user_id: The id of the user who owns the payee.
+        payee_id: The id of the payee to delete.
+
+    Raises:
+        NotFoundError: If the user has no payee with that id, which includes
+            another user's payee.
+        InUseError: If a transaction uses the payee.
+    """
+    if not payee_repo.delete(user_id, payee_id):
+        raise NotFoundError
 
 
 def archive_payee(payee_repo: PayeeRepository, user_id: UUID, payee_id: UUID) -> Payee:
@@ -154,23 +171,6 @@ def unarchive_payee(
     unarchived = payee_repo.unarchive(user_id, payee_id)
     # The repository unarchives only an archived payee, so any other is looked up.
     return unarchived or get_payee(payee_repo, user_id, payee_id)
-
-
-def delete_payee(payee_repo: PayeeRepository, user_id: UUID, payee_id: UUID) -> None:
-    """Delete one of a user's payees, archived or not.
-
-    Args:
-        payee_repo: The repository the payee is stored in.
-        user_id: The id of the user who owns the payee.
-        payee_id: The id of the payee to delete.
-
-    Raises:
-        NotFoundError: If the user has no payee with that id, which includes
-            another user's payee.
-        InUseError: If a transaction uses the payee.
-    """
-    if not payee_repo.delete(user_id, payee_id):
-        raise NotFoundError
 
 
 def _name_conflict(

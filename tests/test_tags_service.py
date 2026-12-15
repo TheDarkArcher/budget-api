@@ -42,6 +42,19 @@ CRITERIA = LookupResourceCriteria(
 )
 
 
+# ============
+# |   List   |
+# ============
+
+
+def test_list_tags_returns_the_repositorys_page_for_the_users_criteria(
+    fake_tag_repo: FakeTagRepository,
+) -> None:
+    tag = fake_tag_repo.create(USER_ID, "Dairy")
+    assert list_tags(fake_tag_repo, USER_ID, CRITERIA) == RecordPage([tag], 1)
+    assert fake_tag_repo.list_criteria == CRITERIA
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -79,19 +92,6 @@ def test_get_tag_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         get_tag(fake_tag_repo, USER_ID, UNKNOWN_ID)
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_tags_returns_the_repositorys_page_for_the_users_criteria(
-    fake_tag_repo: FakeTagRepository,
-) -> None:
-    tag = fake_tag_repo.create(USER_ID, "Dairy")
-    assert list_tags(fake_tag_repo, USER_ID, CRITERIA) == RecordPage([tag], 1)
-    assert fake_tag_repo.list_criteria == CRITERIA
 
 
 # ==============

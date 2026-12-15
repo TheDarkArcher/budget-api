@@ -115,6 +115,23 @@ def archived_smoothie(fake_database: FakeDatabase, beverages: ItemCategory) -> I
     return item
 
 
+# ============
+# |   List   |
+# ============
+
+
+def test_list_items_returns_the_repositorys_page_for_the_criteria(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    beverages: ItemCategory,
+) -> None:
+    item = fake_database.add_item(beverages, "Smoothie")
+    assert list_items(fake_item_repo, USER_ID, CRITERIA) == RecordPage(
+        [ItemWithCategory(item, expected_item_category_reference(beverages))], 1
+    )
+    assert fake_item_repo.list_criteria == CRITERIA
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -320,23 +337,6 @@ def test_get_item_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         get_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_items_returns_the_repositorys_page_for_the_criteria(
-    fake_database: FakeDatabase,
-    fake_item_repo: FakeItemRepository,
-    beverages: ItemCategory,
-) -> None:
-    item = fake_database.add_item(beverages, "Smoothie")
-    assert list_items(fake_item_repo, USER_ID, CRITERIA) == RecordPage(
-        [ItemWithCategory(item, expected_item_category_reference(beverages))], 1
-    )
-    assert fake_item_repo.list_criteria == CRITERIA
 
 
 # ==============
@@ -572,6 +572,25 @@ def test_update_item_raises_not_found_for_an_unknown_id(
         )
 
 
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_item_removes_the_users_item(
+    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository, smoothie: Item
+) -> None:
+    delete_item(fake_item_repo, USER_ID, smoothie.id)
+    assert fake_database.items == {}
+
+
+def test_delete_item_raises_not_found_for_an_unknown_id(
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    with pytest.raises(NotFoundError):
+        delete_item(fake_item_repo, USER_ID, UNKNOWN_ID)
+
+
 # =============================
 # |   Archive and unarchive   |
 # =============================
@@ -706,25 +725,6 @@ def test_unarchive_item_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
-
-
-# ==============
-# |   Delete   |
-# ==============
-
-
-def test_delete_item_removes_the_users_item(
-    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository, smoothie: Item
-) -> None:
-    delete_item(fake_item_repo, USER_ID, smoothie.id)
-    assert fake_database.items == {}
-
-
-def test_delete_item_raises_not_found_for_an_unknown_id(
-    fake_item_repo: FakeItemRepository,
-) -> None:
-    with pytest.raises(NotFoundError):
-        delete_item(fake_item_repo, USER_ID, UNKNOWN_ID)
 
 
 # ==================
