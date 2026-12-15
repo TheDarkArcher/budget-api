@@ -64,6 +64,21 @@ def shopping(fake_database: FakeDatabase) -> TransactionCategory:
     return fake_database.add_transaction_category("Shopping")
 
 
+# ============
+# |   List   |
+# ============
+
+
+def test_list_item_categories_returns_the_repositorys_page_for_the_criteria(
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    category = fake_item_category_repo.create(USER_ID, "Snacks")
+    assert list_item_categories(
+        fake_item_category_repo, USER_ID, CRITERIA
+    ) == RecordPage([category], 1)
+    assert fake_item_category_repo.list_criteria == CRITERIA
+
+
 # ==============
 # |   Create   |
 # ==============
@@ -186,21 +201,6 @@ def test_get_item_category_raises_not_found_for_an_unknown_id(
 ) -> None:
     with pytest.raises(NotFoundError):
         get_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_item_categories_returns_the_repositorys_page_for_the_criteria(
-    fake_item_category_repo: FakeItemCategoryRepository,
-) -> None:
-    category = fake_item_category_repo.create(USER_ID, "Snacks")
-    assert list_item_categories(
-        fake_item_category_repo, USER_ID, CRITERIA
-    ) == RecordPage([category], 1)
-    assert fake_item_category_repo.list_criteria == CRITERIA
 
 
 # ==============
@@ -363,6 +363,27 @@ def test_update_item_category_raises_not_found_for_an_unknown_id(
         )
 
 
+# ==============
+# |   Delete   |
+# ==============
+
+
+def test_delete_item_category_removes_the_users_category(
+    fake_database: FakeDatabase,
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    category = fake_database.add_item_category("Snacks")
+    delete_item_category(fake_item_category_repo, USER_ID, category.id)
+    assert fake_database.item_categories == {}
+
+
+def test_delete_item_category_raises_not_found_for_an_unknown_id(
+    fake_item_category_repo: FakeItemCategoryRepository,
+) -> None:
+    with pytest.raises(NotFoundError):
+        delete_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)
+
+
 # =============================
 # |   Archive and unarchive   |
 # =============================
@@ -502,24 +523,3 @@ def test_unarchive_item_category_raises_not_found_for_an_unknown_id(
         unarchive_item_category(
             fake_item_category_repo, fake_item_repo, USER_ID, UNKNOWN_ID
         )
-
-
-# ==============
-# |   Delete   |
-# ==============
-
-
-def test_delete_item_category_removes_the_users_category(
-    fake_database: FakeDatabase,
-    fake_item_category_repo: FakeItemCategoryRepository,
-) -> None:
-    category = fake_database.add_item_category("Snacks")
-    delete_item_category(fake_item_category_repo, USER_ID, category.id)
-    assert fake_database.item_categories == {}
-
-
-def test_delete_item_category_raises_not_found_for_an_unknown_id(
-    fake_item_category_repo: FakeItemCategoryRepository,
-) -> None:
-    with pytest.raises(NotFoundError):
-        delete_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)

@@ -58,4 +58,4 @@ Split a module whose tests fall into more than one group into sections. A module
 - Put two blank lines before and after a banner, or one before it when it follows the imports.
 - A `Probe …` section comes first when the module has probe routes. It holds the module's constants, probe models and probe routes; the order above applies within each section.
 - A `Helpers and fixtures` section follows. When the module has no `Probe …` section, it also holds the constants.
-- Each group of tests then has its own section.
+- Each group of tests then has its own section. Order these sections to follow the code the module tests: the endpoints of an API module, the functions of a service module or the methods of a repository class. A section that covers several of them goes where the first one falls. A module that tests no single code module orders its sections as reads best.

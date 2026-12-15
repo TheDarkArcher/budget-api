@@ -37,6 +37,24 @@ class ItemCategoryNameConflictError(NameConflictError):
         self.existing = existing
 
 
+def list_item_categories(
+    item_category_repo: ItemCategoryRepository,
+    user_id: UUID,
+    criteria: ItemCategoryCriteria,
+) -> RecordPage[ItemCategory]:
+    """List one page of a user's item categories.
+
+    Args:
+        item_category_repo: The repository to list the categories from.
+        user_id: The id of the user who owns the categories.
+        criteria: Which of the categories to list, and which page of them.
+
+    Returns:
+        The categories on the page, and how many match in all.
+    """
+    return item_category_repo.list(user_id, criteria)
+
+
 def create_item_category(
     item_category_repo: ItemCategoryRepository,
     transaction_category_repo: TransactionCategoryRepository,
@@ -103,24 +121,6 @@ def get_item_category(
     return _with_links(item_category_repo, user_id, category)
 
 
-def list_item_categories(
-    item_category_repo: ItemCategoryRepository,
-    user_id: UUID,
-    criteria: ItemCategoryCriteria,
-) -> RecordPage[ItemCategory]:
-    """List one page of a user's item categories.
-
-    Args:
-        item_category_repo: The repository to list the categories from.
-        user_id: The id of the user who owns the categories.
-        criteria: Which of the categories to list, and which page of them.
-
-    Returns:
-        The categories on the page, and how many match in all.
-    """
-    return item_category_repo.list(user_id, criteria)
-
-
 def update_item_category(
     item_category_repo: ItemCategoryRepository,
     transaction_category_repo: TransactionCategoryRepository,
@@ -178,6 +178,27 @@ def update_item_category(
         user_id, category_id, transaction_category_ids
     )
     return _with_links(item_category_repo, user_id, updated)
+
+
+def delete_item_category(
+    item_category_repo: ItemCategoryRepository, user_id: UUID, category_id: UUID
+) -> None:
+    """Delete one of a user's item categories, archived or not.
+
+    Its transaction category links are deleted with it.
+
+    Args:
+        item_category_repo: The repository the category is stored in.
+        user_id: The id of the user who owns the category.
+        category_id: The id of the category to delete.
+
+    Raises:
+        NotFoundError: If the user has no category with that id, which
+            includes another user's category.
+        InUseError: If an item uses the category, archived or not.
+    """
+    if not item_category_repo.delete(user_id, category_id):
+        raise NotFoundError
 
 
 def archive_item_category(
@@ -247,27 +268,6 @@ def unarchive_item_category(
     category, archived_at = unarchived
     item_repo.unarchive_in_category(user_id, category_id, archived_at)
     return _with_links(item_category_repo, user_id, category)
-
-
-def delete_item_category(
-    item_category_repo: ItemCategoryRepository, user_id: UUID, category_id: UUID
-) -> None:
-    """Delete one of a user's item categories, archived or not.
-
-    Its transaction category links are deleted with it.
-
-    Args:
-        item_category_repo: The repository the category is stored in.
-        user_id: The id of the user who owns the category.
-        category_id: The id of the category to delete.
-
-    Raises:
-        NotFoundError: If the user has no category with that id, which
-            includes another user's category.
-        InUseError: If an item uses the category, archived or not.
-    """
-    if not item_category_repo.delete(user_id, category_id):
-        raise NotFoundError
 
 
 def _with_links(
