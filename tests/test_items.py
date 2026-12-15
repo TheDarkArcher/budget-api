@@ -600,29 +600,6 @@ def test_get_returns_the_item_with_its_category_and_sizes(
     )
 
 
-def test_get_returns_the_items_tags_ordered_by_name_ignoring_case(
-    client: TestClient,
-    connection: Connection,
-    drinks: UUID,
-    milk: UUID,
-    dummy_user: UUID,
-) -> None:
-    size_id = add_size(connection, milk, "2", "L")
-    dairy = add_tag(connection, dummy_user, "dairy")
-    basics = add_tag(connection, dummy_user, "Basics")
-    tag_item(connection, milk, dairy)
-    tag_item(connection, milk, basics)
-    response = client.get(f"{PATH}/{milk}")
-    assert response.status_code == 200
-    assert response.json() == expected_item(
-        milk,
-        "Milk",
-        expected_reference(drinks, "Drinks"),
-        [expected_size(size_id, "2", "L")],
-        tags=(expected_tag(basics, "Basics"), expected_tag(dairy, "dairy")),
-    )
-
-
 def test_get_leaves_out_archived_sizes(
     client: TestClient, connection: Connection, drinks: UUID, milk: UUID
 ) -> None:
@@ -706,43 +683,25 @@ def test_list_leaves_out_another_users_items(
     )
 
 
-@pytest.mark.parametrize(
-    ("order", "expected_names"),
-    [
-        pytest.param("asc", ["Milk", "rice", "Zest"], id="asc"),
-        pytest.param("desc", ["Zest", "rice", "Milk"], id="desc"),
-    ],
-)
-def test_list_can_sort_by_item_category_then_item_name_ignoring_case(
-    client: TestClient,
-    connection: Connection,
-    dummy_user: UUID,
-    order: str,
-    expected_names: list[str],
+def test_list_accepts_a_sort_by_item_category(
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     pantry = add_item_category(connection, dummy_user, "Pantry")
     dairy = add_item_category(connection, dummy_user, "dairy")
-    expected_rows_by_name = {
-        "Zest": expected_item_list_row(
-            add_item(connection, dummy_user, pantry, "Zest"),
-            "Zest",
-            expected_reference(pantry, "Pantry"),
-        ),
-        "rice": expected_item_list_row(
-            add_item(connection, dummy_user, pantry, "rice"),
-            "rice",
-            expected_reference(pantry, "Pantry"),
-        ),
-        "Milk": expected_item_list_row(
-            add_item(connection, dummy_user, dairy, "Milk"),
-            "Milk",
-            expected_reference(dairy, "dairy"),
-        ),
-    }
-    response = client.get(PATH, params={"sort": "itemCategory", "order": order})
+    zest = add_item(connection, dummy_user, pantry, "Zest")
+    apple = add_item(connection, dummy_user, pantry, "apple")
+    milk = add_item(connection, dummy_user, dairy, "Milk")
+    response = client.get(PATH, params={"sort": "itemCategory"})
     assert response.status_code == 200
+    dairy_reference = expected_reference(dairy, "dairy")
+    pantry_reference = expected_reference(pantry, "Pantry")
+    # Sorted by name alone, apple would come first.
     assert response.json() == expected_page(
-        [expected_rows_by_name[name] for name in expected_names],
+        [
+            expected_item_list_row(milk, "Milk", dairy_reference),
+            expected_item_list_row(apple, "apple", pantry_reference),
+            expected_item_list_row(zest, "Zest", pantry_reference),
+        ],
         total_items=3,
         total_pages=1,
     )

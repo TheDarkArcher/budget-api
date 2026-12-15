@@ -30,8 +30,18 @@ from sql import rows, transaction_time, wait_until_blocked
 from sqlalchemy import Connection, Engine, tstring
 
 from app.core.errors import InvalidReferenceError
-from app.domain.items import ItemSize, Size, SizeUnit
-from app.domain.lists import ArchivedFilter
+from app.domain.items import (
+    Item,
+    ItemCriteria,
+    ItemSize,
+    ItemSort,
+    ItemWithCategory,
+    Size,
+    SizeUnit,
+)
+from app.domain.lists import ArchivedFilter, RecordPage, SortOrder
+from app.domain.references import Reference
+from app.domain.tags import Tag
 from app.repositories.item_categories import SQLItemCategoryRepository
 from app.repositories.items import SQLItemRepository
 from app.services import item_categories, items
@@ -413,6 +423,77 @@ def test_list_sizes_are_ordered_by_unit_then_value(
         ItemSize(half_litre, Decimal(500), SizeUnit.ML, ARCHIVED_AT),
         ItemSize(two_litres, Decimal(2), SizeUnit.L, None),
         ItemSize(ten_litres, Decimal(10), SizeUnit.L, ARCHIVED_AT),
+    )
+
+
+# =================
+# |   Linked tags   |
+# =================
+
+
+def test_linked_tags_are_ordered_by_name_ignoring_case(
+    connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
+) -> None:
+    dairy = add_tag(connection, dummy_user, "dairy")
+    basics = add_tag(connection, dummy_user, "Basics")
+    tag_item(connection, milk, dairy)
+    tag_item(connection, milk, basics)
+    assert item_repo.linked_tags(dummy_user, milk) == (
+        Tag(basics, "Basics"),
+        Tag(dairy, "dairy"),
+    )
+
+
+# ==========
+# |   List   |
+# ==========
+
+
+@pytest.mark.parametrize(
+    ("order", "expected_names"),
+    [
+        pytest.param(SortOrder.ASC, ["Milk", "apple", "Zest"], id="asc"),
+        pytest.param(SortOrder.DESC, ["Zest", "apple", "Milk"], id="desc"),
+    ],
+)
+def test_list_sorted_by_item_category_orders_by_category_then_item_name_ignoring_case(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    order: SortOrder,
+    expected_names: list[str],
+    dummy_user: UUID,
+) -> None:
+    pantry = add_item_category(connection, dummy_user, "Pantry")
+    dairy = add_item_category(connection, dummy_user, "dairy")
+    expected_rows_by_name = {
+        name: ItemWithCategory(
+            item=Item(
+                id=add_item(connection, dummy_user, category, name),
+                name=name,
+                item_category_id=category,
+                archived_at=None,
+            ),
+            item_category=Reference(id=category, name=category_name, archived_at=None),
+        )
+        for name, category, category_name in [
+            ("Zest", pantry, "Pantry"),
+            ("apple", pantry, "Pantry"),
+            ("Milk", dairy, "dairy"),
+        ]
+    }
+    criteria = ItemCriteria(
+        q="",
+        archived=ArchivedFilter.FALSE,
+        sort=ItemSort.ITEM_CATEGORY,
+        order=order,
+        page=1,
+        page_size=10,
+        item_category_id=None,
+        tag_ids=frozenset(),
+        transaction_category_id=None,
+    )
+    assert item_repo.list(dummy_user, criteria) == RecordPage(
+        [expected_rows_by_name[name] for name in expected_names], 3
     )
 
 
