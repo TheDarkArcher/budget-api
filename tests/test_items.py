@@ -638,13 +638,15 @@ def test_get_returns_not_found_problem_for_another_users_item(
     client: TestClient, alice: World
 ) -> None:
     response = client.get(f"{PATH}/{alice.item}")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_get_returns_not_found_problem_for_a_malformed_id(client: TestClient) -> None:
-    response = client.get(f"{PATH}/not-a-uuid")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    response = client.get(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 # ============
@@ -915,7 +917,7 @@ def test_list_returns_no_items_for_a_filter_id_the_user_lacks(
 def test_list_returns_validation_problem_for_a_malformed_filter_id(
     client: TestClient, parameter: str
 ) -> None:
-    response = client.get(PATH, params={parameter: "not-a-uuid"})
+    response = client.get(PATH, params={parameter: "not-an-id"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_parameter_validation_problem(
         parameter
@@ -1228,7 +1230,8 @@ def test_update_returns_not_found_problem_for_another_users_item(
         alice.item,
         {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES},
     )
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 def test_update_returns_not_found_problem_for_a_malformed_id(
@@ -1236,10 +1239,11 @@ def test_update_returns_not_found_problem_for_a_malformed_id(
 ) -> None:
     response = put_item(
         client,
-        "not-a-uuid",
+        "not-an-id",
         {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES},
     )
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 def test_update_documents_its_conflict_problems(client: TestClient) -> None:
@@ -1330,7 +1334,8 @@ def test_archive_actions_return_not_found_problem_for_another_users_item(
     client: TestClient, alice: World, action: str
 ) -> None:
     response = client.post(f"{PATH}/{alice.item}/{action}")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -1338,8 +1343,9 @@ def test_archive_actions_return_not_found_problem_for_another_users_item(
 def test_archive_actions_return_not_found_problem_for_a_malformed_id(
     client: TestClient, action: str
 ) -> None:
-    response = client.post(f"{PATH}/not-a-uuid/{action}")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    response = client.post(f"{PATH}/not-an-id/{action}")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 def test_unarchive_documents_its_parent_archived_problem(client: TestClient) -> None:
@@ -1473,7 +1479,8 @@ def test_list_sizes_returns_not_found_problem_for_another_users_item(
     client: TestClient, alice: World
 ) -> None:
     response = client.get(f"{PATH}/{alice.item}/sizes")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -1481,4 +1488,5 @@ def test_list_sizes_returns_not_found_problem_for_a_malformed_id(
     client: TestClient,
 ) -> None:
     response = client.get(f"{PATH}/not-an-id/sizes")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM

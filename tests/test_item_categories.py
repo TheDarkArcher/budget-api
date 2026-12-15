@@ -333,13 +333,15 @@ def test_get_returns_not_found_problem_for_another_users_category(
     client: TestClient, alice: World
 ) -> None:
     response = client.get(f"{PATH}/{alice.item_category}")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_get_returns_not_found_problem_for_a_malformed_id(client: TestClient) -> None:
-    response = client.get(f"{PATH}/not-a-uuid")
-    assert assert_problem(response, 404) == NOT_FOUND_PROBLEM
+    response = client.get(f"{PATH}/not-an-id")
+    problem_body = assert_problem(response, 404)
+    assert problem_body == NOT_FOUND_PROBLEM
 
 
 # ============
@@ -451,7 +453,7 @@ def test_list_returns_no_categories_for_a_transaction_category_the_user_lacks(
 def test_list_returns_validation_problem_for_a_malformed_transaction_category_id(
     client: TestClient,
 ) -> None:
-    response = client.get(PATH, params={"transactionCategoryId": "not-a-uuid"})
+    response = client.get(PATH, params={"transactionCategoryId": "not-an-id"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_parameter_validation_problem(
         "transactionCategoryId"
