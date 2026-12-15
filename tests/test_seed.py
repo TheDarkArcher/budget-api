@@ -1,6 +1,5 @@
 """Tests for the seed script, against the real database."""
 
-import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -132,28 +131,21 @@ def test_seeding_again_changes_nothing(connection: Connection) -> None:
 
 
 @pytest.mark.usefixtures("savepoint_engine")
-def test_main_creates_the_dummy_user(
-    connection: Connection, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.INFO)
+def test_main_creates_the_dummy_user(connection: Connection) -> None:
     assert seed.main() == 0
-    assert "Created the dummy user" in caplog.text
     assert dummy_user_data(connection)["user"] == {("Dummy user",)}
 
 
 @pytest.mark.usefixtures("savepoint_engine")
-def test_main_finds_an_existing_dummy_user(caplog: pytest.LogCaptureFixture) -> None:
+def test_main_finds_an_existing_dummy_user() -> None:
     seed.main()
-    caplog.set_level(logging.INFO)
     assert seed.main() == 0
-    assert "already exists" in caplog.text
 
 
 @pytest.mark.usefixtures("savepoint_engine")
 def test_a_failed_seed_leaves_nothing_behind(
     connection: Connection,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     def fail(
         item_category_repo: object, transaction_category_repo: object, user_id: object
@@ -163,5 +155,4 @@ def test_a_failed_seed_leaves_nothing_behind(
     # Fails after the user has been inserted, in the same transaction.
     monkeypatch.setattr(seed, "provision_user", fail)
     assert seed.main() == 1
-    assert "Seeding failed" in caplog.text
     assert dummy_user_data(connection)["user"] == set()

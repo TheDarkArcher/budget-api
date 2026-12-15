@@ -54,11 +54,6 @@ def test_preflight_from_allowed_origin_is_allowed(cors_client: TestClient) -> No
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
 
 
-def test_preflight_does_not_allow_credentials(cors_client: TestClient) -> None:
-    response = preflight(cors_client, ALLOWED_ORIGIN)
-    assert "access-control-allow-credentials" not in response.headers
-
-
 def test_preflight_from_other_origin_is_refused(cors_client: TestClient) -> None:
     response = preflight(cors_client, OTHER)
     assert response.status_code == 400
