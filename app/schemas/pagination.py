@@ -37,6 +37,7 @@ class LookupResourceParameters[Sort: StrEnum = NameSort](PageParameters):
         AfterValidator(reject_nul),
     ] = Field(
         default="",
+        title="Search",
         description="Lists only records whose name contains this text, ignoring"
         " case. Surrounding whitespace is trimmed, and blank text is ignored."
         " At most 100 characters after trimming, and no NUL character.",

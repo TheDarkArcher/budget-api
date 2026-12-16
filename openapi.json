@@ -75,9 +75,9 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "title": "Page",
               "description": "The page number, starting at 1.",
-              "default": 1,
-              "title": "Page"
+              "default": 1
             },
             "description": "The page number, starting at 1."
           },
@@ -89,9 +89,9 @@
               "type": "integer",
               "maximum": 200,
               "minimum": 1,
+              "title": "Page Size",
               "description": "The most records a page can hold.",
-              "default": 25,
-              "title": "Pagesize"
+              "default": 25
             },
             "description": "The most records a page can hold."
           },
@@ -102,9 +102,9 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
+              "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
-              "default": "",
-              "title": "Q"
+              "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
           },
@@ -114,6 +114,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/NameSort",
+              "title": "Sort",
               "description": "What to sort the list by.",
               "default": "name"
             },
@@ -125,6 +126,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SortOrder",
+              "title": "Order",
               "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction.",
               "default": "asc"
             },
@@ -136,6 +138,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ArchivedFilter",
+              "title": "Archived",
               "description": "Whether to list active records (`false`), archived records (`true`) or both (`all`).",
               "default": "false"
             },
@@ -146,10 +149,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "title": "Transaction Category Id",
               "description": "Lists only categories linked to this transaction category, including links that don't apply while either category is archived. An id the current user has no transaction category with lists nothing.",
               "type": "string",
-              "format": "uuid",
-              "title": "Transactioncategoryid"
+              "format": "uuid"
             },
             "description": "Lists only categories linked to this transaction category, including links that don't apply while either category is archived. An id the current user has no transaction category with lists nothing."
           }
@@ -203,7 +206,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "title": "Idempotency-Key"
+              "title": "Idempotency Key"
             },
             "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
           }
@@ -304,7 +307,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemcategoryid"
+              "title": "Item Category Id"
             }
           }
         ],
@@ -356,7 +359,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemcategoryid"
+              "title": "Item Category Id"
             }
           }
         ],
@@ -466,7 +469,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemcategoryid"
+              "title": "Item Category Id"
             }
           }
         ],
@@ -523,7 +526,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemcategoryid"
+              "title": "Item Category Id"
             }
           }
         ],
@@ -577,7 +580,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemcategoryid"
+              "title": "Item Category Id"
             }
           }
         ],
@@ -631,9 +634,9 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "title": "Page",
               "description": "The page number, starting at 1.",
-              "default": 1,
-              "title": "Page"
+              "default": 1
             },
             "description": "The page number, starting at 1."
           },
@@ -645,9 +648,9 @@
               "type": "integer",
               "maximum": 200,
               "minimum": 1,
+              "title": "Page Size",
               "description": "The most records a page can hold.",
-              "default": 25,
-              "title": "Pagesize"
+              "default": 25
             },
             "description": "The most records a page can hold."
           },
@@ -658,9 +661,9 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
+              "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
-              "default": "",
-              "title": "Q"
+              "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
           },
@@ -670,6 +673,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ItemSort",
+              "title": "Sort",
               "description": "What to sort the list by.",
               "default": "name"
             },
@@ -681,6 +685,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SortOrder",
+              "title": "Order",
               "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction.",
               "default": "asc"
             },
@@ -692,6 +697,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ArchivedFilter",
+              "title": "Archived",
               "description": "Whether to list active records (`false`), archived records (`true`) or both (`all`).",
               "default": "false"
             },
@@ -702,10 +708,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "title": "Item Category Id",
               "description": "Lists only items in this item category. An id the current user has no item category with lists nothing.",
               "type": "string",
-              "format": "uuid",
-              "title": "Itemcategoryid"
+              "format": "uuid"
             },
             "description": "Lists only items in this item category. An id the current user has no item category with lists nothing."
           },
@@ -719,9 +725,9 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "title": "Tag Id",
               "description": "Lists only items with any one of these tags. Repeat the parameter for each tag. An id the current user has no tag with matches no items.",
-              "default": [],
-              "title": "Tagid"
+              "default": []
             },
             "description": "Lists only items with any one of these tags. Repeat the parameter for each tag. An id the current user has no tag with matches no items."
           },
@@ -730,10 +736,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "title": "Transaction Category Id",
               "description": "Lists only items whose item category is linked to this transaction category, including links that don't apply while either category is archived. An id the current user has no transaction category with lists nothing.",
               "type": "string",
-              "format": "uuid",
-              "title": "Transactioncategoryid"
+              "format": "uuid"
             },
             "description": "Lists only items whose item category is linked to this transaction category, including links that don't apply while either category is archived. An id the current user has no transaction category with lists nothing."
           }
@@ -787,7 +793,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "title": "Idempotency-Key"
+              "title": "Idempotency Key"
             },
             "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
           }
@@ -888,7 +894,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemid"
+              "title": "Item Id"
             }
           }
         ],
@@ -940,7 +946,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemid"
+              "title": "Item Id"
             }
           }
         ],
@@ -1050,7 +1056,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemid"
+              "title": "Item Id"
             }
           }
         ],
@@ -1107,7 +1113,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemid"
+              "title": "Item Id"
             }
           }
         ],
@@ -1161,7 +1167,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemid"
+              "title": "Item Id"
             }
           }
         ],
@@ -1225,7 +1231,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Itemid"
+              "title": "Item Id"
             }
           },
           {
@@ -1234,6 +1240,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ArchivedFilter",
+              "title": "Archived",
               "description": "Whether to list active sizes (`false`), archived sizes (`true`) or both (`all`).",
               "default": "false"
             },
@@ -1300,9 +1307,9 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "title": "Page",
               "description": "The page number, starting at 1.",
-              "default": 1,
-              "title": "Page"
+              "default": 1
             },
             "description": "The page number, starting at 1."
           },
@@ -1314,9 +1321,9 @@
               "type": "integer",
               "maximum": 200,
               "minimum": 1,
+              "title": "Page Size",
               "description": "The most records a page can hold.",
-              "default": 25,
-              "title": "Pagesize"
+              "default": 25
             },
             "description": "The most records a page can hold."
           },
@@ -1327,9 +1334,9 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
+              "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
-              "default": "",
-              "title": "Q"
+              "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
           },
@@ -1339,6 +1346,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/NameSort",
+              "title": "Sort",
               "description": "What to sort the list by.",
               "default": "name"
             },
@@ -1350,6 +1358,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SortOrder",
+              "title": "Order",
               "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction.",
               "default": "asc"
             },
@@ -1361,6 +1370,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ArchivedFilter",
+              "title": "Archived",
               "description": "Whether to list active records (`false`), archived records (`true`) or both (`all`).",
               "default": "false"
             },
@@ -1416,7 +1426,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "title": "Idempotency-Key"
+              "title": "Idempotency Key"
             },
             "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
           }
@@ -1513,7 +1523,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Payeeid"
+              "title": "Payee Id"
             }
           }
         ],
@@ -1565,7 +1575,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Payeeid"
+              "title": "Payee Id"
             }
           }
         ],
@@ -1661,7 +1671,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Payeeid"
+              "title": "Payee Id"
             }
           }
         ],
@@ -1718,7 +1728,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Payeeid"
+              "title": "Payee Id"
             }
           }
         ],
@@ -1772,7 +1782,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Payeeid"
+              "title": "Payee Id"
             }
           }
         ],
@@ -1826,9 +1836,9 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "title": "Page",
               "description": "The page number, starting at 1.",
-              "default": 1,
-              "title": "Page"
+              "default": 1
             },
             "description": "The page number, starting at 1."
           },
@@ -1840,9 +1850,9 @@
               "type": "integer",
               "maximum": 200,
               "minimum": 1,
+              "title": "Page Size",
               "description": "The most records a page can hold.",
-              "default": 25,
-              "title": "Pagesize"
+              "default": 25
             },
             "description": "The most records a page can hold."
           },
@@ -1853,9 +1863,9 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
+              "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
-              "default": "",
-              "title": "Q"
+              "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
           },
@@ -1865,6 +1875,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/NameSort",
+              "title": "Sort",
               "description": "What to sort the list by.",
               "default": "name"
             },
@@ -1876,6 +1887,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SortOrder",
+              "title": "Order",
               "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction.",
               "default": "asc"
             },
@@ -1931,7 +1943,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "title": "Idempotency-Key"
+              "title": "Idempotency Key"
             },
             "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
           }
@@ -2028,7 +2040,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Tagid"
+              "title": "Tag Id"
             }
           }
         ],
@@ -2080,7 +2092,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Tagid"
+              "title": "Tag Id"
             }
           }
         ],
@@ -2162,7 +2174,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Tagid"
+              "title": "Tag Id"
             }
           }
         ],
@@ -2209,9 +2221,9 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "title": "Page",
               "description": "The page number, starting at 1.",
-              "default": 1,
-              "title": "Page"
+              "default": 1
             },
             "description": "The page number, starting at 1."
           },
@@ -2223,9 +2235,9 @@
               "type": "integer",
               "maximum": 200,
               "minimum": 1,
+              "title": "Page Size",
               "description": "The most records a page can hold.",
-              "default": 25,
-              "title": "Pagesize"
+              "default": 25
             },
             "description": "The most records a page can hold."
           },
@@ -2236,9 +2248,9 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
+              "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
-              "default": "",
-              "title": "Q"
+              "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
           },
@@ -2248,6 +2260,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/NameSort",
+              "title": "Sort",
               "description": "What to sort the list by.",
               "default": "name"
             },
@@ -2259,6 +2272,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SortOrder",
+              "title": "Order",
               "description": "The direction to sort in. Records that sort equally are ordered by id, in the same direction.",
               "default": "asc"
             },
@@ -2270,6 +2284,7 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ArchivedFilter",
+              "title": "Archived",
               "description": "Whether to list active records (`false`), archived records (`true`) or both (`all`).",
               "default": "false"
             },
@@ -2280,6 +2295,7 @@
             "in": "query",
             "required": false,
             "schema": {
+              "title": "Type",
               "description": "Lists only categories of this type. Leave it out to list both types.",
               "$ref": "#/components/schemas/CategoryType"
             },
@@ -2335,7 +2351,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "title": "Idempotency-Key"
+              "title": "Idempotency Key"
             },
             "description": "Makes the request safe to repeat: a repeat with the same key and request returns the original response instead of creating another record, and the same key with a different request returns a 422 `/problems/idempotency-key-mismatch`. A repeat sent while the first request is still running waits for it. Choose a unique key, such as a UUID, for each record to create. A key lasts 24 hours, and only successful creates are stored, so a failed request can be sent again with the same key. The key is the header's text as sent, including any quotes, and the header may be sent only once."
           }
@@ -2432,7 +2448,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Transactioncategoryid"
+              "title": "Transaction Category Id"
             }
           }
         ],
@@ -2484,7 +2500,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Transactioncategoryid"
+              "title": "Transaction Category Id"
             }
           }
         ],
@@ -2580,7 +2596,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Transactioncategoryid"
+              "title": "Transaction Category Id"
             }
           }
         ],
@@ -2651,7 +2667,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Transactioncategoryid"
+              "title": "Transaction Category Id"
             }
           }
         ],
@@ -2705,7 +2721,7 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Transactioncategoryid"
+              "title": "Transaction Category Id"
             }
           }
         ],
@@ -2834,7 +2850,8 @@
       "CheckResult": {
         "properties": {
           "status": {
-            "$ref": "#/components/schemas/HealthStatus"
+            "$ref": "#/components/schemas/HealthStatus",
+            "title": "Status"
           },
           "latencyMs": {
             "anyOf": [
@@ -2845,7 +2862,7 @@
                 "type": "null"
               }
             ],
-            "title": "Latencyms"
+            "title": "Latency ms"
           },
           "error": {
             "anyOf": [
@@ -3071,7 +3088,7 @@
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
-            "title": "Transactioncategoryids",
+            "title": "Transaction Category Ids",
             "description": "The ids of the transaction categories to link the category to, each listed once. At least one is required, and each must be one of the current user's active transaction categories."
           }
         },
@@ -3107,7 +3124,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the category was archived, or null while it's active."
           }
         },
@@ -3145,6 +3162,7 @@
           },
           "existing": {
             "$ref": "#/components/schemas/ItemCategoryReference",
+            "title": "Existing",
             "description": "The item category that already has the name, archived or not."
           }
         },
@@ -3176,17 +3194,17 @@
           },
           "pageSize": {
             "type": "integer",
-            "title": "Pagesize",
+            "title": "Page Size",
             "description": "The most records a page can hold."
           },
           "totalItems": {
             "type": "integer",
-            "title": "Totalitems",
+            "title": "Total Items",
             "description": "The number of records across all pages."
           },
           "totalPages": {
             "type": "integer",
-            "title": "Totalpages",
+            "title": "Total Pages",
             "description": "The number of pages, or 0 when there are no records."
           }
         },
@@ -3224,7 +3242,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the record was archived, or null while it's active."
           }
         },
@@ -3260,7 +3278,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the category was archived, or null while it's active."
           },
           "transactionCategories": {
@@ -3268,7 +3286,7 @@
               "$ref": "#/components/schemas/TransactionCategoryReference"
             },
             "type": "array",
-            "title": "Transactioncategories",
+            "title": "Transaction Categories",
             "description": "References to the active transaction categories the category is linked to, whether or not the category itself is archived, ordered by name ignoring case, then id. Each is active, so its `archivedAt` is null. Empty while none of them is active."
           }
         },
@@ -3299,7 +3317,7 @@
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
-            "title": "Transactioncategoryids",
+            "title": "Transaction Category Ids",
             "description": "The ids of the transaction categories to link the category to, each listed once. At least one is required, and each must be one of the current user's active transaction categories. Links to active transaction categories left out are removed."
           }
         },
@@ -3324,7 +3342,7 @@
           "itemCategoryId": {
             "type": "string",
             "format": "uuid",
-            "title": "Itemcategoryid",
+            "title": "Item Category Id",
             "description": "The id of the item's item category, one of the current user's active item categories."
           },
           "sizes": {
@@ -3344,7 +3362,7 @@
             },
             "type": "array",
             "uniqueItems": true,
-            "title": "Tagids",
+            "title": "Tag Ids",
             "description": "The ids of the item's tags, each listed once and each one of the current user's tags. Left out, the item has no tags.",
             "default": []
           }
@@ -3382,11 +3400,12 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the item was archived, or null while it's active."
           },
           "itemCategory": {
             "$ref": "#/components/schemas/ItemCategoryReference",
+            "title": "Item Category",
             "description": "A reference to the item's item category."
           }
         },
@@ -3425,10 +3444,12 @@
           },
           "existing": {
             "$ref": "#/components/schemas/ItemReference",
+            "title": "Existing",
             "description": "The item that already has the name, archived or not."
           },
           "itemCategory": {
             "$ref": "#/components/schemas/ItemCategoryReference",
+            "title": "Item Category",
             "description": "The item category of the item that already has the name."
           }
         },
@@ -3461,17 +3482,17 @@
           },
           "pageSize": {
             "type": "integer",
-            "title": "Pagesize",
+            "title": "Page Size",
             "description": "The most records a page can hold."
           },
           "totalItems": {
             "type": "integer",
-            "title": "Totalitems",
+            "title": "Total Items",
             "description": "The number of records across all pages."
           },
           "totalPages": {
             "type": "integer",
-            "title": "Totalpages",
+            "title": "Total Pages",
             "description": "The number of pages, or 0 when there are no records."
           }
         },
@@ -3511,6 +3532,7 @@
           },
           "itemCategory": {
             "$ref": "#/components/schemas/ItemCategoryReference",
+            "title": "Item Category",
             "description": "The item's item category, which is archived."
           }
         },
@@ -3548,7 +3570,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the record was archived, or null while it's active."
           }
         },
@@ -3584,11 +3606,12 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the item was archived, or null while it's active."
           },
           "itemCategory": {
             "$ref": "#/components/schemas/ItemCategoryReference",
+            "title": "Item Category",
             "description": "A reference to the item's item category."
           },
           "sizes": {
@@ -3655,6 +3678,7 @@
           },
           "unit": {
             "$ref": "#/components/schemas/SizeUnit",
+            "title": "Unit",
             "description": "The size's unit."
           },
           "archivedAt": {
@@ -3667,7 +3691,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the size was archived, or null while it's active."
           }
         },
@@ -3702,7 +3726,7 @@
           "itemCategoryId": {
             "type": "string",
             "format": "uuid",
-            "title": "Itemcategoryid",
+            "title": "Item Category Id",
             "description": "The id of the item's item category, one of the current user's active item categories."
           },
           "sizes": {
@@ -3722,7 +3746,7 @@
             },
             "type": "array",
             "uniqueItems": true,
-            "title": "Tagids",
+            "title": "Tag Ids",
             "description": "The ids of the item's tags, each listed once and each one of the current user's tags. Left out, the item has no tags. Tags the item already has that aren't listed are removed.",
             "default": []
           }
@@ -3740,7 +3764,8 @@
       "LivenessResponse": {
         "properties": {
           "status": {
-            "$ref": "#/components/schemas/HealthStatus"
+            "$ref": "#/components/schemas/HealthStatus",
+            "title": "Status"
           },
           "version": {
             "type": "string",
@@ -3799,6 +3824,7 @@
           },
           "existing": {
             "$ref": "#/components/schemas/PayeeReference",
+            "title": "Existing",
             "description": "The payee that already has the name, archived or not."
           }
         },
@@ -3830,17 +3856,17 @@
           },
           "pageSize": {
             "type": "integer",
-            "title": "Pagesize",
+            "title": "Page Size",
             "description": "The most records a page can hold."
           },
           "totalItems": {
             "type": "integer",
-            "title": "Totalitems",
+            "title": "Total Items",
             "description": "The number of records across all pages."
           },
           "totalPages": {
             "type": "integer",
-            "title": "Totalpages",
+            "title": "Total Pages",
             "description": "The number of pages, or 0 when there are no records."
           }
         },
@@ -3878,7 +3904,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the record was archived, or null while it's active."
           }
         },
@@ -3932,7 +3958,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the payee was archived, or null while it's active."
           }
         },
@@ -4014,7 +4040,8 @@
       "ReadinessResponse": {
         "properties": {
           "status": {
-            "$ref": "#/components/schemas/HealthStatus"
+            "$ref": "#/components/schemas/HealthStatus",
+            "title": "Status"
           },
           "version": {
             "type": "string",
@@ -4059,6 +4086,7 @@
           },
           "unit": {
             "$ref": "#/components/schemas/SizeUnit",
+            "title": "Unit",
             "description": "The size's unit."
           }
         },
@@ -4119,6 +4147,7 @@
           },
           "existing": {
             "$ref": "#/components/schemas/TagReference",
+            "title": "Existing",
             "description": "The tag that already has the name."
           }
         },
@@ -4150,17 +4179,17 @@
           },
           "pageSize": {
             "type": "integer",
-            "title": "Pagesize",
+            "title": "Page Size",
             "description": "The most records a page can hold."
           },
           "totalItems": {
             "type": "integer",
-            "title": "Totalitems",
+            "title": "Total Items",
             "description": "The number of records across all pages."
           },
           "totalPages": {
             "type": "integer",
-            "title": "Totalpages",
+            "title": "Total Pages",
             "description": "The number of pages, or 0 when there are no records."
           }
         },
@@ -4248,6 +4277,7 @@
           },
           "type": {
             "$ref": "#/components/schemas/CategoryType",
+            "title": "Type",
             "description": "Whether the category is for income or expenses. It can't be changed once the category is created."
           }
         },
@@ -4285,6 +4315,7 @@
           },
           "existing": {
             "$ref": "#/components/schemas/TransactionCategoryReference",
+            "title": "Existing",
             "description": "The transaction category that already has the name, archived or not."
           }
         },
@@ -4316,17 +4347,17 @@
           },
           "pageSize": {
             "type": "integer",
-            "title": "Pagesize",
+            "title": "Page Size",
             "description": "The most records a page can hold."
           },
           "totalItems": {
             "type": "integer",
-            "title": "Totalitems",
+            "title": "Total Items",
             "description": "The number of records across all pages."
           },
           "totalPages": {
             "type": "integer",
-            "title": "Totalpages",
+            "title": "Total Pages",
             "description": "The number of pages, or 0 when there are no records."
           }
         },
@@ -4364,7 +4395,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the record was archived, or null while it's active."
           }
         },
@@ -4392,6 +4423,7 @@
           },
           "type": {
             "$ref": "#/components/schemas/CategoryType",
+            "title": "Type",
             "description": "Whether the category is for income or expenses."
           },
           "archivedAt": {
@@ -4404,7 +4436,7 @@
                 "type": "null"
               }
             ],
-            "title": "Archivedat",
+            "title": "Archived At",
             "description": "When the category was archived, or null while it's active."
           }
         },

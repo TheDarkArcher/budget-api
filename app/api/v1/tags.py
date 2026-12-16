@@ -27,7 +27,7 @@ from app.services import tags
 router = APIRouter(prefix="/tags", tags=["tags"], route_class=SingleValueRoute)
 
 # camelCase on the wire, as the rest of the API is.
-TagIdPath = Annotated[UUID, Path(alias="tagId")]
+TagIdPath = Annotated[UUID, Path(alias="tagId", title="Tag Id")]
 TAG_NOT_FOUND = documented_problem(
     "The current user has no tag with this id, or the id is malformed"
 )

@@ -52,7 +52,7 @@ from app.services import items
 router = APIRouter(prefix="/items", tags=["items"], route_class=SingleValueRoute)
 
 # camelCase on the wire, as the rest of the API is.
-ItemIdPath = Annotated[UUID, Path(alias="itemId")]
+ItemIdPath = Annotated[UUID, Path(alias="itemId", title="Item Id")]
 ITEM_NOT_FOUND = documented_problem(
     "The current user has no item with this id, or the id is malformed"
 )
