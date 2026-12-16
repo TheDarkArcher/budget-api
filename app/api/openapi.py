@@ -23,6 +23,8 @@ HTTP_METHODS = frozenset(
 )
 
 
+# The id in the example path of a 201 response's `Location` header.
+EXAMPLE_ID = "0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f"
 VALIDATION_DESCRIPTION = (
     "The request isn't valid (`/problems/validation`); `errors` lists each problem"
 )

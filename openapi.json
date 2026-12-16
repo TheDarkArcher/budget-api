@@ -236,7 +236,8 @@
                 "description": "The new item category's path.",
                 "schema": {
                   "type": "string"
-                }
+                },
+                "example": "/api/v1/item-categories/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f"
               }
             }
           },
@@ -823,7 +824,8 @@
                 "description": "The new item's path.",
                 "schema": {
                   "type": "string"
-                }
+                },
+                "example": "/api/v1/items/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f"
               }
             }
           },
@@ -1456,7 +1458,8 @@
                 "description": "The new payee's path.",
                 "schema": {
                   "type": "string"
-                }
+                },
+                "example": "/api/v1/payees/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f"
               }
             }
           },
@@ -1973,7 +1976,8 @@
                 "description": "The new tag's path.",
                 "schema": {
                   "type": "string"
-                }
+                },
+                "example": "/api/v1/tags/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f"
               }
             }
           },
@@ -2381,7 +2385,8 @@
                 "description": "The new transaction category's path.",
                 "schema": {
                   "type": "string"
-                }
+                },
+                "example": "/api/v1/transaction-categories/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f"
               }
             }
           },

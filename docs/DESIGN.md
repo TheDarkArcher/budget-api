@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-16 |
+| **Last updated** | 2026-12-17 |
 
 ---
 
@@ -545,6 +545,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 - **Descriptions:** operation, response and field descriptions are written for clients, without docstring sections such as `Args:`.
 - **Titles:** property and parameter titles are their names as words in title case, such as "Archived At" and "Page Size", with a unit's abbreviation kept as it is written, such as "Latency ms". A name that isn't a word, such as `q`, has a title saying what it holds, such as "Search".
 - **Parameters:** each parameter's schema carries the limits it can express, such as lengths, ranges and allowed values. Limits it can't express, such as no NUL character or a length counted after trimming, are in its description, and the `Idempotency-Key` description says how long a key lasts.
+- **Created records:** the `Location` header on a 201 response has an example of the path it holds, such as `/api/v1/payees/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f`.
 - **Problem schemas:**
   - Every named problem type in [Errors](#89-errors) has a schema in which `type` is a constant of that problem type.
   - A problem type's schema lists an `errors` member as required when the Problem types table in [Errors](#89-errors) marks that type "Always" in its `errors` column, and leaves the member out when the table marks it "Never". The plain problem schema, used for `about:blank` and for types a response doesn't list, has `errors` as an optional member, because an unlisted type may have one.

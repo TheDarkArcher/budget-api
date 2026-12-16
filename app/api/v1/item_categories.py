@@ -15,6 +15,7 @@ from app.api.dependencies import (
 )
 from app.api.idempotency import NewRecord
 from app.api.openapi import (
+    EXAMPLE_ID,
     UNPROCESSABLE_CREATE_REFERENCES,
     UNPROCESSABLE_REFERENCES,
     documented_problem,
@@ -103,6 +104,7 @@ def list_item_categories(
                 "Location": {
                     "description": "The new item category's path.",
                     "schema": {"type": "string"},
+                    "example": f"/api/v1/item-categories/{EXAMPLE_ID}",
                 }
             },
         },

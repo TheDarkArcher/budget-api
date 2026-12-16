@@ -41,6 +41,7 @@ CAMEL_CASE = re.compile(r"^[a-z][a-zA-Z0-9]*$")
 # Where a name's words split: at hyphens, for headers such as Idempotency-Key,
 # and at case changes, keeping acronyms such as URL whole.
 TITLE_WORD_BOUNDARIES = re.compile(r"-|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 SCHEMA_REF_PREFIX = "#/components/schemas/"
 # Words a title keeps as they're written, such as units.
@@ -321,6 +322,16 @@ def test_create_declares_201_with_a_location_header(
 ) -> None:
     created = operation["responses"].get("201", {}).get("headers", {})
     assert "Location" in created
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "operation"), operations_of("post", on_collection=True)
+)
+def test_create_location_header_has_an_example_path(
+    method: str, path: str, operation: dict[str, Any]
+) -> None:
+    location = operation["responses"]["201"]["headers"]["Location"]
+    assert re.fullmatch(f"{re.escape(path)}/{UUID}", location.get("example", ""))
 
 
 @pytest.mark.parametrize(("method", "path", "operation"), operations_of("delete"))
