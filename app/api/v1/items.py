@@ -14,7 +14,11 @@ from app.api.dependencies import (
     TagRepositoryDep,
 )
 from app.api.idempotency import NewRecord
-from app.api.openapi import documented_problem
+from app.api.openapi import (
+    UNPROCESSABLE_CREATE_REFERENCES,
+    UNPROCESSABLE_REFERENCES,
+    documented_problem,
+)
 from app.api.problems import (
     INVALID_REFERENCE,
     INVALID_REFERENCE_DETAIL,
@@ -38,7 +42,11 @@ from app.schemas.items import (
     ItemSizeParameters,
     ItemUpdateRequest,
 )
-from app.schemas.problems import ProblemErrorEntry
+from app.schemas.problems import (
+    ArchivedProblem,
+    InUseTransactionProblem,
+    ProblemErrorEntry,
+)
 from app.services import items
 
 router = APIRouter(prefix="/items", tags=["items"], route_class=SingleValueRoute)
@@ -100,10 +108,11 @@ def list_items(
         },
         status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has an item with this name, ignoring case,"
-            " archived or not; `existing` names it and `itemCategory` its item"
-            " category",
+            " archived or not (`/problems/name-conflict`); `existing` names it and"
+            " `itemCategory` its item category",
             ItemNameConflictProblem,
         ),
+        status.HTTP_422_UNPROCESSABLE_CONTENT: UNPROCESSABLE_CREATE_REFERENCES,
     },
 )
 def create_item(
@@ -202,8 +211,11 @@ def get_item(
             "The item is archived (`/problems/archived`), or the current user"
             " already has another item with this name, ignoring case, archived or"
             " not (`/problems/name-conflict`, with `existing` naming it and"
-            " `itemCategory` its item category)"
+            " `itemCategory` its item category)",
+            ArchivedProblem,
+            ItemNameConflictProblem,
         ),
+        status.HTTP_422_UNPROCESSABLE_CONTENT: UNPROCESSABLE_REFERENCES,
     },
 )
 def update_item(
@@ -268,7 +280,8 @@ def update_item(
         status.HTTP_409_CONFLICT: documented_problem(
             "A transaction uses one of the item's sizes"
             " (`/problems/in-use/transaction`), so it can't be deleted; archive it"
-            " instead"
+            " instead",
+            InUseTransactionProblem,
         ),
     },
 )
@@ -331,7 +344,8 @@ def archive_item(
     responses={
         status.HTTP_404_NOT_FOUND: ITEM_NOT_FOUND,
         status.HTTP_409_CONFLICT: documented_problem(
-            "The item's item category is archived, so the item can't be"
+            "The item's item category is archived"
+            " (`/problems/parent-archived/item-category`), so the item can't be"
             " unarchived; `itemCategory` names it",
             ItemParentArchivedProblem,
         ),

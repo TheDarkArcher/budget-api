@@ -80,10 +80,11 @@ def test_validation_failure_is_documented_as_a_problem(
     document = probe_client.get("/openapi.json").json()
     responses = document["paths"]["/api/v1/test/body"]["post"]["responses"]
     assert responses["422"] == {
-        "description": "Validation Error",
+        "description": "The request isn't valid (`/problems/validation`); `errors`"
+        " lists each problem",
         "content": {
             "application/problem+json": {
-                "schema": {"$ref": "#/components/schemas/Problem"}
+                "schema": {"$ref": "#/components/schemas/ValidationProblem"}
             }
         },
     }

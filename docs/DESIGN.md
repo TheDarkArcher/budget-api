@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-15 |
+| **Last updated** | 2026-12-16 |
 
 ---
 
@@ -502,7 +502,11 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 | 500 | An unexpected error, as a problem that gives no internal details |
 
 ### 8.9 Errors
-- **Format:** errors use RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, plus an `errors` array of field-level problems. Each `errors` entry has a `detail` and either a `pointer`, a JSON Pointer into the body such as `/lines/1/itemSizeId`, or a `parameter`, naming a query or header parameter. A failing [readiness check](#84-health) is the exception: it returns the health body, not a problem.
+- **Format:**
+  - Errors use RFC 9457 `application/problem+json`, with the members `type`, `title`, `status` and `detail`.
+  - The types that the Problem types table below marks "Always" in its `errors` column also have an `errors` array of field-level problems. No other problem has an `errors` member, `about:blank` included.
+  - Each `errors` entry has a `detail` and either a `pointer`, a JSON Pointer into the body such as `/lines/1/itemSizeId`, or a `parameter`, naming a query or header parameter.
+  - A failing [readiness check](#84-health) is the exception to this format: it returns the health body, not a problem.
 - **Error order:** when a request has several problems, the first one found decides the response. They are checked in this order:
   1. The current user (403). This is checked before the request is routed or parsed, so without a current user every request to a [versioned API path](#5-architecture) returns 403, even one whose body isn't valid JSON or whose path or method is unknown.
   2. Request validation, including the `Idempotency-Key` format (422, or 404 for a malformed path id).
@@ -514,18 +518,18 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   8. Name and in-use conflicts (409).
 - **Problem types:** when a status code has more than one meaning (409 and 422), `type` is one of the problem types below; otherwise it is `about:blank`.
 
-  | Type | Status | Used for |
-  |---|---|---|
-  | `/problems/name-conflict` | 409 | A name that exists on another record, archived records included. Carries the extension member `existing`, the clashing record as a [nested reference](#81-lookup-resources). For an item, it also carries the extension member `itemCategory`, a second nested reference, to the clashing item's item category |
-  | `/problems/archived` | 409 | Editing an archived record |
-  | `/problems/parent-archived/item-category` | 409 | Unarchiving an item whose item category is archived. Carries the extension member `itemCategory`, the archived item category as a [nested reference](#81-lookup-resources) |
-  | `/problems/in-use/transaction` | 409 | Deleting a transaction category, payee or item that a transaction uses, even when a transaction category is also linked to an active item category |
-  | `/problems/in-use/item-category` | 409 | Deleting an active transaction category linked to an active item category |
-  | `/problems/in-use/item` | 409 | Deleting an item category that items use, archived items included |
-  | `/problems/validation` | 422 | A request that is malformed or breaks a rule, including any rule in [Conventions](#87-conventions) without a type of its own, a repeated id or size in a lookup body, or a line `id` repeated in a PUT or sent on POST |
-  | `/problems/invalid-reference` | 422 | An unknown or archived id in a request body, including a line `id` that isn't one of the transaction's lines, or an archived item size kept on a line after the transaction category changes |
-  | `/problems/item-category-not-linked` | 422 | A transaction line whose item category isn't linked to the transaction category |
-  | `/problems/idempotency-key-mismatch` | 422 | An `Idempotency-Key` reused with a different request |
+  | Type | Status | `errors` | Used for |
+  |---|---|---|---|
+  | `/problems/name-conflict` | 409 | Never | A name that exists on another record, archived records included. Carries the extension member `existing`, the clashing record as a [nested reference](#81-lookup-resources). For an item, it also carries the extension member `itemCategory`, a second nested reference, to the clashing item's item category |
+  | `/problems/archived` | 409 | Never | Editing an archived record |
+  | `/problems/parent-archived/item-category` | 409 | Never | Unarchiving an item whose item category is archived. Carries the extension member `itemCategory`, the archived item category as a [nested reference](#81-lookup-resources) |
+  | `/problems/in-use/transaction` | 409 | Never | Deleting a transaction category, payee or item that a transaction uses, even when a transaction category is also linked to an active item category |
+  | `/problems/in-use/item-category` | 409 | Never | Deleting an active transaction category linked to an active item category |
+  | `/problems/in-use/item` | 409 | Never | Deleting an item category that items use, archived items included |
+  | `/problems/validation` | 422 | Always | A request that is malformed or breaks a rule, including any rule in [Conventions](#87-conventions) without a type of its own, a repeated id or size in a lookup body, or a line `id` repeated in a PUT or sent on POST |
+  | `/problems/invalid-reference` | 422 | Always | An unknown or archived id in a request body, including a line `id` that isn't one of the transaction's lines, or an archived item size kept on a line after the transaction category changes |
+  | `/problems/item-category-not-linked` | 422 | Always | A transaction line whose item category isn't linked to the transaction category |
+  | `/problems/idempotency-key-mismatch` | 422 | Never | An `Idempotency-Key` reused with a different request |
 
 
 ### 8.10 OpenAPI
@@ -538,12 +542,15 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 - **Summaries:**
   - Every operation has a short, sentence-case `summary` that reads as its `operationId` in words, such as "List payees".
   - A summary for a single record takes an article, such as "Create a payee" and "Get the current user".
-- **Descriptions:** operation and field descriptions are written for clients, without docstring sections such as `Args:`.
+- **Descriptions:** operation, response and field descriptions are written for clients, without docstring sections such as `Args:`.
 - **Parameters:** each parameter's schema carries the limits it can express, such as lengths, ranges and allowed values. Limits it can't express, such as no NUL character or a length counted after trimming, are in its description, and the `Idempotency-Key` description says how long a key lasts.
 - **Problem schemas:**
   - Every named problem type in [Errors](#89-errors) has a schema in which `type` is a constant of that problem type.
+  - A problem type's schema lists an `errors` member as required when the Problem types table in [Errors](#89-errors) marks that type "Always" in its `errors` column, and leaves the member out when the table marks it "Never". The plain problem schema, used for `about:blank` and for types a response doesn't list, has `errors` as an optional member, because an unlisted type may have one.
   - A problem type with extension members, such as `existing`, has a schema for each resource that returns it.
   - Each operation's response for a status references the schema of the one problem type the operation can return with that status. When the operation can return several problem types with that status, the response lists their schemas in a `oneOf` with a `discriminator` on `type`.
+  - A 409 or 422 response's description names each problem type the operation can return with that status, such as `/problems/validation`.
+  - Each problem schema's `type` description advises clients to handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`.
   - 405 and 500 can come from any operation, so operations don't document them.
 
 | Method and path | Operation id | Example |

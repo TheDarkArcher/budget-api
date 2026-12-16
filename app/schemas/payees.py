@@ -10,7 +10,7 @@ from app.domain.payees import Payee
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import Name, Reference
 from app.schemas.pagination import Page
-from app.schemas.problems import Problem
+from app.schemas.problems import ProblemBase
 
 
 class PayeeRequest(RequestBody):
@@ -64,7 +64,7 @@ class PayeeReference(Reference):
         return cls(id=payee.id, name=payee.name, archived_at=payee.archived_at)
 
 
-class PayeeNameConflictProblem(Problem[Literal["/problems/name-conflict"]]):
+class PayeeNameConflictProblem(ProblemBase[Literal["/problems/name-conflict"]]):
     """A `/problems/name-conflict` problem for a payee's name."""
 
     existing: PayeeReference = Field(

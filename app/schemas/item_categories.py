@@ -15,7 +15,7 @@ from app.domain.item_categories import (
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import Name, Reference, drop_null_branch, reject_repeats
 from app.schemas.pagination import ArchivableLookupResourceParameters, Page
-from app.schemas.problems import Problem
+from app.schemas.problems import ProblemBase
 from app.schemas.transaction_categories import TransactionCategoryReference
 
 # Declared unique in OpenAPI too, so clients know repeats are refused.
@@ -166,7 +166,7 @@ class ItemCategoryReference(Reference):
         return cls(id=category.id, name=category.name, archived_at=category.archived_at)
 
 
-class ItemCategoryNameConflictProblem(Problem[Literal["/problems/name-conflict"]]):
+class ItemCategoryNameConflictProblem(ProblemBase[Literal["/problems/name-conflict"]]):
     """A `/problems/name-conflict` problem for an item category's name."""
 
     existing: ItemCategoryReference = Field(

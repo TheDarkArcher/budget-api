@@ -176,11 +176,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -248,7 +248,7 @@
             }
           },
           "409": {
-            "description": "The current user already has an item category with this name, ignoring case, archived or not; `existing` names it",
+            "description": "The current user already has an item category with this name, ignoring case, archived or not (`/problems/name-conflict`); `existing` names it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -258,11 +258,29 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`) or refers to records that don't exist or are archived (`/problems/invalid-reference`), with `errors` listing each problem, or its `Idempotency-Key` was already used with a different request (`/problems/idempotency-key-mismatch`)",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidReferenceProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/validation": "#/components/schemas/ValidationProblem",
+                      "/problems/invalid-reference": "#/components/schemas/InvalidReferenceProblem",
+                      "/problems/idempotency-key-mismatch": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  }
                 }
               }
             }
@@ -388,17 +406,45 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ArchivedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ItemCategoryNameConflictProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/archived": "#/components/schemas/ArchivedProblem",
+                      "/problems/name-conflict": "#/components/schemas/ItemCategoryNameConflictProblem"
+                    }
+                  }
                 }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`), or refers to records that don't exist or are archived (`/problems/invalid-reference`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidReferenceProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/validation": "#/components/schemas/ValidationProblem",
+                      "/problems/invalid-reference": "#/components/schemas/InvalidReferenceProblem"
+                    }
+                  }
                 }
               }
             }
@@ -453,7 +499,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/InUseItemProblem"
                 }
               }
             }
@@ -714,11 +760,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -786,7 +832,7 @@
             }
           },
           "409": {
-            "description": "The current user already has an item with this name, ignoring case, archived or not; `existing` names it and `itemCategory` its item category",
+            "description": "The current user already has an item with this name, ignoring case, archived or not (`/problems/name-conflict`); `existing` names it and `itemCategory` its item category",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -796,11 +842,29 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`) or refers to records that don't exist or are archived (`/problems/invalid-reference`), with `errors` listing each problem, or its `Idempotency-Key` was already used with a different request (`/problems/idempotency-key-mismatch`)",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidReferenceProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/validation": "#/components/schemas/ValidationProblem",
+                      "/problems/invalid-reference": "#/components/schemas/InvalidReferenceProblem",
+                      "/problems/idempotency-key-mismatch": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  }
                 }
               }
             }
@@ -926,17 +990,45 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ArchivedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ItemNameConflictProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/archived": "#/components/schemas/ArchivedProblem",
+                      "/problems/name-conflict": "#/components/schemas/ItemNameConflictProblem"
+                    }
+                  }
                 }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`), or refers to records that don't exist or are archived (`/problems/invalid-reference`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidReferenceProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/validation": "#/components/schemas/ValidationProblem",
+                      "/problems/invalid-reference": "#/components/schemas/InvalidReferenceProblem"
+                    }
+                  }
                 }
               }
             }
@@ -991,7 +1083,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/InUseTransactionProblem"
                 }
               }
             }
@@ -1105,7 +1197,7 @@
             }
           },
           "409": {
-            "description": "The item's item category is archived, so the item can't be unarchived; `itemCategory` names it",
+            "description": "The item's item category is archived (`/problems/parent-archived/item-category`), so the item can't be unarchived; `itemCategory` names it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1180,11 +1272,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -1297,11 +1389,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -1369,7 +1461,7 @@
             }
           },
           "409": {
-            "description": "The current user already has a payee with this name, ignoring case, archived or not; `existing` names it",
+            "description": "The current user already has a payee with this name, ignoring case, archived or not (`/problems/name-conflict`); `existing` names it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1379,11 +1471,25 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`), with `errors` listing each problem, or its `Idempotency-Key` was already used with a different request (`/problems/idempotency-key-mismatch`)",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/validation": "#/components/schemas/ValidationProblem",
+                      "/problems/idempotency-key-mismatch": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  }
                 }
               }
             }
@@ -1509,17 +1615,31 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ArchivedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PayeeNameConflictProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/archived": "#/components/schemas/ArchivedProblem",
+                      "/problems/name-conflict": "#/components/schemas/PayeeNameConflictProblem"
+                    }
+                  }
                 }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -1574,7 +1694,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/InUseTransactionProblem"
                 }
               }
             }
@@ -1784,11 +1904,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -1856,7 +1976,7 @@
             }
           },
           "409": {
-            "description": "The current user already has a tag with this name, ignoring case; `existing` names it",
+            "description": "The current user already has a tag with this name, ignoring case (`/problems/name-conflict`); `existing` names it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1866,11 +1986,25 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`), with `errors` listing each problem, or its `Idempotency-Key` was already used with a different request (`/problems/idempotency-key-mismatch`)",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/validation": "#/components/schemas/ValidationProblem",
+                      "/problems/idempotency-key-mismatch": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  }
                 }
               }
             }
@@ -1992,7 +2126,7 @@
             }
           },
           "409": {
-            "description": "The current user already has another tag with this name, ignoring case; `existing` names it",
+            "description": "The current user already has another tag with this name, ignoring case (`/problems/name-conflict`); `existing` names it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2002,11 +2136,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -2174,11 +2308,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -2246,7 +2380,7 @@
             }
           },
           "409": {
-            "description": "The current user already has a transaction category with this name, ignoring case, archived or not; `existing` names it",
+            "description": "The current user already has a transaction category with this name, ignoring case, archived or not (`/problems/name-conflict`); `existing` names it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2256,11 +2390,25 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`), with `errors` listing each problem, or its `Idempotency-Key` was already used with a different request (`/problems/idempotency-key-mismatch`)",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/validation": "#/components/schemas/ValidationProblem",
+                      "/problems/idempotency-key-mismatch": "#/components/schemas/IdempotencyKeyMismatchProblem"
+                    }
+                  }
                 }
               }
             }
@@ -2386,17 +2534,31 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ArchivedProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransactionCategoryNameConflictProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/archived": "#/components/schemas/ArchivedProblem",
+                      "/problems/name-conflict": "#/components/schemas/TransactionCategoryNameConflictProblem"
+                    }
+                  }
                 }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The request isn't valid (`/problems/validation`); `errors` lists each problem",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             }
@@ -2451,7 +2613,21 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InUseTransactionProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InUseItemCategoryProblem"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "/problems/in-use/transaction": "#/components/schemas/InUseTransactionProblem",
+                      "/problems/in-use/item-category": "#/components/schemas/InUseItemCategoryProblem"
+                    }
+                  }
                 }
               }
             }
@@ -2612,6 +2788,40 @@
         "title": "ArchivedFilter",
         "description": "Which records a list holds: active, archived or both."
       },
+      "ArchivedProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/archived",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "ArchivedProblem",
+        "description": "A `/problems/archived` problem: the record is archived, so it can't change."
+      },
       "CategoryType": {
         "type": "string",
         "enum": [
@@ -2664,6 +2874,185 @@
         ],
         "title": "HealthStatus",
         "description": "Status of the app or one of its subsystems."
+      },
+      "IdempotencyKeyMismatchProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/idempotency-key-mismatch",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "IdempotencyKeyMismatchProblem",
+        "description": "A `/problems/idempotency-key-mismatch` problem.\n\nThe key was already used with a different request."
+      },
+      "InUseItemCategoryProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/in-use/item-category",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "InUseItemCategoryProblem",
+        "description": "A `/problems/in-use/item-category` problem: an active item category is linked."
+      },
+      "InUseItemProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/in-use/item",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "InUseItemProblem",
+        "description": "A `/problems/in-use/item` problem: an item uses the record."
+      },
+      "InUseTransactionProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/in-use/transaction",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "InUseTransactionProblem",
+        "description": "A `/problems/in-use/transaction` problem: a transaction uses the record."
+      },
+      "InvalidReferenceProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/invalid-reference",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemErrorEntry"
+            },
+            "type": "array",
+            "title": "Errors",
+            "description": "The problems with individual fields or parameters."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "errors"
+        ],
+        "title": "InvalidReferenceProblem",
+        "description": "A `/problems/invalid-reference` problem: an id is unknown or archived."
       },
       "ItemCategoryCreateRequest": {
         "properties": {
@@ -2737,7 +3126,7 @@
             "type": "string",
             "const": "/problems/name-conflict",
             "title": "Type",
-            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
           },
           "title": {
             "type": "string",
@@ -2753,14 +3142,6 @@
             "type": "string",
             "title": "Detail",
             "description": "What went wrong in this request, safe to show to the user."
-          },
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/ProblemErrorEntry"
-            },
-            "type": "array",
-            "title": "Errors",
-            "description": "The problems with individual fields or parameters. Present only when the request had any."
           },
           "existing": {
             "$ref": "#/components/schemas/ItemCategoryReference",
@@ -3025,7 +3406,7 @@
             "type": "string",
             "const": "/problems/name-conflict",
             "title": "Type",
-            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
           },
           "title": {
             "type": "string",
@@ -3041,14 +3422,6 @@
             "type": "string",
             "title": "Detail",
             "description": "What went wrong in this request, safe to show to the user."
-          },
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/ProblemErrorEntry"
-            },
-            "type": "array",
-            "title": "Errors",
-            "description": "The problems with individual fields or parameters. Present only when the request had any."
           },
           "existing": {
             "$ref": "#/components/schemas/ItemReference",
@@ -3119,7 +3492,7 @@
             "type": "string",
             "const": "/problems/parent-archived/item-category",
             "title": "Type",
-            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
           },
           "title": {
             "type": "string",
@@ -3135,14 +3508,6 @@
             "type": "string",
             "title": "Detail",
             "description": "What went wrong in this request, safe to show to the user."
-          },
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/ProblemErrorEntry"
-            },
-            "type": "array",
-            "title": "Errors",
-            "description": "The problems with individual fields or parameters. Present only when the request had any."
           },
           "itemCategory": {
             "$ref": "#/components/schemas/ItemCategoryReference",
@@ -3415,7 +3780,7 @@
             "type": "string",
             "const": "/problems/name-conflict",
             "title": "Type",
-            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
           },
           "title": {
             "type": "string",
@@ -3431,14 +3796,6 @@
             "type": "string",
             "title": "Detail",
             "description": "What went wrong in this request, safe to show to the user."
-          },
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/ProblemErrorEntry"
-            },
-            "type": "array",
-            "title": "Errors",
-            "description": "The problems with individual fields or parameters. Present only when the request had any."
           },
           "existing": {
             "$ref": "#/components/schemas/PayeeReference",
@@ -3593,7 +3950,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
           },
           "title": {
             "type": "string",
@@ -3743,7 +4100,7 @@
             "type": "string",
             "const": "/problems/name-conflict",
             "title": "Type",
-            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
           },
           "title": {
             "type": "string",
@@ -3759,14 +4116,6 @@
             "type": "string",
             "title": "Detail",
             "description": "What went wrong in this request, safe to show to the user."
-          },
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/ProblemErrorEntry"
-            },
-            "type": "array",
-            "title": "Errors",
-            "description": "The problems with individual fields or parameters. Present only when the request had any."
           },
           "existing": {
             "$ref": "#/components/schemas/TagReference",
@@ -3917,7 +4266,7 @@
             "type": "string",
             "const": "/problems/name-conflict",
             "title": "Type",
-            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. Clients should accept types they don't know."
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
           },
           "title": {
             "type": "string",
@@ -3933,14 +4282,6 @@
             "type": "string",
             "title": "Detail",
             "description": "What went wrong in this request, safe to show to the user."
-          },
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/ProblemErrorEntry"
-            },
-            "type": "array",
-            "title": "Errors",
-            "description": "The problems with individual fields or parameters. Present only when the request had any."
           },
           "existing": {
             "$ref": "#/components/schemas/TransactionCategoryReference",
@@ -4114,6 +4455,49 @@
         ],
         "title": "UserResponse",
         "description": "A user, as returned by the API."
+      },
+      "ValidationProblem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "/problems/validation",
+            "title": "Type",
+            "description": "A problem type, used as an identifier: a path-absolute URI reference such as `/problems/name-conflict` for 409 and 422 responses, and `about:blank` for every other status. New types can be added, so handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, fixed summary of the problem type, or the HTTP status phrase for `about:blank`. For display only; match on `type`."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code of the response."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "What went wrong in this request, safe to show to the user."
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemErrorEntry"
+            },
+            "type": "array",
+            "title": "Errors",
+            "description": "The problems with individual fields or parameters."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "errors"
+        ],
+        "title": "ValidationProblem",
+        "description": "A `/problems/validation` problem: the request is malformed or breaks a rule."
       }
     }
   }

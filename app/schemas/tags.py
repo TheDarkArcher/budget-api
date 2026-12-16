@@ -9,7 +9,7 @@ from app.domain.tags import Tag
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import Name
 from app.schemas.pagination import Page
-from app.schemas.problems import Problem
+from app.schemas.problems import ProblemBase
 
 
 class TagRequest(RequestBody):
@@ -65,7 +65,7 @@ class TagReference(ApiModel):
         return cls(id=tag.id, name=tag.name)
 
 
-class TagNameConflictProblem(Problem[Literal["/problems/name-conflict"]]):
+class TagNameConflictProblem(ProblemBase[Literal["/problems/name-conflict"]]):
     """A `/problems/name-conflict` problem for a tag's name."""
 
     existing: TagReference = Field(description="The tag that already has the name.")
