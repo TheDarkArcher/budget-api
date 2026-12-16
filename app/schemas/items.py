@@ -30,7 +30,7 @@ from app.schemas.fields import (
 )
 from app.schemas.item_categories import ItemCategoryReference
 from app.schemas.pagination import ArchivableLookupResourceParameters, Page
-from app.schemas.problems import Problem
+from app.schemas.problems import ProblemBase
 from app.schemas.tags import TagReference
 
 
@@ -306,7 +306,7 @@ class ItemReference(Reference):
 
 
 class ItemParentArchivedProblem(
-    Problem[Literal["/problems/parent-archived/item-category"]]
+    ProblemBase[Literal["/problems/parent-archived/item-category"]]
 ):
     """A `/problems/parent-archived/item-category` problem for an item."""
 
@@ -315,7 +315,7 @@ class ItemParentArchivedProblem(
     )
 
 
-class ItemNameConflictProblem(Problem[Literal["/problems/name-conflict"]]):
+class ItemNameConflictProblem(ProblemBase[Literal["/problems/name-conflict"]]):
     """A `/problems/name-conflict` problem for an item's name."""
 
     existing: ItemReference = Field(

@@ -160,3 +160,24 @@ def with_parsed_item_category_archive_time(
 def expected_invalid_reference_problem(*errors: dict[str, str]) -> dict[str, Any]:
     """The invalid reference problem with these ``errors`` entries."""
     return {**INVALID_REFERENCE_PROBLEM, "errors": list(errors)}
+
+
+def expected_problem_content(*schemas: tuple[str, str]) -> dict[str, Any]:
+    """Return a problem response's documented content in ``openapi.json``.
+
+    Each schema is a pair of its problem type and its schema's name. One schema
+    is referenced directly; several are listed in a ``oneOf`` with a
+    discriminator on ``type``.
+    """
+    refs = {
+        problem_type: f"#/components/schemas/{name}" for problem_type, name in schemas
+    }
+    if len(refs) == 1:
+        [ref] = refs.values()
+        schema: dict[str, Any] = {"$ref": ref}
+    else:
+        schema = {
+            "oneOf": [{"$ref": ref} for ref in refs.values()],
+            "discriminator": {"propertyName": "type", "mapping": refs},
+        }
+    return {PROBLEM_JSON: {"schema": schema}}

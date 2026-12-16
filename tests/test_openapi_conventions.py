@@ -1,4 +1,4 @@
-"""Tests that the operations in the committed ``openapi.json`` follow conventions."""
+"""Tests that the committed ``openapi.json`` follows the API's OpenAPI conventions."""
 
 import json
 import re
@@ -8,6 +8,11 @@ from typing import Any
 import pytest
 
 from export_openapi import OPENAPI_PATH
+
+# ============================
+# |   Helpers and fixtures   |
+# ============================
+
 
 # The singular of each resource's path segment, for the operation id vocabulary.
 SINGULARS = {
@@ -33,16 +38,58 @@ DOCSTRING_SECTIONS = re.compile(
 HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 VERSIONED_API_PATH = re.compile(r"^/api/v\d+(/|$)")
 CAMEL_CASE = re.compile(r"^[a-z][a-zA-Z0-9]*$")
-PROBLEM_CONTENT = {
-    "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+PROBLEM_MEDIA_TYPE = "application/problem+json"
+SCHEMA_REF_PREFIX = "#/components/schemas/"
+
+NAME_CONFLICT = "/problems/name-conflict"
+ARCHIVED = "/problems/archived"
+PARENT_ARCHIVED_ITEM_CATEGORY = "/problems/parent-archived/item-category"
+IN_USE_TRANSACTION = "/problems/in-use/transaction"
+IN_USE_ITEM_CATEGORY = "/problems/in-use/item-category"
+IN_USE_ITEM = "/problems/in-use/item"
+VALIDATION = "/problems/validation"
+INVALID_REFERENCE = "/problems/invalid-reference"
+IDEMPOTENCY_KEY_MISMATCH = "/problems/idempotency-key-mismatch"
+# The 409 problem types from the Problems column of Lookup Resources that
+# depend on the resource.
+IN_USE_TYPES = {
+    "payees": {IN_USE_TRANSACTION},
+    "tags": set(),
+    "transaction-categories": {IN_USE_TRANSACTION, IN_USE_ITEM_CATEGORY},
+    "item-categories": {IN_USE_ITEM},
+    "items": {IN_USE_TRANSACTION},
 }
+UNARCHIVE_TYPES = {"items": {PARENT_ARCHIVED_ITEM_CATEGORY}}
+# Resources deleted rather than archived, so never archived when updated.
+NEVER_ARCHIVED = {"tags"}
+# Problem types by their `errors` column in the Problem types table.
+TYPES_WITH_ERRORS = [VALIDATION, INVALID_REFERENCE]
+TYPES_WITHOUT_ERRORS = [
+    NAME_CONFLICT,
+    ARCHIVED,
+    PARENT_ARCHIVED_ITEM_CATEGORY,
+    IN_USE_TRANSACTION,
+    IN_USE_ITEM_CATEGORY,
+    IN_USE_ITEM,
+    IDEMPOTENCY_KEY_MISMATCH,
+]
+# The advice each problem schema's `type` description gives.
+UNKNOWN_TYPE_ADVICE = "as a plain problem, from its `status`, `title` and `detail`"
+
 DOCUMENT: dict[str, Any] = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
+SCHEMAS: dict[str, Any] = DOCUMENT["components"]["schemas"]
+PROBLEM_SCHEMAS = {
+    name: schema
+    for name, schema in SCHEMAS.items()
+    if {"type", "status"} <= set(schema.get("properties", {}))
+}
 OPERATIONS = [
     pytest.param(method, path, operation, id=f"{method} {path}")
     for path, path_item in DOCUMENT["paths"].items()
     for method, operation in path_item.items()
     if method in HTTP_METHODS
 ]
+CONFLICT_STATUSES = ["409", "422"]
 
 
 def segments(path: str) -> list[str]:
@@ -122,6 +169,98 @@ def expected_problem_statuses(path: str, operation: dict[str, Any]) -> set[str]:
     return expected
 
 
+def resolved(schema: dict[str, Any]) -> dict[str, Any]:
+    if "$ref" in schema:
+        return resolved(SCHEMAS[schema["$ref"].removeprefix(SCHEMA_REF_PREFIX)])
+    return schema
+
+
+def holds_ids(schema: dict[str, Any]) -> bool:
+    """Whether a schema, or any schema nested in it, is a uuid."""
+    schema = resolved(schema)
+    nested = [
+        *schema.get("properties", {}).values(),
+        *([schema["items"]] if "items" in schema else []),
+        *schema.get("anyOf", []),
+    ]
+    return schema.get("format") == "uuid" or any(map(holds_ids, nested))
+
+
+def expected_problem_types(
+    method: str, path: str, operation: dict[str, Any], status: str
+) -> set[str]:
+    resource, *rest = segments(path)
+    if status == "422":
+        if "422" not in expected_problem_statuses(path, operation):
+            return set()
+        expected = {VALIDATION}
+        body = operation.get("requestBody", {}).get("content", {})
+        if any(holds_ids(media["schema"]) for media in body.values()):
+            expected.add(INVALID_REFERENCE)
+        if method == "post" and not rest:
+            expected.add(IDEMPOTENCY_KEY_MISMATCH)
+        return expected
+    match rest, method:
+        case [], "post":
+            return {NAME_CONFLICT}
+        case [_], "put":
+            return {NAME_CONFLICT} | (
+                set() if resource in NEVER_ARCHIVED else {ARCHIVED}
+            )
+        case [_], "delete":
+            return IN_USE_TYPES[resource]
+        case [_, "unarchive"], "post":
+            return UNARCHIVE_TYPES.get(resource, set())
+    return set()
+
+
+def problem_type_of(ref: str) -> str:
+    schema = SCHEMAS[ref.removeprefix(SCHEMA_REF_PREFIX)]
+    problem_type: str = schema["properties"]["type"]["const"]
+    return problem_type
+
+
+def schemas_of_problem_type(problem_type: str) -> dict[str, Any]:
+    return {
+        name: schema
+        for name, schema in PROBLEM_SCHEMAS.items()
+        if schema["properties"]["type"].get("const") == problem_type
+    }
+
+
+def documented_problem_types(response: dict[str, Any]) -> set[str]:
+    """Return the problem types a response's schema lists.
+
+    A single type is referenced directly; several are listed in a ``oneOf``
+    with a discriminator on ``type``.
+    """
+    schema = response["content"][PROBLEM_MEDIA_TYPE]["schema"]
+    if "$ref" in schema:
+        return {problem_type_of(schema["$ref"])}
+    refs = [branch["$ref"] for branch in schema["oneOf"]]
+    assert len(refs) > 1
+    expected_discriminator = {
+        "propertyName": "type",
+        "mapping": {problem_type_of(ref): ref for ref in refs},
+    }
+    assert schema["discriminator"] == expected_discriminator
+    return set(expected_discriminator["mapping"])
+
+
+def problem_responses() -> list[Any]:
+    """Return a case for each operation's 409 and 422, documented or expected."""
+    return [
+        pytest.param(*param.values, status, id=f"{param.id} {status}")
+        for param in OPERATIONS
+        for status in CONFLICT_STATUSES
+    ]
+
+
+# ==================
+# |   Operations   |
+# ==================
+
+
 @pytest.mark.parametrize(("method", "path", "operation"), OPERATIONS)
 def test_operation_id_follows_the_vocabulary(
     method: str, path: str, operation: dict[str, Any]
@@ -138,15 +277,6 @@ def test_descriptions_are_written_for_clients() -> None:
         if DOCSTRING_SECTIONS.search(text)
     }
     assert with_sections == {}
-
-
-@pytest.mark.parametrize(("method", "path", "operation"), OPERATIONS)
-def test_operation_declares_its_problem_responses(
-    method: str, path: str, operation: dict[str, Any]
-) -> None:
-    responses = operation["responses"]
-    for status in expected_problem_statuses(path, operation):
-        assert responses.get(status, {}).get("content") == PROBLEM_CONTENT, status
 
 
 @pytest.mark.parametrize(
@@ -174,3 +304,99 @@ def test_path_parameters_are_camel_case(
         if parameter["in"] == "path"
     ]
     assert [name for name in names if not CAMEL_CASE.match(name)] == []
+
+
+# =========================
+# |   Problem responses   |
+# =========================
+
+
+@pytest.mark.parametrize(("method", "path", "operation"), OPERATIONS)
+def test_operation_declares_its_problem_responses(
+    method: str, path: str, operation: dict[str, Any]
+) -> None:
+    responses = operation["responses"]
+    for status in expected_problem_statuses(path, operation):
+        content = responses.get(status, {}).get("content", {})
+        assert content.keys() == {PROBLEM_MEDIA_TYPE}, status
+
+
+@pytest.mark.parametrize(("method", "path", "operation", "status"), problem_responses())
+def test_problem_response_lists_the_schema_of_each_problem_type(
+    method: str, path: str, operation: dict[str, Any], status: str
+) -> None:
+    response = operation["responses"].get(status)
+    documented = documented_problem_types(response) if response else set()
+    assert documented == expected_problem_types(method, path, operation, status)
+
+
+@pytest.mark.parametrize(("method", "path", "operation", "status"), problem_responses())
+def test_problem_response_description_names_its_problem_types(
+    method: str, path: str, operation: dict[str, Any], status: str
+) -> None:
+    description = operation["responses"].get(status, {}).get("description", "")
+    expected = expected_problem_types(method, path, operation, status)
+    unnamed = {
+        problem_type
+        for problem_type in expected
+        if f"`{problem_type}`" not in description
+    }
+    assert unnamed == set()
+
+
+def test_problem_type_without_extension_members_has_one_schema() -> None:
+    members = set(SCHEMAS["Problem"]["properties"])
+    plain_types = [
+        schema["properties"]["type"]["const"]
+        for name, schema in PROBLEM_SCHEMAS.items()
+        if name != "Problem" and set(schema["properties"]) <= members
+    ]
+    expected = [
+        ARCHIVED,
+        IN_USE_TRANSACTION,
+        IN_USE_ITEM_CATEGORY,
+        IN_USE_ITEM,
+        VALIDATION,
+        INVALID_REFERENCE,
+        IDEMPOTENCY_KEY_MISMATCH,
+    ]
+    assert sorted(plain_types) == sorted(expected)
+
+
+@pytest.mark.parametrize("problem_type", TYPES_WITH_ERRORS)
+def test_problem_schema_requires_errors_when_the_type_always_has_them(
+    problem_type: str,
+) -> None:
+    schemas = schemas_of_problem_type(problem_type)
+    assert schemas
+    not_required = {
+        name for name, schema in schemas.items() if "errors" not in schema["required"]
+    }
+    assert not_required == set()
+
+
+@pytest.mark.parametrize("problem_type", TYPES_WITHOUT_ERRORS)
+def test_problem_schema_leaves_out_errors_when_the_type_never_has_them(
+    problem_type: str,
+) -> None:
+    schemas = schemas_of_problem_type(problem_type)
+    assert schemas
+    with_errors = {
+        name for name, schema in schemas.items() if "errors" in schema["properties"]
+    }
+    assert with_errors == set()
+
+
+def test_plain_problem_schema_has_optional_errors() -> None:
+    schema = SCHEMAS["Problem"]
+    assert "errors" in schema["properties"]
+    assert "errors" not in schema["required"]
+
+
+def test_problem_type_description_advises_handling_unknown_types() -> None:
+    without_advice = {
+        name
+        for name, schema in PROBLEM_SCHEMAS.items()
+        if UNKNOWN_TYPE_ADVICE not in schema["properties"]["type"]["description"]
+    }
+    assert without_advice == set()

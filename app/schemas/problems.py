@@ -1,5 +1,7 @@
 """Schemas for problem details (RFC 9457) error responses."""
 
+from typing import Literal
+
 from pydantic import Field
 from pydantic.json_schema import SkipJsonSchema
 
@@ -27,14 +29,19 @@ class ProblemErrorEntry(ApiModel):
 # `ProblemTypeUri` is a `Literal` of one problem type in a named problem type's
 # schema, such as `PayeeNameConflictProblem`, so `openapi.json` documents
 # `type` as a constant.
-class Problem[ProblemTypeUri: str = str](ApiModel):
-    """An error response, sent as `application/problem+json` (RFC 9457)."""
+class ProblemBase[ProblemTypeUri: str = str](ApiModel):
+    """The members every problem has, without `errors`.
+
+    Named problem types build their schemas on it, adding `errors` only when
+    every problem of the type has it.
+    """
 
     type: ProblemTypeUri = Field(
         description="A problem type, used as an identifier: a path-absolute URI"
         " reference such as `/problems/name-conflict` for 409 and 422 responses,"
-        " and `about:blank` for every other status. Clients should accept types"
-        " they don't know.",
+        " and `about:blank` for every other status. New types can be added, so"
+        " handle a type the response doesn't list as a plain problem, from its"
+        " `status`, `title` and `detail`.",
     )
     title: str = Field(
         description="A short, fixed summary of the problem type, or the HTTP"
@@ -44,8 +51,59 @@ class Problem[ProblemTypeUri: str = str](ApiModel):
     detail: str = Field(
         description="What went wrong in this request, safe to show to the user."
     )
+
+
+class Problem(ProblemBase):
+    """An error response, sent as `application/problem+json` (RFC 9457)."""
+
     errors: list[ProblemErrorEntry] | SkipJsonSchema[None] = Field(
         default=None,
         description="The problems with individual fields or parameters. Present"
         " only when the request had any.",
     )
+
+
+# Problem types without extension members, shared by every operation that
+# returns them. Types with extension members have a schema per resource, such
+# as `PayeeNameConflictProblem`.
+
+
+class ArchivedProblem(ProblemBase[Literal["/problems/archived"]]):
+    """A `/problems/archived` problem: the record is archived, so it can't change."""
+
+
+class InUseTransactionProblem(ProblemBase[Literal["/problems/in-use/transaction"]]):
+    """A `/problems/in-use/transaction` problem: a transaction uses the record."""
+
+
+class InUseItemCategoryProblem(ProblemBase[Literal["/problems/in-use/item-category"]]):
+    """A `/problems/in-use/item-category` problem: an active item category is linked."""
+
+
+class InUseItemProblem(ProblemBase[Literal["/problems/in-use/item"]]):
+    """A `/problems/in-use/item` problem: an item uses the record."""
+
+
+class ValidationProblem(ProblemBase[Literal["/problems/validation"]]):
+    """A `/problems/validation` problem: the request is malformed or breaks a rule."""
+
+    errors: list[ProblemErrorEntry] = Field(
+        description="The problems with individual fields or parameters."
+    )
+
+
+class InvalidReferenceProblem(ProblemBase[Literal["/problems/invalid-reference"]]):
+    """A `/problems/invalid-reference` problem: an id is unknown or archived."""
+
+    errors: list[ProblemErrorEntry] = Field(
+        description="The problems with individual fields or parameters."
+    )
+
+
+class IdempotencyKeyMismatchProblem(
+    ProblemBase[Literal["/problems/idempotency-key-mismatch"]]
+):
+    """A `/problems/idempotency-key-mismatch` problem.
+
+    The key was already used with a different request.
+    """

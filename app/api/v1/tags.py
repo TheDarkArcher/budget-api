@@ -11,7 +11,7 @@ from app.api.dependencies import (
     TagRepositoryDep,
 )
 from app.api.idempotency import NewRecord
-from app.api.openapi import documented_problem
+from app.api.openapi import UNPROCESSABLE_CREATE, documented_problem
 from app.api.problems import NAME_CONFLICT, ProblemError
 from app.api.routing import SingleValueRoute
 from app.schemas.pagination import LookupResourceParameters
@@ -78,10 +78,11 @@ def list_tags(
             },
         },
         status.HTTP_409_CONFLICT: documented_problem(
-            "The current user already has a tag with this name, ignoring case;"
-            " `existing` names it",
+            "The current user already has a tag with this name, ignoring case"
+            " (`/problems/name-conflict`); `existing` names it",
             TagNameConflictProblem,
         ),
+        status.HTTP_422_UNPROCESSABLE_CONTENT: UNPROCESSABLE_CREATE,
     },
 )
 def create_tag(
@@ -153,7 +154,7 @@ def get_tag(
         status.HTTP_404_NOT_FOUND: TAG_NOT_FOUND,
         status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has another tag with this name, ignoring"
-            " case; `existing` names it",
+            " case (`/problems/name-conflict`); `existing` names it",
             TagNameConflictProblem,
         ),
     },

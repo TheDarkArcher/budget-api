@@ -11,9 +11,14 @@ from app.api.dependencies import (
     TransactionCategoryRepositoryDep,
 )
 from app.api.idempotency import NewRecord
-from app.api.openapi import documented_problem
+from app.api.openapi import UNPROCESSABLE_CREATE, documented_problem
 from app.api.problems import NAME_CONFLICT, ProblemError
 from app.api.routing import SingleValueRoute
+from app.schemas.problems import (
+    ArchivedProblem,
+    InUseItemCategoryProblem,
+    InUseTransactionProblem,
+)
 from app.schemas.transaction_categories import (
     TransactionCategoryCreateRequest,
     TransactionCategoryNameConflictProblem,
@@ -91,9 +96,11 @@ def list_transaction_categories(
         },
         status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has a transaction category with this name,"
-            " ignoring case, archived or not; `existing` names it",
+            " ignoring case, archived or not (`/problems/name-conflict`);"
+            " `existing` names it",
             TransactionCategoryNameConflictProblem,
         ),
+        status.HTTP_422_UNPROCESSABLE_CONTENT: UNPROCESSABLE_CREATE,
     },
 )
 def create_transaction_category(
@@ -180,7 +187,9 @@ def get_transaction_category(
             "The transaction category is archived (`/problems/archived`), or the"
             " current user already has another transaction category with this"
             " name, ignoring case, archived or not (`/problems/name-conflict`,"
-            " with `existing` naming it)"
+            " with `existing` naming it)",
+            ArchivedProblem,
+            TransactionCategoryNameConflictProblem,
         ),
     },
 )
@@ -233,7 +242,9 @@ def update_transaction_category(
             " active and linked to an active item category"
             " (`/problems/in-use/item-category`); find those item categories among"
             " the ones `GET /item-categories?transactionCategoryId=` returns. A"
-            " category blocked for both reasons reports the transaction."
+            " category blocked for both reasons reports the transaction.",
+            InUseTransactionProblem,
+            InUseItemCategoryProblem,
         ),
     },
 )

@@ -15,7 +15,7 @@ from app.domain.transaction_categories import (
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import Name, Reference, drop_null_branch
 from app.schemas.pagination import ArchivableLookupResourceParameters, Page
-from app.schemas.problems import Problem
+from app.schemas.problems import ProblemBase
 
 
 class TransactionCategoryCreateRequest(RequestBody):
@@ -118,7 +118,7 @@ class TransactionCategoryReference(Reference):
 
 
 class TransactionCategoryNameConflictProblem(
-    Problem[Literal["/problems/name-conflict"]]
+    ProblemBase[Literal["/problems/name-conflict"]]
 ):
     """A `/problems/name-conflict` problem for a transaction category's name."""
 

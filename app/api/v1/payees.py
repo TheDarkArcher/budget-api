@@ -11,7 +11,7 @@ from app.api.dependencies import (
     PayeeRepositoryDep,
 )
 from app.api.idempotency import NewRecord
-from app.api.openapi import documented_problem
+from app.api.openapi import UNPROCESSABLE_CREATE, documented_problem
 from app.api.problems import NAME_CONFLICT, ProblemError
 from app.api.routing import SingleValueRoute
 from app.schemas.pagination import ArchivableLookupResourceParameters
@@ -22,6 +22,7 @@ from app.schemas.payees import (
     PayeeRequest,
     PayeeResponse,
 )
+from app.schemas.problems import ArchivedProblem, InUseTransactionProblem
 from app.services import payees
 
 router = APIRouter(prefix="/payees", tags=["payees"], route_class=SingleValueRoute)
@@ -80,9 +81,10 @@ def list_payees(
         },
         status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has a payee with this name, ignoring case,"
-            " archived or not; `existing` names it",
+            " archived or not (`/problems/name-conflict`); `existing` names it",
             PayeeNameConflictProblem,
         ),
+        status.HTTP_422_UNPROCESSABLE_CONTENT: UNPROCESSABLE_CREATE,
     },
 )
 def create_payee(
@@ -156,7 +158,9 @@ def get_payee(
         status.HTTP_409_CONFLICT: documented_problem(
             "The payee is archived (`/problems/archived`), or the current user"
             " already has another payee with this name, ignoring case, archived"
-            " or not (`/problems/name-conflict`, with `existing` naming it)"
+            " or not (`/problems/name-conflict`, with `existing` naming it)",
+            ArchivedProblem,
+            PayeeNameConflictProblem,
         ),
     },
 )
@@ -200,7 +204,8 @@ def update_payee(
         status.HTTP_404_NOT_FOUND: PAYEE_NOT_FOUND,
         status.HTTP_409_CONFLICT: documented_problem(
             "A transaction uses the payee (`/problems/in-use/transaction`), so it"
-            " can't be deleted; archive it instead"
+            " can't be deleted; archive it instead",
+            InUseTransactionProblem,
         ),
     },
 )

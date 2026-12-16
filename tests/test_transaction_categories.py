@@ -18,6 +18,7 @@ from problems import (
     expected_body_validation_problem,
     expected_name_conflict_problem,
     expected_parameter_validation_problem,
+    expected_problem_content,
     with_parsed_existing_archive_time,
     without_error_details,
 )
@@ -414,9 +415,10 @@ def test_update_returns_not_found_problem_for_a_malformed_id(
 def test_update_documents_its_conflict_problems(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     conflict = paths[f"{PATH}/{{transactionCategoryId}}"]["put"]["responses"]["409"]
-    assert conflict["content"] == {
-        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
-    }
+    assert conflict["content"] == expected_problem_content(
+        ("/problems/archived", "ArchivedProblem"),
+        ("/problems/name-conflict", "TransactionCategoryNameConflictProblem"),
+    )
 
 
 # ==============
@@ -500,9 +502,10 @@ def test_delete_returns_not_found_problem_for_a_malformed_id(
 def test_delete_documents_its_in_use_problems(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     conflict = paths[f"{PATH}/{{transactionCategoryId}}"]["delete"]["responses"]["409"]
-    assert conflict["content"] == {
-        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
-    }
+    assert conflict["content"] == expected_problem_content(
+        ("/problems/in-use/transaction", "InUseTransactionProblem"),
+        ("/problems/in-use/item-category", "InUseItemCategoryProblem"),
+    )
 
 
 # =============================

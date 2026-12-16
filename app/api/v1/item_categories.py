@@ -14,7 +14,11 @@ from app.api.dependencies import (
     TransactionCategoryRepositoryDep,
 )
 from app.api.idempotency import NewRecord
-from app.api.openapi import documented_problem
+from app.api.openapi import (
+    UNPROCESSABLE_CREATE_REFERENCES,
+    UNPROCESSABLE_REFERENCES,
+    documented_problem,
+)
 from app.api.problems import (
     INVALID_REFERENCE,
     INVALID_REFERENCE_DETAIL,
@@ -33,7 +37,7 @@ from app.schemas.item_categories import (
     ItemCategoryResponse,
     ItemCategoryUpdateRequest,
 )
-from app.schemas.problems import ProblemErrorEntry
+from app.schemas.problems import ArchivedProblem, InUseItemProblem, ProblemErrorEntry
 from app.services import item_categories
 
 router = APIRouter(
@@ -102,9 +106,11 @@ def list_item_categories(
         },
         status.HTTP_409_CONFLICT: documented_problem(
             "The current user already has an item category with this name,"
-            " ignoring case, archived or not; `existing` names it",
+            " ignoring case, archived or not (`/problems/name-conflict`);"
+            " `existing` names it",
             ItemCategoryNameConflictProblem,
         ),
+        status.HTTP_422_UNPROCESSABLE_CONTENT: UNPROCESSABLE_CREATE_REFERENCES,
     },
 )
 def create_item_category(
@@ -201,8 +207,11 @@ def get_item_category(
             "The item category is archived (`/problems/archived`), or the current"
             " user already has another item category with this name, ignoring"
             " case, archived or not (`/problems/name-conflict`, with `existing`"
-            " naming it)"
+            " naming it)",
+            ArchivedProblem,
+            ItemCategoryNameConflictProblem,
         ),
+        status.HTTP_422_UNPROCESSABLE_CONTENT: UNPROCESSABLE_REFERENCES,
     },
 )
 def update_item_category(
@@ -263,7 +272,8 @@ def update_item_category(
             "An item uses the item category, archived or not"
             " (`/problems/in-use/item`), so it can't be deleted; archive it"
             " instead. `GET /items?itemCategoryId=` with `archived=all` lists the"
-            " items that use it"
+            " items that use it",
+            InUseItemProblem,
         ),
     },
 )
