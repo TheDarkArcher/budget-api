@@ -28,7 +28,7 @@ from app.services import payees
 router = APIRouter(prefix="/payees", tags=["payees"], route_class=SingleValueRoute)
 
 # camelCase on the wire, as the rest of the API is.
-PayeeIdPath = Annotated[UUID, Path(alias="payeeId")]
+PayeeIdPath = Annotated[UUID, Path(alias="payeeId", title="Payee Id")]
 PAYEE_NOT_FOUND = documented_problem(
     "The current user has no payee with this id, or the id is malformed"
 )

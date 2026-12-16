@@ -282,7 +282,7 @@ def test_idempotency_key_is_documented_with_its_length_and_lifetime(
             "type": "string",
             "minLength": 1,
             "maxLength": 255,
-            "title": "Idempotency-Key",
+            "title": "Idempotency Key",
         },
     }
 

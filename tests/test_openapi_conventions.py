@@ -38,8 +38,15 @@ DOCSTRING_SECTIONS = re.compile(
 HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 VERSIONED_API_PATH = re.compile(r"^/api/v\d+(/|$)")
 CAMEL_CASE = re.compile(r"^[a-z][a-zA-Z0-9]*$")
+# Where a name's words split: at hyphens, for headers such as Idempotency-Key,
+# and at case changes, keeping acronyms such as URL whole.
+TITLE_WORD_BOUNDARIES = re.compile(r"-|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 SCHEMA_REF_PREFIX = "#/components/schemas/"
+# Words a title keeps as they're written, such as units.
+WORDS_AS_WRITTEN = {"ms"}
+# Names that aren't words, with titles saying what they hold.
+TITLES_BY_HAND = {"q": "Search"}
 
 NAME_CONFLICT = "/problems/name-conflict"
 ARCHIVED = "/problems/archived"
@@ -256,6 +263,33 @@ def problem_responses() -> list[Any]:
     ]
 
 
+def expected_title(name: str) -> str:
+    if name in TITLES_BY_HAND:
+        return TITLES_BY_HAND[name]
+    words = [word for word in TITLE_WORD_BOUNDARIES.split(name) if word]
+    return " ".join(
+        word.lower() if word.lower() in WORDS_AS_WRITTEN else word[0].upper() + word[1:]
+        for word in words
+    )
+
+
+def titles() -> Iterator[tuple[str, str, str]]:
+    """Yield the location, name and title of every property and parameter."""
+    for schema_name, schema in SCHEMAS.items():
+        for name, member in schema.get("properties", {}).items():
+            if "title" in member:
+                yield f"{schema_name}.{name}", name, member["title"]
+    for path, path_item in DOCUMENT["paths"].items():
+        for method, operation in path_item.items():
+            if method not in HTTP_METHODS:
+                continue
+            for parameter in operation.get("parameters", []):
+                name = parameter["name"]
+                if "title" in parameter["schema"]:
+                    location = f"{method} {path} {name}"
+                    yield location, name, parameter["schema"]["title"]
+
+
 # ==================
 # |   Operations   |
 # ==================
@@ -400,3 +434,17 @@ def test_problem_type_description_advises_handling_unknown_types() -> None:
         if UNKNOWN_TYPE_ADVICE not in schema["properties"]["type"]["description"]
     }
     assert without_advice == set()
+
+
+# ==============
+# |   Titles   |
+# ==============
+
+
+def test_titles_read_as_words() -> None:
+    unreadable = {
+        location: title
+        for location, name, title in titles()
+        if title != expected_title(name)
+    }
+    assert unreadable == {}

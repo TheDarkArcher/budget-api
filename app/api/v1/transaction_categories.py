@@ -37,7 +37,9 @@ router = APIRouter(
 )
 
 # camelCase on the wire, as the rest of the API is.
-TransactionCategoryIdPath = Annotated[UUID, Path(alias="transactionCategoryId")]
+TransactionCategoryIdPath = Annotated[
+    UUID, Path(alias="transactionCategoryId", title="Transaction Category Id")
+]
 TRANSACTION_CATEGORY_NOT_FOUND = documented_problem(
     "The current user has no transaction category with this id, or the id is malformed"
 )

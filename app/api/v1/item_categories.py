@@ -47,7 +47,9 @@ router = APIRouter(
 )
 
 # camelCase on the wire, as the rest of the API is.
-ItemCategoryIdPath = Annotated[UUID, Path(alias="itemCategoryId")]
+ItemCategoryIdPath = Annotated[
+    UUID, Path(alias="itemCategoryId", title="Item Category Id")
+]
 ITEM_CATEGORY_NOT_FOUND = documented_problem(
     "The current user has no item category with this id, or the id is malformed"
 )

@@ -28,6 +28,7 @@ IdempotencyKeyHeader = Annotated[
     WithJsonSchema({"type": "string", "minLength": 1, "maxLength": MAX_KEY_LENGTH}),
     Header(
         alias="Idempotency-Key",
+        title="Idempotency Key",
         description="Makes the request safe to repeat: a repeat with the same key"
         " and request returns the original response instead of creating another"
         " record, and the same key with a different request returns a 422"

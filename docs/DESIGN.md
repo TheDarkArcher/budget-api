@@ -543,6 +543,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   - Every operation has a short, sentence-case `summary` that reads as its `operationId` in words, such as "List payees".
   - A summary for a single record takes an article, such as "Create a payee" and "Get the current user".
 - **Descriptions:** operation, response and field descriptions are written for clients, without docstring sections such as `Args:`.
+- **Titles:** property and parameter titles are their names as words in title case, such as "Archived At" and "Page Size", with a unit's abbreviation kept as it is written, such as "Latency ms". A name that isn't a word, such as `q`, has a title saying what it holds, such as "Search".
 - **Parameters:** each parameter's schema carries the limits it can express, such as lengths, ranges and allowed values. Limits it can't express, such as no NUL character or a length counted after trimming, are in its description, and the `Idempotency-Key` description says how long a key lasts.
 - **Problem schemas:**
   - Every named problem type in [Errors](#89-errors) has a schema in which `type` is a constant of that problem type.
