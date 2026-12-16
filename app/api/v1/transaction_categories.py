@@ -11,7 +11,7 @@ from app.api.dependencies import (
     TransactionCategoryRepositoryDep,
 )
 from app.api.idempotency import NewRecord
-from app.api.openapi import UNPROCESSABLE_CREATE, documented_problem
+from app.api.openapi import EXAMPLE_ID, UNPROCESSABLE_CREATE, documented_problem
 from app.api.problems import NAME_CONFLICT, ProblemError
 from app.api.routing import SingleValueRoute
 from app.schemas.problems import (
@@ -93,6 +93,7 @@ def list_transaction_categories(
                 "Location": {
                     "description": "The new transaction category's path.",
                     "schema": {"type": "string"},
+                    "example": f"/api/v1/transaction-categories/{EXAMPLE_ID}",
                 }
             },
         },

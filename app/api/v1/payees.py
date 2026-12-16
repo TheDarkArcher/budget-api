@@ -11,7 +11,7 @@ from app.api.dependencies import (
     PayeeRepositoryDep,
 )
 from app.api.idempotency import NewRecord
-from app.api.openapi import UNPROCESSABLE_CREATE, documented_problem
+from app.api.openapi import EXAMPLE_ID, UNPROCESSABLE_CREATE, documented_problem
 from app.api.problems import NAME_CONFLICT, ProblemError
 from app.api.routing import SingleValueRoute
 from app.schemas.pagination import ArchivableLookupResourceParameters
@@ -76,6 +76,7 @@ def list_payees(
                 "Location": {
                     "description": "The new payee's path.",
                     "schema": {"type": "string"},
+                    "example": f"/api/v1/payees/{EXAMPLE_ID}",
                 }
             },
         },
