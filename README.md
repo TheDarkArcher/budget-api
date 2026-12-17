@@ -217,3 +217,8 @@ This project is developed with the help of an AI coding assistant,
 ## Licence
 
 [MIT](LICENSE)
+
+The `library-skills` skill in `.claude/skills/library-skills/` is
+third-party material from the
+[Library Skills project](https://github.com/tiangolo/library-skills), under
+its own [MIT licence](.claude/skills/library-skills/LICENSE).
