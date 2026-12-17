@@ -222,3 +222,9 @@ The `library-skills` skill in `.claude/skills/library-skills/` is
 third-party material from the
 [Library Skills project](https://github.com/tiangolo/library-skills), under
 its own [MIT licence](.claude/skills/library-skills/LICENSE).
+
+The `changelog-writing` skill in `.claude/skills/changelog-writing/` is
+third-party material from [kjanat/skills](https://github.com/kjanat/skills),
+under its own [MIT licence](.claude/skills/changelog-writing/LICENSE), and
+changed to fit this project;
+[CHANGES.md](.claude/skills/changelog-writing/CHANGES.md) records the changes.
