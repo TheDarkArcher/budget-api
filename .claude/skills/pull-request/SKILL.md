@@ -24,7 +24,7 @@ The rules are in the Git section of `AGENTS.md` and the "Git workflow" and "Vers
 - User-visible changes, to the API or to how the project is set up and run, are in `CHANGELOG.md` under `Unreleased`, with breaking changes under their own **Breaking** heading. Agent tooling such as skills, hooks and agent definitions isn't user-visible and needs no entry.
 
 If the changelog is missing entries:
-1. Draft them in the Keep a Changelog style the file already uses, and show them to the maintainer for approval.
+1. Draft them as the `changelog-writing` skill describes, and show them to the maintainer for approval.
 2. Once approved, add them and have the change reviewed, as CLAUDE.md requires.
 3. Commit only `CHANGELOG.md`, with the changelog pattern in AGENTS.md. Approving the entries is the request to make this commit.
 4. Continue to opening the pull request.
