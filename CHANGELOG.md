@@ -166,5 +166,27 @@ Breaking changes are listed under their own **Breaking** heading.
   nested object, with a `/problems/validation` problem whose `errors` entries
   point at each such field. Query parameters an endpoint doesn't declare are
   still ignored.
+- Problem types in the OpenAPI schema: each 409 and 422 response references
+  the schema of every problem type the operation can return with that status,
+  in a `oneOf` with a `discriminator` on `type` when there are several, and
+  the response's description names them. Each problem type without extension
+  members has one shared schema, such as `ValidationProblem`. `errors` is
+  required on `ValidationProblem` and `InvalidReferenceProblem` and left out
+  of the other problem type schemas, which never have it. The description of
+  `type` says to handle a type the response doesn't list as a plain problem.
+- Readable titles in the OpenAPI schema: property and parameter titles are
+  their names as words, such as "Archived At" and "Page Size".
+- An example path on the `Location` header of each 201 response in the
+  OpenAPI schema, such as `/api/v1/payees/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f`,
+  showing that it holds a path relative to the API's host.
+- Patterns in the OpenAPI schema, so a client validating from `openapi.json`
+  alone refuses what the server does: names refuse a value of only whitespace
+  or one holding a NUL character, item size values refuse a value that isn't
+  above 0 or has more than 12 digits or 2 decimal places, and `q` refuses a
+  NUL character. Each pattern allows the surrounding whitespace the server
+  trims.
+- A description of the API and of each operation tag in the OpenAPI schema,
+  so `/docs` and generated clients describe the API and each group of
+  endpoints.
 
 [Unreleased]: https://github.com/TheDarkArcher/budget-api/commits/main
