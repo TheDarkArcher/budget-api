@@ -98,6 +98,23 @@ OPERATIONS = [
     if method in HTTP_METHODS
 ]
 CONFLICT_STATUSES = ["409", "422"]
+# Request bodies refuse fields they don't declare.
+REQUEST_SCHEMAS = [
+    name
+    for name, schema in SCHEMAS.items()
+    if schema.get("additionalProperties") is False
+]
+NAMED_REQUEST_SCHEMAS = [
+    name for name in REQUEST_SCHEMAS if "name" in SCHEMAS[name]["properties"]
+]
+SEARCH_PATTERNS = [
+    pytest.param(parameter["schema"].get("pattern", ""), id=f"{method} {path}")
+    for path, path_item in DOCUMENT["paths"].items()
+    for method, operation in path_item.items()
+    if method in HTTP_METHODS
+    for parameter in operation.get("parameters", [])
+    if parameter["name"] == "q"
+]
 
 
 def segments(path: str) -> list[str]:
@@ -291,6 +308,11 @@ def titles() -> Iterator[tuple[str, str, str]]:
                     yield location, name, parameter["schema"]["title"]
 
 
+def pattern_of(schema_name: str, member: str) -> str:
+    pattern: str = SCHEMAS[schema_name]["properties"][member]["pattern"]
+    return pattern
+
+
 # ==================
 # |   Operations   |
 # ==================
@@ -459,3 +481,137 @@ def test_titles_read_as_words() -> None:
         if title != expected_title(name)
     }
     assert unreadable == {}
+
+
+# ===================
+# |   Constraints   |
+# ===================
+
+
+@pytest.mark.parametrize("schema_name", NAMED_REQUEST_SCHEMAS)
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(" ", id="space"),
+        pytest.param("\t\r\n", id="tab and line breaks"),
+        pytest.param("\u00a0\u3000", id="no-break and ideographic spaces"),
+        pytest.param("\u0085", id="next line"),
+        pytest.param("\u2028", id="line separator"),
+    ],
+)
+def test_name_pattern_doesnt_match_a_name_of_only_whitespace(
+    schema_name: str, name: str
+) -> None:
+    assert re.search(pattern_of(schema_name, "name"), name) is None
+
+
+@pytest.mark.parametrize("schema_name", NAMED_REQUEST_SCHEMAS)
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("\x00", id="NUL alone"),
+        pytest.param("Mi\x00lk", id="NUL inside a name"),
+        pytest.param(" Milk \x00", id="NUL after surrounding whitespace"),
+    ],
+)
+def test_name_pattern_doesnt_match_a_name_with_a_nul_character(
+    schema_name: str, name: str
+) -> None:
+    assert re.search(pattern_of(schema_name, "name"), name) is None
+
+
+@pytest.mark.parametrize("schema_name", NAMED_REQUEST_SCHEMAS)
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("  Milk\u3000", id="surrounding whitespace"),
+        pytest.param("\ufeff", id="byte order mark"),
+        pytest.param("\u001c", id="file separator"),
+    ],
+)
+def test_name_pattern_matches_a_name_with_a_character_the_server_doesnt_trim(
+    schema_name: str, name: str
+) -> None:
+    assert re.search(pattern_of(schema_name, "name"), name) is not None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("0", id="zero"),
+        pytest.param(" 0.00 ", id="zero with decimal places"),
+        pytest.param("1.123", id="three decimal places"),
+        pytest.param("0.001", id="three decimal places below one"),
+        pytest.param("12345678901", id="eleven whole digits"),
+        pytest.param("99999999999.99", id="thirteen digits"),
+        pytest.param("-1", id="negative"),
+    ],
+)
+def test_size_value_pattern_doesnt_match_a_value_outside_its_limits(value: str) -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), value) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("1.", id="point without a digit after it"),
+        pytest.param(".5", id="point without a digit before it"),
+        pytest.param(" ", id="blank"),
+    ],
+)
+def test_size_value_pattern_doesnt_match_a_malformed_value(value: str) -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), value) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("0.01", id="smallest value"),
+        pytest.param("9999999999.99", id="largest value"),
+        pytest.param("500.000", id="trailing zeros"),
+        pytest.param("0001", id="leading zeros"),
+    ],
+)
+def test_size_value_pattern_matches_a_value_within_its_limits(value: str) -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), value) is not None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(" 500\t", id="space and tab"),
+        pytest.param("\u001c5\u0085", id="file separator and next line"),
+    ],
+)
+def test_size_value_pattern_matches_surrounding_whitespace_the_server_trims(
+    value: str,
+) -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), value) is not None
+
+
+@pytest.mark.parametrize("pattern", SEARCH_PATTERNS)
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("\x00", id="NUL alone"),
+        pytest.param("mi\x00lk", id="NUL inside text"),
+    ],
+)
+def test_search_pattern_doesnt_match_text_with_a_nul_character(
+    pattern: str, text: str
+) -> None:
+    assert re.search(pattern, text) is None
+
+
+@pytest.mark.parametrize("pattern", SEARCH_PATTERNS)
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("", id="blank"),
+        pytest.param(" milk ", id="surrounding whitespace"),
+    ],
+)
+def test_search_pattern_matches_text_without_a_nul_character(
+    pattern: str, text: str
+) -> None:
+    assert re.search(pattern, text) is not None

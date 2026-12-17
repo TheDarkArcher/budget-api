@@ -104,6 +104,7 @@
               "maxLength": 100,
               "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
+              "pattern": "^[^\\x00]*$",
               "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
@@ -664,6 +665,7 @@
               "maxLength": 100,
               "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
+              "pattern": "^[^\\x00]*$",
               "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
@@ -1338,6 +1340,7 @@
               "maxLength": 100,
               "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
+              "pattern": "^[^\\x00]*$",
               "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
@@ -1868,6 +1871,7 @@
               "maxLength": 100,
               "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
+              "pattern": "^[^\\x00]*$",
               "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
@@ -2254,6 +2258,7 @@
               "maxLength": 100,
               "title": "Search",
               "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character.",
+              "pattern": "^[^\\x00]*$",
               "default": ""
             },
             "description": "Lists only records whose name contains this text, ignoring case. Surrounding whitespace is trimmed, and blank text is ignored. At most 100 characters after trimming, and no NUL character."
@@ -3082,6 +3087,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The category's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           },
@@ -3311,6 +3317,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The category's new name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           },
@@ -3341,6 +3348,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The item's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           },
@@ -3725,6 +3733,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The item's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           },
@@ -3928,6 +3937,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The payee's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           }
@@ -4084,10 +4094,10 @@
         "properties": {
           "value": {
             "type": "string",
-            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "pattern": "^[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(0*[1-9][0-9]{0,9}(\\.[0-9]{1,2}0*)?|0+\\.([1-9][0-9]?|0[1-9])0*)[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$",
             "format": "decimal",
             "title": "Value",
-            "description": "The size's value, such as `500`. It must be more than 0, with at most 12 digits, 2 of them after the decimal point."
+            "description": "The size's value, such as `500`. Surrounding whitespace is trimmed, and it must then be more than 0, with at most 12 digits, 2 of them after the decimal point."
           },
           "unit": {
             "$ref": "#/components/schemas/SizeUnit",
@@ -4237,6 +4247,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The tag's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           }
@@ -4277,6 +4288,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The category's name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           },
@@ -4461,6 +4473,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "^[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\x00][^\\x00]*$",
             "title": "Name",
             "description": "The category's new name. Surrounding whitespace is trimmed, and it must then be 1 to 100 characters long, with no NUL character."
           }

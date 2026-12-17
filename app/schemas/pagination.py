@@ -9,7 +9,7 @@ from pydantic import AfterValidator, ConfigDict, Field, StringConstraints
 
 from app.domain.lists import ArchivedFilter, LookupResourceCriteria, NameSort, SortOrder
 from app.schemas.base import ApiModel
-from app.schemas.fields import reject_nul
+from app.schemas.fields import NUL_FREE_PATTERN, reject_nul
 
 
 class PageParameters(ApiModel):
@@ -41,6 +41,7 @@ class LookupResourceParameters[Sort: StrEnum = NameSort](PageParameters):
         description="Lists only records whose name contains this text, ignoring"
         " case. Surrounding whitespace is trimmed, and blank text is ignored."
         " At most 100 characters after trimming, and no NUL character.",
+        json_schema_extra={"pattern": NUL_FREE_PATTERN},
     )
     # Validating the default turns it into the resource's own enum.
     sort: Sort = Field(

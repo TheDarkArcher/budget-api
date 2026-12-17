@@ -24,6 +24,18 @@ from app.schemas.base import ApiModel
 
 # ASCII digits only, as `\d` would also match other scripts' digits.
 DECIMAL_STRING_PATTERN = r"^[0-9]+(\.[0-9]+)?$"
+# The whitespace the server trims, for character classes in patterns, spelt out
+# because `\s` differs between Python and the ECMA-262 patterns of JSON Schema.
+# Names are trimmed by Pydantic, which removes Unicode's White_Space; decimals by
+# `str.strip()`, which also removes U+001C to U+001F.
+NAME_WHITESPACE = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+DECIMAL_WHITESPACE = (
+    r"\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+# The NUL character, which `reject_nul` refuses, for character classes in patterns.
+NUL = r"\x00"
+# Text without a NUL character.
+NUL_FREE_PATTERN = rf"^[^{NUL}]*$"
 
 
 def reject_nul(value: str) -> str:
@@ -72,10 +84,17 @@ def reject_repeats[T: Hashable](values: list[T]) -> list[T]:
     return values
 
 
+# The pattern only documents that a name needs a character the server doesn't
+# trim and holds no NUL character; `min_length` and `reject_nul` check them.
 Name = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
     AfterValidator(reject_nul),
+    Field(
+        json_schema_extra={
+            "pattern": rf"^[{NAME_WHITESPACE}]*[^{NAME_WHITESPACE}{NUL}][^{NUL}]*$"
+        }
+    ),
 ]
 
 
