@@ -1,0 +1,9 @@
+# vacuum's recommended OpenAPI rules, less those that clash with how this
+# project writes openapi.json. Run with: vacuum lint -r .vacuum.yaml openapi.json
+extends: [[vacuum:oas, recommended]]
+rules:
+  # Fields shared across resources reuse one description on purpose.
+  description-duplication: off
+  oas3-missing-example: off
+  # The exported schema names no server: clients choose where the API runs.
+  oas3-api-servers: off

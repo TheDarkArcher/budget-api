@@ -1,7 +1,7 @@
 ---
 name: api-consumer-reviewer
 description: Reviews the API contract from the view of a frontend developer building a client against it - changes to openapi.json and to docs/DESIGN.md's Domain Rules and API Design, or the whole API when asked for a full audit. Use proactively after openapi.json is re-exported or those DESIGN.md sections change, or when asked to audit the API. Read-only; reports findings without editing files.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, mcp__vacuum__lint_openapi
 model: sonnet
 memory: project
 ---
@@ -68,6 +68,13 @@ the contract itself.
 Read DESIGN.md "Domain Rules" and "API Design", found by their header text. Read
 `openapi.json` in full for a full audit; in diff mode read the changed paths and
 schemas, plus enough of the rest to compare them with their neighbours.
+
+When the review covers `openapi.json`, call `mcp__vacuum__lint_openapi`, which
+lints it with vacuum under the project's ruleset, and use its results as leads for
+Step 4. In diff mode, use only the results on changed paths and schemas. A result
+is a lint rule of thumb, not a project rule: leave it out when DESIGN.md "API
+Design" settles the point. If the tool is missing or the call fails, say so in the
+report and review without it.
 
 Label each finding **built** (about `openapi.json`) or **planned** (about an
 endpoint DESIGN.md describes that `openapi.json` doesn't have yet). Add **design
