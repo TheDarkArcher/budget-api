@@ -10,38 +10,25 @@ run on its own merits; this list is not a checklist.
 
 Open:
 
-- `PayeeRequest.name`, `TagRequest.name`,
-  `TransactionCategoryCreateRequest.name` and
-  `TransactionCategoryUpdateRequest.name` (and later request name fields)
-  declare `minLength: 1`, but the server trims first, so a whitespace-only
-  name passes the schema and is refused with a 422. The description says so
-  and there is no `pattern`. Suggestion. Seen in 7 reviews (payee, tag,
-  transaction category create and PUT, item category PUT, item create,
-  item PUT; same shape each time). Planned for OpenAPI polish: a `pattern`
-  that needs one non-whitespace character, so don't raise it again until
-  that is in the contract.
+- A 409 or 422 `oneOf` with a closed `discriminator` conflicts with each
+  `type` description's advice that clients handle a type the response doesn't
+  list: a strict generated union fails on an unknown type. Suggestion. Seen in
+  3 reviews (all 2026-12-15). The maintainer declined adding the plain
+  `Problem` to each `oneOf`.
 
-- `SizeRequest.value`'s `pattern` (`^[0-9]+(\.[0-9]+)?$`) accepts `0`, `0.00`
-  and values over 12 digits or 2 decimal places, which the server refuses with
-  a 422; only the description states the limits. Suggestion. Seen in 2
-  reviews (2026-12-06 item create, 2026-12-10 item PUT). Planned for
-  OpenAPI polish: a `pattern` that needs a positive value within those
-  limits, so don't raise it again until that is in the contract.
+Accepted (don't raise again):
 
-- `POST /item-categories`, `PUT /item-categories/{itemCategoryId}` and
-  `POST /items` declare their 422 as the generic `Problem` ("Validation
-  Error"), but each can also return `/problems/invalid-reference` (unknown or
-  archived `transactionCategoryIds` or `itemCategoryId`, or unknown or another
-  user's `tagIds`), and 8.10 wants a `oneOf` with a `discriminator` on `type`
-  when an operation can return several problem types with a status. Warning.
-  Seen in 5 reviews (2026-12-01, 2026-12-03 on the item category PUT,
-  2026-12-06 on `POST /items`, 2026-12-08 on `POST /items` with
-  `tagIds`, 2026-12-10 on `PUT /items/{itemId}`).
-  Planned for OpenAPI polish: the invalid-reference schema and the `oneOf`
-  422s on every write that takes ids, so don't raise it again until those
-  are in the contract.
+- Declined: a shared whitespace class for the name and size `pattern`s. The
+  server keeps U+001C-U+001F in names (pydantic-core's trim doesn't remove
+  them) but strips them from decimals with `str.strip()`, so the classes
+  differ on purpose.
 
-Accepted (don't raise again), from reviews of the 8.7 "Request bodies" and
+- Settled: `maxLength` on names and `q` is not a UTF-16 mismatch. JSON
+  Schema defines string length as the number of characters (code points,
+  RFC 8259), and ajv counts a surrogate pair as one character, so 100
+  emoji pass in both the server and a JS client. Don't raise it.
+
+From reviews of the 8.7 "Request bodies" and
 "Query parameters" rules:
 
 - Settled: the transaction category PUT body is `{name}` only. A PUT that

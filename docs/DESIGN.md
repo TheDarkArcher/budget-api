@@ -542,9 +542,12 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 - **Summaries:**
   - Every operation has a short, sentence-case `summary` that reads as its `operationId` in words, such as "List payees".
   - A summary for a single record takes an article, such as "Create a payee" and "Get the current user".
-- **Descriptions:** operation, response and field descriptions are written for clients, without docstring sections such as `Args:`.
+- **Descriptions:** operation, response and field descriptions are written for clients, without docstring sections such as `Args:`. The `Idempotency-Key` description says how long a key lasts.
 - **Titles:** property and parameter titles are their names as words in title case, such as "Archived At" and "Page Size", with a unit's abbreviation kept as it is written, such as "Latency ms". A name that isn't a word, such as `q`, has a title saying what it holds, such as "Search".
-- **Parameters:** each parameter's schema carries the limits it can express, such as lengths, ranges and allowed values. Limits it can't express, such as no NUL character or a length counted after trimming, are in its description, and the `Idempotency-Key` description says how long a key lasts.
+- **Constraints:**
+  - Each parameter's and request body field's schema carries the constraints it can express, such as lengths, ranges, allowed values and patterns.
+  - A pattern allows the surrounding whitespace the server trims, and checks the value that is left. For example, a name needs at least one character that isn't whitespace and can't hold a NUL character, and a size value must be above 0 and within its limits.
+  - Where a schema can't express a constraint exactly, such as a length counted after trimming, the schema may refuse a value the server accepts, but never accepts one that breaks the server's constraints on that value. The description of the field or parameter states the server's rule.
 - **Created records:** the `Location` header on a 201 response has an example of the path it holds, such as `/api/v1/payees/0192f0c4-5b6e-7c3a-9d2f-1a2b3c4d5e6f`.
 - **Problem schemas:**
   - Every named problem type in [Errors](#89-errors) has a schema in which `type` is a constant of that problem type.

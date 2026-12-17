@@ -21,6 +21,7 @@ from app.domain.items import (
 from app.domain.lists import ArchivedFilter
 from app.schemas.base import ApiModel, RequestBody
 from app.schemas.fields import (
+    DECIMAL_WHITESPACE,
     DecimalString,
     Name,
     Reference,
@@ -32,6 +33,16 @@ from app.schemas.item_categories import ItemCategoryReference
 from app.schemas.pagination import ArchivableLookupResourceParameters, Page
 from app.schemas.problems import ProblemBase
 from app.schemas.tags import TagReference
+
+# A size value the server accepts: above 0, with at most 10 whole digits and
+# 2 decimal places besides leading and trailing zeros, and with the whitespace
+# the server trims around it. The pattern only documents the limits; the
+# field's constraints check them.
+SIZE_VALUE_PATTERN = (
+    rf"^[{DECIMAL_WHITESPACE}]*"
+    r"(0*[1-9][0-9]{0,9}(\.[0-9]{1,2}0*)?|0+\.([1-9][0-9]?|0[1-9])0*)"
+    rf"[{DECIMAL_WHITESPACE}]*$"
+)
 
 
 class SizeRequest(RequestBody):
@@ -45,8 +56,10 @@ class SizeRequest(RequestBody):
         gt=0,
         max_digits=12,
         decimal_places=2,
-        description="The size's value, such as `500`. It must be more than 0,"
-        " with at most 12 digits, 2 of them after the decimal point.",
+        description="The size's value, such as `500`. Surrounding whitespace is"
+        " trimmed, and it must then be more than 0, with at most 12 digits, 2 of"
+        " them after the decimal point.",
+        json_schema_extra={"pattern": SIZE_VALUE_PATTERN},
     )
     unit: SizeUnit = Field(description="The size's unit.")
 
