@@ -2,6 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Budget Tracker API",
+    "description": "Budget Tracker API records income and expenses and organises them into categories.",
     "version": "0.1.0"
   },
   "paths": {
@@ -4550,5 +4551,35 @@
         "description": "A `/problems/validation` problem: the request is malformed or breaks a rule."
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "transaction-categories",
+      "description": "Income and expense categories for transactions. A category's type, income or expense, is set when it's created."
+    },
+    {
+      "name": "item-categories",
+      "description": "Categories for items, each linked to the transaction categories it can be used with."
+    },
+    {
+      "name": "payees",
+      "description": "Who a transaction is with, kept as a reusable list."
+    },
+    {
+      "name": "tags",
+      "description": "Labels for items, kept as a reusable list. Tags are deleted rather than archived."
+    },
+    {
+      "name": "items",
+      "description": "Things bought, each with an item category, optional tags and one or more sizes."
+    },
+    {
+      "name": "users",
+      "description": "The current user."
+    },
+    {
+      "name": "health",
+      "description": "Liveness and readiness checks for a load balancer or orchestrator, outside `/api/v1`."
+    }
+  ]
 }

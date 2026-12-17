@@ -545,6 +545,8 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   - A summary for a single record takes an article, such as "Create a payee" and "Get the current user".
 - **Descriptions:** operation, response and field descriptions are written for clients, without docstring sections such as `Args:`. The `Idempotency-Key` description says how long a key lasts.
 - **Titles:** property and parameter titles are their names as words in title case, such as "Archived At" and "Page Size", with a unit's abbreviation kept as it is written, such as "Latency ms". A name that isn't a word, such as `q`, has a title saying what it holds, such as "Search".
+- **Info:** the document's `info` has a description of what the API does.
+- **Operation tags:** each operation has one tag, naming the resource or group of endpoints it belongs to, such as `payees` or `health`. The document's top-level `tags` lists every tag an operation uses, each with a description, and no others.
 - **Constraints:**
   - Each parameter's and request body field's schema carries the constraints it can express, such as lengths, ranges, allowed values and patterns.
   - A pattern allows the surrounding whitespace the server trims, and checks the value that is left. For example, a name needs at least one character that isn't whitespace and can't hold a NUL character, and a size value must be above 0 and within its limits.

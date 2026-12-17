@@ -97,6 +97,14 @@ OPERATIONS = [
     for method, operation in path_item.items()
     if method in HTTP_METHODS
 ]
+OPERATION_TAGS = {
+    tag
+    for path_item in DOCUMENT["paths"].values()
+    for method, operation in path_item.items()
+    if method in HTTP_METHODS
+    for tag in operation.get("tags", [])
+}
+DECLARED_TAGS = {tag["name"] for tag in DOCUMENT.get("tags", [])}
 CONFLICT_STATUSES = ["409", "422"]
 # Request bodies refuse fields they don't declare.
 REQUEST_SCHEMAS = [
@@ -481,6 +489,46 @@ def test_titles_read_as_words() -> None:
         if title != expected_title(name)
     }
     assert unreadable == {}
+
+
+# ============
+# |   Info   |
+# ============
+
+
+def test_info_has_a_description() -> None:
+    assert DOCUMENT["info"].get("description", "").strip() != ""
+
+
+# ============
+# |   Tags   |
+# ============
+
+
+@pytest.mark.parametrize(("method", "path", "operation"), OPERATIONS)
+def test_operation_has_one_tag(
+    method: str, path: str, operation: dict[str, Any]
+) -> None:
+    assert len(operation.get("tags", [])) == 1
+
+
+def test_top_level_tags_list_every_operation_tag() -> None:
+    unlisted = OPERATION_TAGS - DECLARED_TAGS
+    assert unlisted == set()
+
+
+def test_top_level_tags_list_no_other_tags() -> None:
+    unused = DECLARED_TAGS - OPERATION_TAGS
+    assert unused == set()
+
+
+def test_top_level_tags_have_descriptions() -> None:
+    undescribed = {
+        tag["name"]
+        for tag in DOCUMENT.get("tags", [])
+        if tag.get("description", "").strip() == ""
+    }
+    assert undescribed == set()
 
 
 # ===================

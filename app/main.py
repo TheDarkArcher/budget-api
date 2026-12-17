@@ -14,6 +14,43 @@ from app.core.config import get_settings
 from app.database import engine
 from app.database.engine import ConnectionOpener
 
+DESCRIPTION = (
+    "Budget Tracker API records income and expenses and organises them into categories."
+)
+# The tag of each router's operations, in the order API Design lists them.
+TAGS = [
+    {
+        "name": "transaction-categories",
+        "description": "Income and expense categories for transactions. A"
+        " category's type, income or expense, is set when it's created.",
+    },
+    {
+        "name": "item-categories",
+        "description": "Categories for items, each linked to the transaction"
+        " categories it can be used with.",
+    },
+    {
+        "name": "payees",
+        "description": "Who a transaction is with, kept as a reusable list.",
+    },
+    {
+        "name": "tags",
+        "description": "Labels for items, kept as a reusable list. Tags are"
+        " deleted rather than archived.",
+    },
+    {
+        "name": "items",
+        "description": "Things bought, each with an item category, optional tags"
+        " and one or more sizes.",
+    },
+    {"name": "users", "description": "The current user."},
+    {
+        "name": "health",
+        "description": "Liveness and readiness checks for a load balancer or"
+        " orchestrator, outside `/api/v1`.",
+    },
+]
+
 
 class BudgetAPI(FastAPI):
     """The application, with its error responses documented as problem details."""
@@ -47,7 +84,10 @@ def create_app(open_connection: ConnectionOpener = engine.open_connection) -> Fa
     """
     settings = get_settings()
     app = BudgetAPI(
-        title="Budget Tracker API", version=settings.app_build or __version__
+        title="Budget Tracker API",
+        description=DESCRIPTION,
+        version=settings.app_build or __version__,
+        openapi_tags=TAGS,
     )
     app.state.open_connection = open_connection
     # Middleware added later wraps what was added before. The problem
