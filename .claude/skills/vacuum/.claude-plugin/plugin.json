@@ -1,0 +1,5 @@
+{
+  "name": "vacuum",
+  "version": "0.1.0",
+  "description": "Lints openapi.json with vacuum and the project's ruleset"
+}

@@ -217,6 +217,7 @@ User-defined reports are built as **SQL aggregation in PostgreSQL**. A report de
 - **Environments:** uv for Python versions, environments and the lockfile.
 - **Validation:** Pydantic, with camelCase aliases on the wire.
 - **Linting and types:** ruff for linting and formatting; mypy in strict mode.
+- **OpenAPI linting:** vacuum, installed separately from uv and optional, lints `openapi.json` under the committed `.vacuum.yaml` ruleset. It isn't a quality gate: the [Document tests](#91-testing-pytest) enforce the [API Design](#8-api-design) conventions, and a lint result is a lead to judge against those conventions.
 - **Tests:** pytest.
 - **Project tasks:** Poe the Poet, outlined in [Tooling (Engineering Practice)](#92-tooling).
 - **Continuous integration:** GitHub Actions runs the pipeline described in [Continuous Integration](#93-continuous-integration).
