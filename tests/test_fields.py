@@ -16,7 +16,14 @@ from problems import (
 )
 
 from app.schemas.base import ApiModel
-from app.schemas.fields import DecimalString, Name, Reference
+from app.schemas.fields import (
+    DecimalString,
+    Money,
+    Name,
+    Quantity,
+    Reference,
+    TransactionLineTotal,
+)
 
 # ====================
 # |   Probe fields   |
@@ -27,11 +34,21 @@ ACTIVE_ID = UUID("00000000-0000-7000-8000-00000000000a")
 ARCHIVED_ID = UUID("00000000-0000-7000-8000-00000000000b")
 REFERENCE_ARCHIVED_AT = datetime(2026, 11, 24, 9, 30, tzinfo=UTC)
 VALID_BODY = {"name": "Corner Store", "value": "500"}
+VALID_TRANSACTION_LINE = {"quantity": "1", "lineTotal": "1.00"}
 
 
 class ProbeFields(ApiModel):
     name: Name
     value: DecimalString
+
+
+class ProbeTransactionLine(ApiModel):
+    quantity: Quantity
+    line_total: TransactionLineTotal
+
+
+class ProbeMoney(ApiModel):
+    amount: Money
 
 
 class ProbeReference(Reference):
@@ -44,6 +61,14 @@ def echo_fields(body: ProbeFields) -> ProbeFields:
 
 def get_stored_fields() -> ProbeFields:
     return ProbeFields(name="Corner Store", value=Decimal("500.00"))
+
+
+def echo_transaction_line(body: ProbeTransactionLine) -> ProbeTransactionLine:
+    return body
+
+
+def get_money(value: str) -> ProbeMoney:
+    return ProbeMoney(amount=Decimal(value))
 
 
 def list_references() -> list[ProbeReference]:
@@ -66,6 +91,10 @@ def probe_client(
 ) -> Iterator[TestClient]:
     probe_router.add_api_route("/test/fields", echo_fields, methods=["POST"])
     probe_router.add_api_route("/test/fields", get_stored_fields, methods=["GET"])
+    probe_router.add_api_route(
+        "/test/transaction-lines", echo_transaction_line, methods=["POST"]
+    )
+    probe_router.add_api_route("/test/money", get_money, methods=["GET"])
     probe_router.add_api_route("/test/references", list_references, methods=["GET"])
 
     with TestClient(make_app()) as client:
@@ -199,6 +228,164 @@ def test_decimal_that_is_not_a_plain_decimal_string_returns_validation_problem(
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/value"
+    )
+
+
+# =============
+# |   Money   |
+# =============
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        pytest.param("5", "5.00", id="no decimal places"),
+        pytest.param("6.2", "6.20", id="one decimal place"),
+        pytest.param("12.34", "12.34", id="two decimal places"),
+        pytest.param("0", "0.00", id="zero"),
+        pytest.param("-3", "-3.00", id="negative"),
+    ],
+)
+def test_money_is_returned_with_two_decimal_places(
+    probe_client: TestClient, stored: str, expected: str
+) -> None:
+    response = probe_client.get("/api/v1/test/money", params={"value": stored})
+    assert response.status_code == 200
+    assert response.json() == {"amount": expected}
+
+
+# ==================
+# |   Quantities   |
+# ==================
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    ("sent", "expected"),
+    [
+        pytest.param("1.350", "1.35", id="trailing zero"),
+        pytest.param("1.500", "1.5", id="two trailing zeros"),
+        pytest.param("2.000", "2", id="whole number with decimal places"),
+    ],
+)
+def test_quantity_is_returned_without_trailing_zeros(
+    probe_client: TestClient, sent: str, expected: str
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, "quantity": sent},
+    )
+    assert response.status_code == 200
+    assert response.json() == {**VALID_TRANSACTION_LINE, "quantity": expected}
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "quantity",
+    [
+        pytest.param("0.001", id="smallest value"),
+        pytest.param("999999999.999", id="largest value"),
+    ],
+)
+def test_quantity_within_its_limits_is_accepted(
+    probe_client: TestClient, quantity: str
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, "quantity": quantity},
+    )
+    assert response.status_code == 200
+    assert response.json() == {**VALID_TRANSACTION_LINE, "quantity": quantity}
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "sent",
+    [
+        pytest.param("0", id="zero"),
+        pytest.param("0.000", id="zero with decimal places"),
+        pytest.param("0.0001", id="four decimal places below one"),
+        pytest.param("1.0001", id="four decimal places"),
+        pytest.param("1000000000", id="ten whole digits"),
+    ],
+)
+def test_quantity_outside_its_limits_returns_validation_problem(
+    probe_client: TestClient, sent: str
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, "quantity": sent},
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/quantity"
+    )
+
+
+# ===================
+# |   Line totals   |
+# ===================
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    ("sent", "expected"),
+    [
+        pytest.param("4", "4.00", id="no decimal places"),
+        pytest.param("3.5", "3.50", id="one decimal place"),
+        pytest.param("2.700", "2.70", id="trailing zero"),
+    ],
+)
+def test_line_total_is_returned_with_two_decimal_places(
+    probe_client: TestClient, sent: str, expected: str
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, "lineTotal": sent},
+    )
+    assert response.status_code == 200
+    assert response.json() == {**VALID_TRANSACTION_LINE, "lineTotal": expected}
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "line_total",
+    [
+        pytest.param("0.00", id="zero"),
+        pytest.param("9999999999.99", id="largest value"),
+    ],
+)
+def test_line_total_within_its_limits_is_accepted(
+    probe_client: TestClient, line_total: str
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, "lineTotal": line_total},
+    )
+    assert response.status_code == 200
+    assert response.json() == {**VALID_TRANSACTION_LINE, "lineTotal": line_total}
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "sent",
+    [
+        pytest.param("0.001", id="three decimal places below one"),
+        pytest.param("1.005", id="three decimal places"),
+        pytest.param("10000000000", id="eleven whole digits"),
+    ],
+)
+def test_line_total_outside_its_limits_returns_validation_problem(
+    probe_client: TestClient, sent: str
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, "lineTotal": sent},
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/lineTotal"
     )
 
 
