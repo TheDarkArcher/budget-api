@@ -20,6 +20,7 @@ from app.schemas.fields import (
     DecimalString,
     Money,
     Name,
+    Notes,
     Quantity,
     Reference,
     TransactionLineTotal,
@@ -42,6 +43,10 @@ class ProbeFields(ApiModel):
     value: DecimalString
 
 
+class ProbeNotes(ApiModel):
+    notes: Notes | None = None
+
+
 class ProbeTransactionLine(ApiModel):
     quantity: Quantity
     line_total: TransactionLineTotal
@@ -61,6 +66,10 @@ def echo_fields(body: ProbeFields) -> ProbeFields:
 
 def get_stored_fields() -> ProbeFields:
     return ProbeFields(name="Corner Store", value=Decimal("500.00"))
+
+
+def echo_notes(body: ProbeNotes) -> ProbeNotes:
+    return body
 
 
 def echo_transaction_line(body: ProbeTransactionLine) -> ProbeTransactionLine:
@@ -91,6 +100,7 @@ def probe_client(
 ) -> Iterator[TestClient]:
     probe_router.add_api_route("/test/fields", echo_fields, methods=["POST"])
     probe_router.add_api_route("/test/fields", get_stored_fields, methods=["GET"])
+    probe_router.add_api_route("/test/notes", echo_notes, methods=["POST"])
     probe_router.add_api_route(
         "/test/transaction-lines", echo_transaction_line, methods=["POST"]
     )
@@ -156,6 +166,84 @@ def test_name_with_a_nul_character_returns_validation_problem(
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/name"
+    )
+
+
+# =============
+# |   Notes   |
+# =============
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    ("sent", "expected"),
+    [
+        pytest.param("  loose \t", "loose", id="surrounding spaces and tab"),
+        pytest.param("\nloose\r\n", "loose", id="surrounding line breaks"),
+        pytest.param(
+            " loose  change\non the counter ",
+            "loose  change\non the counter",
+            id="inner whitespace kept",
+        ),
+    ],
+)
+def test_notes_are_trimmed(probe_client: TestClient, sent: str, expected: str) -> None:
+    response = probe_client.post("/api/v1/test/notes", json={"notes": sent})
+    assert response.status_code == 200
+    assert response.json() == {"notes": expected}
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "notes",
+    [
+        pytest.param("", id="empty"),
+        pytest.param(" \t\n", id="whitespace"),
+    ],
+)
+def test_notes_empty_after_trimming_are_null(
+    probe_client: TestClient, notes: str
+) -> None:
+    response = probe_client.post("/api/v1/test/notes", json={"notes": notes})
+    assert response.status_code == 200
+    assert response.json() == {"notes": None}
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    ("sent", "expected"),
+    [
+        pytest.param("x" * 1000, "x" * 1000, id="longest"),
+        pytest.param(f" {'x' * 1000} ", "x" * 1000, id="longest after trimming"),
+    ],
+)
+def test_notes_within_their_length_are_accepted(
+    probe_client: TestClient, sent: str, expected: str
+) -> None:
+    response = probe_client.post("/api/v1/test/notes", json={"notes": sent})
+    assert response.status_code == 200
+    assert response.json() == {"notes": expected}
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_notes_too_long_returns_validation_problem(probe_client: TestClient) -> None:
+    response = probe_client.post("/api/v1/test/notes", json={"notes": "x" * 1001})
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/notes"
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_notes_with_a_nul_character_returns_validation_problem(
+    probe_client: TestClient,
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/notes", json={"notes": "loose\x00change"}
+    )
+    problem_body = assert_problem(response, 422)
+    assert without_error_details(problem_body) == expected_body_validation_problem(
+        "/notes"
     )
 
 

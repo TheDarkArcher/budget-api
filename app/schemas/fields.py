@@ -116,6 +116,30 @@ Name = Annotated[
 ]
 
 
+def _none_if_empty(value: str) -> str | None:
+    """Turn a string that is empty after trimming into ``None``.
+
+    Args:
+        value: The trimmed string sent in the request.
+
+    Returns:
+        The string, or ``None`` if it is empty.
+    """
+    return value or None
+
+
+# Use as `Notes | None`: notes that are empty after trimming become `None`.
+# The pattern only documents that notes hold no NUL character; `reject_nul`
+# checks it.
+Notes = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=1000),
+    AfterValidator(reject_nul),
+    AfterValidator(_none_if_empty),
+    Field(json_schema_extra={"pattern": NUL_FREE_PATTERN}),
+]
+
+
 def _parse_decimal_string(value: Any) -> str | Decimal:
     """Check a request's decimal is a plain decimal string and trim it.
 
