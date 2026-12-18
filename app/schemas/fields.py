@@ -32,6 +32,24 @@ NAME_WHITESPACE = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3
 DECIMAL_WHITESPACE = (
     r"\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 )
+# A quantity the server accepts: above 0, with at most 9 whole digits and
+# 3 decimal places besides leading and trailing zeros, and with the whitespace
+# the server trims around it. The pattern only documents the limits; the
+# type's constraints check them.
+QUANTITY_PATTERN = (
+    rf"^[{DECIMAL_WHITESPACE}]*"
+    r"(0*[1-9][0-9]{0,8}(\.[0-9]{1,3}0*)?|0+\.([1-9][0-9]{0,2}|0[1-9][0-9]?|00[1-9])0*)"
+    rf"[{DECIMAL_WHITESPACE}]*$"
+)
+# A transaction line total the server accepts: 0 or more, with at most 10 whole
+# digits and 2 decimal places besides leading and trailing zeros, and with the
+# whitespace the server trims around it. The pattern only documents the limits;
+# the type's constraints check them.
+TRANSACTION_LINE_TOTAL_PATTERN = (
+    rf"^[{DECIMAL_WHITESPACE}]*"
+    r"0*[0-9]{1,10}(\.[0-9]{1,2}0*)?"
+    rf"[{DECIMAL_WHITESPACE}]*$"
+)
 # The NUL character, which `reject_nul` refuses, for character classes in patterns.
 NUL = r"\x00"
 # Text without a NUL character.
@@ -138,6 +156,18 @@ def _format_decimal(value: Decimal) -> str:
     return f"{value.normalize():f}"
 
 
+def _format_money(value: Decimal) -> str:
+    """Format an amount of money for a response, with 2 decimal places.
+
+    Args:
+        value: The amount to format.
+
+    Returns:
+        The amount in fixed-point notation, such as `"3.50"` or `"-12.00"`.
+    """
+    return f"{value:.2f}"
+
+
 def drop_null_branch(schema: dict[str, Any]) -> None:
     """Remove the null branch from an optional query parameter's JSON schema.
 
@@ -186,6 +216,36 @@ DecimalString = Annotated[
     PlainSerializer(_format_decimal, return_type=str, when_used="json"),
     WithJsonSchema(
         {"type": "string", "format": "decimal", "pattern": DECIMAL_STRING_PATTERN}
+    ),
+]
+
+
+# An amount of money, such as a total, formatted with 2 decimal places.
+Money = Annotated[
+    DecimalString,
+    PlainSerializer(_format_money, return_type=str, when_used="json"),
+    WithJsonSchema({"type": "string", "format": "decimal"}),
+]
+
+
+Quantity = Annotated[
+    DecimalString,
+    Field(
+        gt=0,
+        max_digits=12,
+        decimal_places=3,
+        json_schema_extra={"pattern": QUANTITY_PATTERN},
+    ),
+]
+
+
+TransactionLineTotal = Annotated[
+    Money,
+    Field(
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+        json_schema_extra={"pattern": TRANSACTION_LINE_TOTAL_PATTERN},
     ),
 ]
 
