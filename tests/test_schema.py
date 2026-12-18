@@ -530,10 +530,7 @@ def test_rejects_non_positive_quantities(
     )
 
 
-@pytest.mark.parametrize("line_total", ["0", "-0.01"])
-def test_rejects_non_positive_line_totals(
-    connection: Connection, alice: World, line_total: str
-) -> None:
+def test_rejects_negative_line_totals(connection: Connection, alice: World) -> None:
     transaction = add_world_transaction(connection, alice, "1.00")
     fails(
         connection,
@@ -545,10 +542,14 @@ def test_rejects_non_positive_line_totals(
                 quantity,
                 line_total
             )
-            VALUES ({transaction}, {alice.item_size}, 1, {Decimal(line_total)})
+            VALUES ({transaction}, {alice.item_size}, 1, -0.01)
         """),
-        constraint="transaction_lines_line_total_positive",
+        constraint="transaction_lines_line_total_non_negative",
     )
+
+
+def test_zero_line_total_is_allowed(connection: Connection, alice: World) -> None:
+    add_world_transaction(connection, alice, "0")
 
 
 @pytest.mark.parametrize("size", ["0", "-2"])
