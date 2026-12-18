@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-17 |
+| **Last updated** | 2026-12-19 |
 
 ---
 
@@ -363,13 +363,14 @@ Except for the [Health](#84-health) endpoints and the [OpenAPI](#810-openapi) do
 - **Problems column:** lists the problem types specific to each endpoint, as in [Lookup Resources](#81-lookup-resources).
 - **Filters:** the list and the summary take `from` and `to` (inclusive, on `occurredOn`), `transactionCategoryId` and `type`.
 - **List rows:** `id`, `occurredOn`, `type`, `total`, `lineCount`, and `transactionCategory` and `payee` as nested references.
-- **Summary:** `incomeTotal`, `expenseTotal`, `net` and `transactionCount`.
+- **Summary:** `incomeTotal`, `expenseTotal`, `net` and `transactionCount`, all zero when no transaction matches the filters.
 - **Lines:**
   - Each line has an `id`, which stays the same across edits as [Line Items](#42-line-items) describes.
   - A PUT matches lines by `id`: a line with an `id` is updated, one without is added, and a saved line left out is deleted.
   - `GET /transactions/{transactionId}` orders lines by `?lineSort=itemCategory|item`, default `itemCategory`. POST and PUT return lines in the default order.
+  - A line's `isDiscounted` is optional in a request, defaulting to `false`.
   - An `errors` entry points to a line by its position in the request body, such as `/lines/1/itemSizeId` or `/lines/1/id`.
-  - A `/problems/item-category-not-linked` response has one `errors` entry per offending line, naming both categories.
+  - A `/problems/item-category-not-linked` response has one `errors` entry per offending line, pointing at its `itemSizeId`.
 - **Rules:**
   - The list order, the summary's totals and deleting follow [Transactions (Domain Rules)](#41-transactions).
   - `itemCategory` and `item` are the two line orders in [Line Items](#42-line-items).
@@ -467,11 +468,11 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   - Only a parameter marked repeatable may be sent more than once.
   - A parameter the endpoint doesn't declare is ignored.
 - **Filters:**
-  - On any list, an unknown, another user's or archived id in a filter only narrows the result.
-  - A `from` date after `to` returns an empty list.
+  - On any list or summary, an unknown, another user's or an archived id in a filter only narrows the result.
+  - A `from` date after `to` matches no transactions.
 - **Dates:** ISO-8601 (`2026-10-23`).
 - **Names:** trimmed of surrounding whitespace, 1–100 characters long, and can't contain a NUL character.
-- **Notes:** transaction and line notes are at most 1000 characters long.
+- **Notes:** transaction and line notes are trimmed of surrounding whitespace, at most 1000 characters long, and can't contain a NUL character. A note that is empty after trimming is saved as `null`.
 - **Paging:**
   - Paged endpoints accept `page` (default 1, at least 1) and `pageSize` (default 25, from 1 to 200).
   - A page past the end returns an empty `data` list.
@@ -507,6 +508,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   - Errors use RFC 9457 `application/problem+json`, with the members `type`, `title`, `status` and `detail`.
   - The types that the Problem types table below marks "Always" in its `errors` column also have an `errors` array of field-level problems. No other problem has an `errors` member, `about:blank` included.
   - Each `errors` entry has a `detail` and either a `pointer`, a JSON Pointer into the body such as `/lines/1/itemSizeId`, or a `parameter`, naming a query or header parameter.
+  - A problem or an `errors` entry may also carry extension members, each a [nested reference](#81-lookup-resources), as the Problem types table below lists.
   - A failing [readiness check](#84-health) is the exception to this format: it returns the health body, not a problem.
 - **Error order:** when a request has several problems, the first one found decides the response. They are checked in this order:
   1. The current user (403). This is checked before the request is routed or parsed, so without a current user every request to a [versioned API path](#5-architecture) returns 403, even one whose body isn't valid JSON or whose path or method is unknown.
@@ -519,18 +521,18 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   8. Name and in-use conflicts (409).
 - **Problem types:** when a status code has more than one meaning (409 and 422), `type` is one of the problem types below; otherwise it is `about:blank`.
 
-  | Type | Status | `errors` | Used for |
-  |---|---|---|---|
-  | `/problems/name-conflict` | 409 | Never | A name that exists on another record, archived records included. Carries the extension member `existing`, the clashing record as a [nested reference](#81-lookup-resources). For an item, it also carries the extension member `itemCategory`, a second nested reference, to the clashing item's item category |
-  | `/problems/archived` | 409 | Never | Editing an archived record |
-  | `/problems/parent-archived/item-category` | 409 | Never | Unarchiving an item whose item category is archived. Carries the extension member `itemCategory`, the archived item category as a [nested reference](#81-lookup-resources) |
-  | `/problems/in-use/transaction` | 409 | Never | Deleting a transaction category, payee or item that a transaction uses, even when a transaction category is also linked to an active item category |
-  | `/problems/in-use/item-category` | 409 | Never | Deleting an active transaction category linked to an active item category |
-  | `/problems/in-use/item` | 409 | Never | Deleting an item category that items use, archived items included |
-  | `/problems/validation` | 422 | Always | A request that is malformed or breaks a rule, including any rule in [Conventions](#87-conventions) without a type of its own, a repeated id or size in a lookup body, or a line `id` repeated in a PUT or sent on POST |
-  | `/problems/invalid-reference` | 422 | Always | An unknown or archived id in a request body, including a line `id` that isn't one of the transaction's lines, or an archived item size kept on a line after the transaction category changes |
-  | `/problems/item-category-not-linked` | 422 | Always | A transaction line whose item category isn't linked to the transaction category |
-  | `/problems/idempotency-key-mismatch` | 422 | Never | An `Idempotency-Key` reused with a different request |
+  | Type | Status | `errors` | Extension members | Used for |
+  |---|---|---|---|---|
+  | `/problems/name-conflict` | 409 | Never | `existing`, the clashing record. For an item, also `itemCategory`, the clashing item's item category | A name that exists on another record, archived records included |
+  | `/problems/archived` | 409 | Never | None | Editing an archived record |
+  | `/problems/parent-archived/item-category` | 409 | Never | `itemCategory`, the archived item category | Unarchiving an item whose item category is archived |
+  | `/problems/in-use/transaction` | 409 | Never | None | Deleting a transaction category, payee or item that a transaction uses, even when a transaction category is also linked to an active item category |
+  | `/problems/in-use/item-category` | 409 | Never | None | Deleting an active transaction category linked to an active item category |
+  | `/problems/in-use/item` | 409 | Never | None | Deleting an item category that items use, archived items included |
+  | `/problems/validation` | 422 | Always | None | A request that is malformed or breaks a rule, including any rule in [Conventions](#87-conventions) without a type of its own, a repeated id or size in a lookup body, or a line `id` repeated in a PUT or sent on POST |
+  | `/problems/invalid-reference` | 422 | Always | None | An unknown or archived id in a request body, including a line `id` that isn't one of the transaction's lines, or an archived item size kept on a line after the transaction category changes |
+  | `/problems/item-category-not-linked` | 422 | Always | On each `errors` entry: `itemCategory`, the line's item category, and `transactionCategory`, the transaction's category | A transaction line whose item category isn't linked to the transaction category |
+  | `/problems/idempotency-key-mismatch` | 422 | Never | None | An `Idempotency-Key` reused with a different request |
 
 
 ### 8.10 OpenAPI
@@ -555,7 +557,8 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 - **Problem schemas:**
   - Every named problem type in [Errors](#89-errors) has a schema in which `type` is a constant of that problem type.
   - A problem type's schema lists an `errors` member as required when the Problem types table in [Errors](#89-errors) marks that type "Always" in its `errors` column, and leaves the member out when the table marks it "Never". The plain problem schema, used for `about:blank` and for types a response doesn't list, has `errors` as an optional member, because an unlisted type may have one.
-  - A problem type with extension members, such as `existing`, has a schema for each resource that returns it.
+  - A problem type with extension members on the problem itself, such as `existing`, has a schema for each resource that returns it, in which those members are required.
+  - A problem type whose `errors` entries carry extension members has its own `errors` entry schema, in which those members are required.
   - Each operation's response for a status references the schema of the one problem type the operation can return with that status. When the operation can return several problem types with that status, the response lists their schemas in a `oneOf` with a `discriminator` on `type`.
   - A 409 or 422 response's description names each problem type the operation can return with that status, such as `/problems/validation`.
   - Each problem schema's `type` description advises clients to handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`.

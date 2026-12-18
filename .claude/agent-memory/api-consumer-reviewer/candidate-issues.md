@@ -23,6 +23,13 @@ Accepted (don't raise again):
   them) but strips them from decimals with `str.strip()`, so the classes
   differ on purpose.
 
+- Declined: saying in 8.7 Notes that a request may send `null` notes or leave
+  them out. Don't raise it.
+- Declined: saying in Lines that a PUT line without `isDiscounted` resets it
+  to `false` and that `null` is refused. Don't raise it.
+- Declined: saying whether the `/problems/item-category-not-linked` `errors`
+  entry schema requires `pointer` and leaves out `parameter`. Don't raise it.
+
 - Settled: `maxLength` on names and `q` is not a UTF-16 mismatch. JSON
   Schema defines string length as the number of characters (code points,
   RFC 8259), and ajv counts a surrogate pair as one character, so 100
