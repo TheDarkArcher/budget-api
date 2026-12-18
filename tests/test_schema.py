@@ -509,17 +509,9 @@ def test_setting_user_id_to_its_current_value_is_allowed(
 # =========================
 
 
-@pytest.mark.parametrize(
-    ("quantity", "line_total"),
-    [
-        pytest.param("0", "1.00", id="zero quantity"),
-        pytest.param("-1", "1.00", id="negative quantity"),
-        pytest.param("1", "0", id="zero total"),
-        pytest.param("1", "-0.01", id="negative total"),
-    ],
-)
-def test_rejects_non_positive_quantities_and_totals(
-    connection: Connection, alice: World, quantity: str, line_total: str
+@pytest.mark.parametrize("quantity", ["0", "-1"])
+def test_rejects_non_positive_quantities(
+    connection: Connection, alice: World, quantity: str
 ) -> None:
     transaction = add_world_transaction(connection, alice, "1.00")
     fails(
@@ -532,13 +524,30 @@ def test_rejects_non_positive_quantities_and_totals(
                 quantity,
                 line_total
             )
-            VALUES (
-                {transaction},
-                {alice.item_size},
-                {Decimal(quantity)},
-                {Decimal(line_total)}
-            )
+            VALUES ({transaction}, {alice.item_size}, {Decimal(quantity)}, 1.00)
         """),
+        constraint="transaction_lines_quantity_positive",
+    )
+
+
+@pytest.mark.parametrize("line_total", ["0", "-0.01"])
+def test_rejects_non_positive_line_totals(
+    connection: Connection, alice: World, line_total: str
+) -> None:
+    transaction = add_world_transaction(connection, alice, "1.00")
+    fails(
+        connection,
+        errors.CheckViolation,
+        tstring(t"""
+            INSERT INTO transaction_lines (
+                transaction_id,
+                item_size_id,
+                quantity,
+                line_total
+            )
+            VALUES ({transaction}, {alice.item_size}, 1, {Decimal(line_total)})
+        """),
+        constraint="transaction_lines_line_total_positive",
     )
 
 
