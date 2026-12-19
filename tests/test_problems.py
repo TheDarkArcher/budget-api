@@ -2,8 +2,9 @@
 
 import logging
 from collections.abc import Callable, Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
+from http import HTTPStatus
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
@@ -33,6 +34,7 @@ from app.api.problems import (
     INVALID_REFERENCE,
     NAME_CONFLICT,
     ProblemError,
+    ProblemType,
 )
 from app.core.errors import (
     ArchivedError,
@@ -52,6 +54,15 @@ from app.schemas.problems import ProblemErrorEntry
 INTERNAL_DETAIL = "connection string postgresql://secret"
 EXISTING_ID = UUID("00000000-0000-7000-8000-00000000000a")
 THING_ID = UUID("00000000-0000-7000-8000-00000000000b")
+# A problem type whose errors entries carry extension members.
+ENTRY_MEMBERS_PROBLEM = ProblemType(
+    "/problems/probe-entry-members",
+    HTTPStatus.UNPROCESSABLE_CONTENT,
+    "Probe entry members problem",
+)
+ITEM_CATEGORY_ID = UUID("00000000-0000-7000-8000-00000000000c")
+TRANSACTION_CATEGORY_ID = UUID("00000000-0000-7000-8000-00000000000d")
+ITEM_CATEGORY_ARCHIVED_AT = datetime(2026, 11, 24, 9, 30, tzinfo=UTC)
 # Each domain error the API reports, keyed by the probe route's ``kind``.
 DOMAIN_ERRORS: dict[str, Callable[[], DomainError]] = {
     "in-use-transaction": partial(InUseError, Blocker.TRANSACTION),
@@ -83,6 +94,11 @@ class ProbeReference(ApiModel):
     archived_at: datetime | None
 
 
+class ProbeMembersErrorEntry(ProblemErrorEntry):
+    item_category: ProbeReference
+    transaction_category: ProbeReference
+
+
 def read_only() -> dict[str, bool]:
     return {"ok": True}
 
@@ -109,6 +125,26 @@ def invalid_reference() -> None:
     raise ProblemError(
         INVALID_REFERENCE,
         "The request refers to records that can't be used.",
+        errors=[error],
+    )
+
+
+def entry_members_problem() -> None:
+    error = ProbeMembersErrorEntry(
+        detail="Household isn't linked to Groceries.",
+        pointer="/lines/1/itemSizeId",
+        item_category=ProbeReference(
+            id=ITEM_CATEGORY_ID,
+            name="Household",
+            archived_at=ITEM_CATEGORY_ARCHIVED_AT,
+        ),
+        transaction_category=ProbeReference(
+            id=TRANSACTION_CATEGORY_ID, name="Groceries", archived_at=None
+        ),
+    )
+    raise ProblemError(
+        ENTRY_MEMBERS_PROBLEM,
+        "Some lines can't be used with the transaction category.",
         errors=[error],
     )
 
@@ -174,6 +210,9 @@ def probe_client(
     probe_router.add_api_route("/test/conflict", conflict, methods=["POST"])
     probe_router.add_api_route(
         "/test/invalid-reference", invalid_reference, methods=["POST"]
+    )
+    probe_router.add_api_route(
+        "/test/entry-members-problem", entry_members_problem, methods=["POST"]
     )
     probe_router.add_api_route("/test/things", create_thing, methods=["POST"])
     probe_router.add_api_route(
@@ -349,6 +388,36 @@ def test_named_problem_carries_its_errors_entries(probe_client: TestClient) -> N
         "status": 422,
         "detail": "The request refers to records that can't be used.",
         "errors": [{"detail": "No such item category.", "pointer": "/itemCategoryId"}],
+    }
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_named_problem_errors_entries_carry_their_extension_members(
+    probe_client: TestClient,
+) -> None:
+    response = probe_client.post("/api/v1/test/entry-members-problem")
+    problem_body = assert_problem(response, 422)
+    assert problem_body == {
+        "type": "/problems/probe-entry-members",
+        "title": "Probe entry members problem",
+        "status": 422,
+        "detail": "Some lines can't be used with the transaction category.",
+        "errors": [
+            {
+                "detail": "Household isn't linked to Groceries.",
+                "pointer": "/lines/1/itemSizeId",
+                "itemCategory": {
+                    "id": str(ITEM_CATEGORY_ID),
+                    "name": "Household",
+                    "archivedAt": "2026-11-24T09:30:00Z",
+                },
+                "transactionCategory": {
+                    "id": str(TRANSACTION_CATEGORY_ID),
+                    "name": "Groceries",
+                    "archivedAt": None,
+                },
+            }
+        ],
     }
 
 
