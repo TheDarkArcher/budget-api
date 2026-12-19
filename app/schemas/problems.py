@@ -8,6 +8,20 @@ from pydantic.json_schema import SkipJsonSchema
 from app.schemas.base import ApiModel
 
 
+def _is_none(value: object) -> bool:
+    """Say whether a member is unset, so it's left out of the response.
+
+    Args:
+        value: The member's value.
+
+    Returns:
+        Whether the value is `None`.
+    """
+    return value is None
+
+
+# A problem type may subclass `ProblemErrorEntry` to add extension members,
+# which are sent with their own null values kept.
 class ProblemErrorEntry(ApiModel):
     """One problem with a request, located by either `pointer` or `parameter`."""
 
@@ -15,12 +29,14 @@ class ProblemErrorEntry(ApiModel):
     # Left out rather than sent as null when unset, so not documented as nullable.
     pointer: str | SkipJsonSchema[None] = Field(
         default=None,
+        exclude_if=_is_none,
         description="A JSON Pointer (RFC 6901) into the request body, using its"
         " camelCase names, such as `/lines/1/itemSizeId`. Present when the"
         " problem is in the body.",
     )
     parameter: str | SkipJsonSchema[None] = Field(
         default=None,
+        exclude_if=_is_none,
         description="The name of the query or header parameter, as sent,"
         " such as `pageSize`. Present when the problem is in a parameter.",
     )
@@ -58,6 +74,7 @@ class Problem(ProblemBase):
 
     errors: list[ProblemErrorEntry] | SkipJsonSchema[None] = Field(
         default=None,
+        exclude_if=_is_none,
         description="The problems with individual fields or parameters. Present"
         " only when the request had any.",
     )

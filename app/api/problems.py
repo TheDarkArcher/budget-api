@@ -149,6 +149,9 @@ def problem_response(
 ) -> ProblemResponse:
     """Build the response for a problem, leaving out members that aren't set.
 
+    An ``errors`` entry is sent with every member of its own model, so an entry
+    that a problem type extends keeps its extension members.
+
     Args:
         problem: The problem to send.
         headers: Extra response headers, such as ``Allow`` on a 405.
@@ -158,7 +161,7 @@ def problem_response(
     Returns:
         The problem as a response with the problem's status.
     """
-    body = problem.model_dump(mode="json", by_alias=True, exclude_none=True)
+    body = problem.model_dump(mode="json", by_alias=True, serialize_as_any=True)
     for name, member in (extensions or {}).items():
         body[to_camel(name)] = member.model_dump(mode="json", by_alias=True)
     return ProblemResponse(body, status_code=problem.status, headers=headers)
