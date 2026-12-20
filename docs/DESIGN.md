@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-19 |
+| **Last updated** | 2026-12-21 |
 
 ---
 
@@ -155,6 +155,8 @@ flowchart LR
       - The current-user resolver and the seed script build their own.
       - No other application code uses the SQL implementations directly.
     - All the implementations used for one unit of work share a single connection, so the business rules in a service run in one database transaction.
+    - A write the database refuses is translated into a domain error, such as a name conflict, from the constraint or trigger that refused it. A refusal it has no translation for is raised unchanged.
+    - The database transaction stays usable after a translated refusal, so the service can still query the database, such as to look up the record behind a name conflict.
     - A request's database transaction commits when its endpoint returns, before the response starts, so a failed commit gives a 500 rather than a success, and a client can read a record as soon as the response that created it arrives.
   - **Domain:**
     - The records, list criteria and enums every layer may use, such as a transaction category and whether it's income or expense.
@@ -162,16 +164,20 @@ flowchart LR
   - **Current-user resolver:**
     - It runs in front of every request to a versioned API path (`/api/v1`, `/api/v2` and so on), first in the error order in [Errors](#89-errors).
     - In Milestone 1 it resolves every request to the seeded dummy user, the stub that Milestone 3's authentication replaces.
-    - It looks the user up on a connection of its own, which it closes before the endpoint opens the request's connection, so a request holds only one database connection at a time.
+    - It looks the user up once per request, on a connection of its own, which it closes before the endpoint opens the request's connection, so a request holds only one database connection at a time. An endpoint that needs the current user is given the one it found.
     - The endpoints outside the versioned API paths, listed in [API Design](#8-api-design), don't need a current user.
 - **Database:** the single source of truth; schema managed with versioned migrations.
 - **Containers:** Docker Compose runs PostgreSQL and the backend, as described in [Local Development](#96-local-development).
 - **CORS:**
-  - Allowed origins come from `CORS_ALLOWED_ORIGINS`.
+  - Allowed origins come from `CORS_ALLOWED_ORIGINS`, a comma-separated list in which spaces around each origin are ignored.
   - Preflight requests are answered before the current-user resolver.
+  - Preflight requests may ask for the methods the API uses (`GET`, `POST`, `PUT` and `DELETE`) and the request headers `Content-Type` and `Idempotency-Key`. Any other method or header is refused.
   - Every response, errors included, carries the CORS headers.
   - Responses expose the `Location` header, so a browser client on an allowed origin can read the path of a record it created ([Status Codes](#88-status-codes)).
 - **Configuration:** environment variables, documented in a committed `.env.example`.
+- **Logging:**
+  - An unexpected error is logged with its traceback, while the client gets the 500 problem described in [Status Codes](#88-status-codes). This includes a readiness check that fails with an unexpected error.
+  - A request made while the dummy user is missing logs a warning that the dummy user doesn't exist.
 
 ---
 
@@ -264,7 +270,7 @@ erDiagram
 | `Table` | `transactions` | A user's dated transaction with a category, a payee and optional notes. Its total comes from its lines |
 | `Table` | `transaction_lines` | The lines of a transaction: an item size, quantity, line total, discount flag and optional notes |
 | `Table` | `idempotency_keys` | Recent create requests sent with an `Idempotency-Key`, with the response each one received |
-| `View` | `transaction_totals` | Each transaction with its total, the sum of its line totals |
+| `View` | `transaction_totals` | Each transaction with its total, the sum of its line totals, and its line count |
 | `View` | `items_information` | Each item size with its item and item tags information |
 
 ### 7.2 Decisions
@@ -397,6 +403,7 @@ At the root, outside `/api/v1`, and designed for use by a load balancer or orche
   - A failing check is reported with its error and latency.
   - A check that runs out of time reports `Timed out` with its latency, or `Database unavailable` when the database's own timeouts end it first.
   - A check still running from an earlier request is the one exception: it isn't started again, and the new request reports it as `Timed out` with no latency.
+  - A check that fails with an unexpected error, rather than reporting that its subsystem is unhealthy, returns the 500 problem from [Status Codes](#88-status-codes) instead of the health body.
 
 ### 8.5 Example: Create a Transaction
 
@@ -462,6 +469,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   - The value must be within the field's limits outlined in [Domain Rules](#4-domain-rules).
   - Responses always format money with 2 decimal places, such as `"3.50"`.
   - Responses drop trailing zeros from all other decimal numbers, such as `"1.35"` and `"500"`.
+  - Responses drop leading zeros from every decimal number but keep the zero before a decimal point, so `"007"` is returned as `"7"` and `"0.5"` stays `"0.5"`.
 - **Query parameters:**
   - An id must be well-formed.
   - A value must be within the parameter's allowed values or limits.
@@ -476,14 +484,14 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 - **Paging:**
   - Paged endpoints accept `page` (default 1, at least 1) and `pageSize` (default 25, from 1 to 200).
   - A page past the end returns an empty `data` list.
-  - An empty result has `totalPages` 0.
+  - `totalPages` is `totalItems` divided by `pageSize`, rounded up, so an empty result has `totalPages` 0.
   - Paging can't be turned off.
 - **Idempotency:**
   - Every POST that creates a record accepts an optional `Idempotency-Key` header (1–255 characters), following the IETF Idempotency-Key draft.
   - A key is the header's text as sent, so any quotes are part of the key. The draft requires a quoted string, but many clients send keys without quotes, as other APIs accept, and plain text works for them and for clients that follow the draft.
   - The header may be sent only once.
   - A key is scoped to the user who sent it, or to requests with no user (such as registration in Milestone 3), and lasts 24 hours.
-  - A repeat with the same key and request returns the original response.
+  - A repeat with the same key and request returns the original response and creates no second record.
   - Two requests are the same when they have the same method, the same path and the same body after validation, so key order, whitespace that is trimmed and fields sent with their default value make no difference.
   - A repeat sent while the first request is still running waits for it. The draft would return 409, but then the client would have to keep sending the request until the first one finished, where waiting gives it the result directly.
   - The same key with a different request is rejected with `/problems/idempotency-key-mismatch`.
@@ -509,16 +517,17 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   - The types that the Problem types table below marks "Always" in its `errors` column also have an `errors` array of field-level problems. No other problem has an `errors` member, `about:blank` included.
   - Each `errors` entry has a `detail` and either a `pointer`, a JSON Pointer into the body such as `/lines/1/itemSizeId`, or a `parameter`, naming a query or header parameter.
   - A problem or an `errors` entry may also carry extension members, each a [nested reference](#81-lookup-resources), as the Problem types table below lists.
-  - A failing [readiness check](#84-health) is the exception to this format: it returns the health body, not a problem.
+  - A [readiness check](#84-health) that reports an unhealthy subsystem is the exception to this format: it returns the health body, not a problem.
 - **Error order:** when a request has several problems, the first one found decides the response. They are checked in this order:
   1. The current user (403). This is checked before the request is routed or parsed, so without a current user every request to a [versioned API path](#5-architecture) returns 403, even one whose body isn't valid JSON or whose path or method is unknown.
-  2. Request validation, including the `Idempotency-Key` format (422, or 404 for a malformed path id).
-  3. On a create sent with an `Idempotency-Key`, a stored response (replayed, or 422 on a mismatch).
-  4. Finding the record (404).
-  5. Editing an archived record, or unarchiving an item whose item category is archived (409).
-  6. References (422).
-  7. The item category link rule (422).
-  8. Name and in-use conflicts (409).
+  2. A malformed path id (404).
+  3. Request validation, including the `Idempotency-Key` format (422).
+  4. On a create sent with an `Idempotency-Key`, a stored response (replayed, or 422 on a mismatch).
+  5. Finding the record (404).
+  6. Editing an archived record, or unarchiving an item whose item category is archived (409).
+  7. References (422).
+  8. The item category link rule (422).
+  9. Name and in-use conflicts (409).
 - **Problem types:** when a status code has more than one meaning (409 and 422), `type` is one of the problem types below; otherwise it is `about:blank`.
 
   | Type | Status | `errors` | Extension members | Used for |
@@ -537,7 +546,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 
 ### 8.10 OpenAPI
 - **Serving:** FastAPI serves `/openapi.json` and interactive docs at `/docs`.
-- **Export:** an exported `openapi.json` is committed to this repo; CI fails if it no longer matches the code.
+- **Export:** an exported `openapi.json` is committed to this repo; CI fails if it no longer matches the code. The export gives the same text every time for the same code, so the file changes only when the API does.
 - **Operation ids:**
   - Every operation has an explicit camelCase `operationId`.
   - An id is a verb plus the resource it acts on or what it returns, with the verb set by the method and path as in the table below, where `{resource}` is one of the resources in [Lookup Resources](#81-lookup-resources) or [Transactions (API Design)](#82-transactions), `{id}` is one of that resource's record ids, and `{subresource}` is a collection belonging to that record.
@@ -563,6 +572,8 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
   - A 409 or 422 response's description names each problem type the operation can return with that status, such as `/problems/validation`.
   - Each problem schema's `type` description advises clients to handle a type the response doesn't list as a plain problem, from its `status`, `title` and `detail`.
   - 405 and 500 can come from any operation, so operations don't document them.
+  - An operation whose only input is its path doesn't document a 422 response, since a malformed path id returns 404.
+  - FastAPI's default validation schemas, `HTTPValidationError` and `ValidationError`, are left out, since a validation failure returns `/problems/validation`.
 
 | Method and path | Operation id | Example |
 |---|---|---|
@@ -638,12 +649,17 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 
   | Build | Label | Example |
   |---|---|---|
-  | Any commit on `main` | `X.Y.Z-dev.N+SHA`, where N is the number of commits since the last tag | `0.2.0-dev.47+1a2b3c4` |
+  | Any commit on `main` | `X.Y.Z-dev.N+SHA`, where N is the number of commits since the last release tag | `0.2.0-dev.47+1a2b3c4` |
   | Promoted to `staging` | `X.Y.Z-rc.N`, from tag `vX.Y.Z-rc.N` | `0.2.0-rc.1` |
   | Promoted to `production` | `X.Y.Z`, from tag `vX.Y.Z` | `0.2.0` |
 
+  - N counts from the last release tag (`vX.Y.Z` or `vX.Y.Z-rc.N`), or from the first commit if there is none.
   - The image is built once per commit and promoted by adding tags, never rebuilt, so production runs the image that was verified on staging.
-  - The dev label is computed at build time from `git describe` (`uv run poe build-label`) and passed into the image as the `APP_BUILD` build argument; `/health` endpoints report it as `build` alongside `version`, and leave `build` out when no label is set. Docker image tags can't contain `+`, so image tags use `_` in its place (e.g. `budget-api:0.2.0-dev.47_1a2b3c4`). The committed `openapi.json` keeps the plain version so the drift check doesn't change on every commit, while the schema a running app serves at `/openapi.json` reports the build label as its version.
+  - The dev label is computed at build time from `git describe` and the version in the working tree's `pyproject.toml` (`uv run poe build-label`), and passed into the image as the `APP_BUILD` build argument.
+  - A build from a working tree with uncommitted or untracked changes adds `.dirty` to the dev label, such as `0.2.0-dev.47+1a2b3c4.dirty`.
+  - `/health` endpoints report the build label as `build` alongside `version`, and leave `build` out when no label is set.
+  - Docker image tags can't contain `+`, so image tags use `_` in its place (e.g. `budget-api:0.2.0-dev.47_1a2b3c4`).
+  - The committed `openapi.json` keeps the plain version so the drift check doesn't change on every commit, while the schema a running app serves at `/openapi.json` reports the build label as its version, or the plain version when no label is set.
 - **Release process:**
   1. A `Release X.Y.Z` pull request on `main` sets the version in `pyproject.toml`, re-exports `openapi.json` and moves the changelog's `Unreleased` section under the new version and date.
   2. `main` is promoted to `staging` and the commit is tagged `vX.Y.Z-rc.N`. A fix found on staging goes to `main` and is promoted again as the next release candidate.
@@ -656,24 +672,36 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 - **Docker Compose:** `docker compose up` starts **postgres:18** (data in a named volume) and the **backend with auto-reload**.
 - **Configuration:** `.env` values, as described in [Architecture](#5-architecture).
 - **Migrations:** a command runs them.
-- **Seeding:** `provision_user()` creates a user's default transaction categories, item categories and the links between them. The Milestone 1 seed script calls it for the dummy user; Milestone 3 registration reuses it.
+- **Seeding:**
+  - `provision_user()` creates a user's default transaction categories, item categories and the links between them. The Milestone 1 seed script calls it for the dummy user; Milestone 3 registration reuses it.
+  - Seeding again once the dummy user exists changes nothing.
+  - The seed script exits with 0 when it creates the dummy user or finds that it already exists, and with 1 when seeding fails.
 
 ### 9.7 Backups
 - **Backup:**
-  - `uv run poe backup` runs `pg_dump -Fc` and writes `backups/db_backup_<timestamp>.dump`. The timestamp uses the ISO 8601 basic format (`yyyymmddTHHMMSS`).
+  - `uv run poe backup` runs `pg_dump -Fc` and writes `backups/db_backup_<timestamp>.dump`, creating the `backups/` folder if it's missing. The timestamp uses the ISO 8601 basic format (`yyyymmddTHHMMSS`).
   - The `backups/` folder is git-ignored.
   - A dump is readable only by its owner, and a backup never overwrites an existing dump.
   - A backup that fails or is interrupted leaves no file.
 - **Restore:**
   - `uv run poe restore <file>` loads the named dump into the database.
+  - A missing database is created for the restore, and nothing is left behind if the restore fails or is interrupted.
   - A file that can't be opened, or isn't a dump, is refused without changing anything.
   - It refuses to overwrite an existing database that isn't empty unless `-f` or `--force` is given.
+  - A database counts as empty when it has no schemas besides `public` and PostgreSQL's built-in ones, nothing in `public` (such as a table, view, sequence, type or function) and no large objects.
+  - A database whose emptiness can't be checked counts as not empty, and a warning is logged.
   - An existing database that isn't empty is set aside while restoring and put back if the restore fails; an empty one is dropped, and recreated empty if the restore fails.
+  - A set-aside copy is named `<name>_before_restore_<timestamp>`, with the timestamp in the same format as a dump's.
+  - If dropping an empty database fails, the restore stops without changing anything.
   - An interrupted restore is undone the same way as a failed one.
   - If putting the original database back fails, the error names the database that holds it. If recreating an empty database fails, the error says no data was lost.
-  - If dropping the set-aside copy fails after a successful restore, the restore still succeeds and leaves the copy in place.
+  - If dropping the set-aside copy fails after a successful restore, the restore still succeeds, leaves the copy in place and logs a warning.
+  - A set-aside copy left by an earlier restore doesn't block a later restore and is left unchanged.
   - A database whose set-aside name would be too long for PostgreSQL is refused, unless it is empty and so is dropped rather than set aside.
 - **Stopping the app:** required before a restore; a restore refuses while anything is connected to the database.
+- **Exit codes:**
+  - `backup` and `restore` exit with 0 on success and 1 on failure.
+  - An interrupted command exits with 130 and logs a one-line message instead of a traceback. An interrupted restore's message says where to find the original data.
 - **Documentation:** the README documents both and recommends backing up regularly.
 
 ---
