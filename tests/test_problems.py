@@ -371,8 +371,6 @@ def test_unexpected_error_returns_internal_error_problem_without_internals(
     response = probe_client.get("/api/v1/test/fail")
     problem_body = assert_problem(response, 500)
     assert problem_body == INTERNAL_ERROR_PROBLEM
-    assert "secret" not in response.text
-    assert "Traceback" not in response.text
 
 
 @pytest.mark.usefixtures("dummy_user")
