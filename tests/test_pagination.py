@@ -155,21 +155,59 @@ def payees(connection: Connection, dummy_user: UUID) -> None:
     add_payee(connection, dummy_user, "Archived", archived=True)
 
 
+@pytest.fixture
+def search_payees(connection: Connection, dummy_user: UUID) -> None:
+    """Payees of the dummy user whose names hold characters a search must match."""
+    for name in (
+        "Corner Store",
+        "CAFÉ",
+        "50% Off",
+        "snake_case",
+        "and/or",
+        "back\\slash",
+    ):
+        add_payee(connection, dummy_user, name)
+
+
 # ==============
 # |   Paging   |
 # ==============
 
 
-@pytest.mark.usefixtures("payees")
-def test_list_defaults_to_the_first_page_of_active_records_by_name(
-    probe_client: TestClient,
+def test_list_defaults_to_active_records(
+    probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
+    add_payee(connection, dummy_user, "Corner Store")
+    add_payee(connection, dummy_user, "Old Market", archived=True)
     response = probe_client.get("/api/v1/test/payees")
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(["Apple", "banana", "cherry", "Damson", "Elder"]),
-        total_items=5,
-        total_pages=1,
+        expected_records(["Corner Store"]), total_items=1, total_pages=1
+    )
+
+
+def test_list_defaults_to_name_order_ignoring_case(
+    probe_client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    for name in ("cherry", "Apple", "banana"):
+        add_payee(connection, dummy_user, name)
+    response = probe_client.get("/api/v1/test/payees")
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        expected_records(["Apple", "banana", "cherry"]), total_items=3, total_pages=1
+    )
+
+
+def test_list_defaults_to_the_first_page_of_25(
+    probe_client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    names = [f"Payee {number:02}" for number in range(1, 27)]
+    for name in names:
+        add_payee(connection, dummy_user, name)
+    response = probe_client.get("/api/v1/test/payees")
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        expected_records(names[:25]), total_items=26, total_pages=2
     )
 
 
@@ -179,11 +217,9 @@ def test_list_defaults_to_the_first_page_of_active_records_by_name(
     [
         pytest.param(1, ["Apple", "banana"], id="first page"),
         pytest.param(3, ["Elder"], id="last page"),
-        pytest.param(4, [], id="just past the last page"),
-        pytest.param(10**30, [], id="far past the last page"),
     ],
 )
-def test_page_holds_its_records_and_the_totals(
+def test_page_holds_its_records(
     probe_client: TestClient, page: int, expected_names: list[str]
 ) -> None:
     response = probe_client.get(
@@ -192,6 +228,30 @@ def test_page_holds_its_records_and_the_totals(
     assert response.status_code == 200
     assert response.json() == expected_page(
         expected_records(expected_names),
+        page=page,
+        page_size=2,
+        total_items=5,
+        total_pages=3,
+    )
+
+
+@pytest.mark.usefixtures("payees")
+@pytest.mark.parametrize(
+    "page",
+    [
+        pytest.param(4, id="just past the last page"),
+        pytest.param(10**30, id="far past the last page"),
+    ],
+)
+def test_page_past_the_end_returns_an_empty_data_list(
+    probe_client: TestClient, page: int
+) -> None:
+    response = probe_client.get(
+        "/api/v1/test/payees", params={"page": page, "pageSize": 2}
+    )
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        [],
         page=page,
         page_size=2,
         total_items=5,
@@ -269,48 +329,62 @@ def test_records_that_are_never_archived_take_no_archived_filter(
     )
 
 
+@pytest.mark.usefixtures("search_payees")
 @pytest.mark.parametrize(
-    ("q", "expected_names", "expected_total_items", "expected_total_pages"),
+    ("q", "expected_names"),
     [
-        pytest.param("CORNER", ["Corner Store"], 1, 1, id="different case"),
-        pytest.param("ner st", ["Corner Store"], 1, 1, id="middle of a name"),
-        pytest.param(
-            "  corner \t", ["Corner Store"], 1, 1, id="surrounding whitespace"
-        ),
-        pytest.param("é", ["CAFÉ"], 1, 1, id="accented letter"),
-        pytest.param("%", ["50% Off"], 1, 1, id="percent sign"),
-        pytest.param("_", ["snake_case"], 1, 1, id="underscore"),
-        pytest.param("/", ["and/or"], 1, 1, id="slash"),
-        pytest.param("\\", ["back\\slash"], 1, 1, id="backslash"),
-        pytest.param("missing", [], 0, 0, id="no match"),
-        pytest.param(f" {'x' * 100} ", [], 0, 0, id="longest after trimming"),
+        pytest.param("ner st", ["Corner Store"], id="middle of a name"),
+        pytest.param("%", ["50% Off"], id="percent sign"),
+        pytest.param("_", ["snake_case"], id="underscore"),
+        pytest.param("/", ["and/or"], id="slash"),
+        pytest.param("\\", ["back\\slash"], id="backslash"),
+        pytest.param("missing", [], id="no match"),
     ],
 )
 def test_q_matches_names_that_contain_it(
-    probe_client: TestClient,
-    connection: Connection,
-    q: str,
-    expected_names: list[str],
-    expected_total_items: int,
-    expected_total_pages: int,
-    dummy_user: UUID,
+    probe_client: TestClient, q: str, expected_names: list[str]
 ) -> None:
-    for name in (
-        "Corner Store",
-        "CAFÉ",
-        "50% Off",
-        "snake_case",
-        "and/or",
-        "back\\slash",
-    ):
-        add_payee(connection, dummy_user, name)
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
     assert response.json() == expected_page(
         expected_records(expected_names),
-        total_items=expected_total_items,
-        total_pages=expected_total_pages,
+        total_items=len(expected_names),
+        total_pages=1 if expected_names else 0,
     )
+
+
+@pytest.mark.usefixtures("search_payees")
+@pytest.mark.parametrize(
+    ("q", "expected_name"),
+    [
+        pytest.param("CORNER", "Corner Store", id="different case"),
+        pytest.param("é", "CAFÉ", id="accented letter"),
+    ],
+)
+def test_q_matches_names_ignoring_case(
+    probe_client: TestClient, q: str, expected_name: str
+) -> None:
+    response = probe_client.get("/api/v1/test/payees", params={"q": q})
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        expected_records([expected_name]), total_items=1, total_pages=1
+    )
+
+
+@pytest.mark.usefixtures("search_payees")
+def test_q_is_trimmed(probe_client: TestClient) -> None:
+    response = probe_client.get("/api/v1/test/payees", params={"q": "  corner \t"})
+    assert response.status_code == 200
+    assert response.json() == expected_page(
+        expected_records(["Corner Store"]), total_items=1, total_pages=1
+    )
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_q_within_its_length_is_accepted(probe_client: TestClient) -> None:
+    response = probe_client.get("/api/v1/test/payees", params={"q": f" {'x' * 100} "})
+    assert response.status_code == 200
+    assert response.json() == expected_page([], total_items=0, total_pages=0)
 
 
 @pytest.mark.usefixtures("payees")

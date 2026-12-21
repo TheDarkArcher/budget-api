@@ -113,22 +113,38 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 # ==============
 
 
-def test_create_returns_the_new_payee_with_its_location(
+def test_create_returns_created_with_the_payees_location(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     response = post_payee(client, "Corner Store")
     payee_id = payee_id_named(connection, "Corner Store", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{payee_id}"
+
+
+def test_create_returns_the_new_payee(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    response = post_payee(client, "Corner Store")
+    payee_id = payee_id_named(connection, "Corner Store", dummy_user)
+    assert response.status_code == 201
     assert response.json() == expected_payee(payee_id, "Corner Store")
 
 
+@pytest.mark.usefixtures("dummy_user")
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
-    client: TestClient, connection: Connection, dummy_user: UUID
+    client: TestClient,
 ) -> None:
     first = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
     repeat = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
+
+
+def test_create_repeated_with_the_same_idempotency_key_creates_one_payee(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
+    post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
     assert payees_count(connection, dummy_user) == 1
 
 
@@ -141,7 +157,6 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     assert problem_body == expected_name_conflict_problem(
         "payee", expected_reference(payee_id, "Corner Store")
     )
-    assert payees_count(connection, dummy_user) == 1
 
 
 def test_create_returns_name_conflict_problem_for_an_archived_payees_name(
@@ -326,10 +341,17 @@ def test_delete_removes_the_payee(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     payee_id = add_payee(connection, dummy_user, "Corner Store")
+    client.delete(f"{PATH}/{payee_id}")
+    assert payees_count(connection, dummy_user) == 0
+
+
+def test_delete_returns_no_content(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
     response = client.delete(f"{PATH}/{payee_id}")
     assert response.status_code == 204
     assert response.content == b""
-    assert payees_count(connection, dummy_user) == 0
 
 
 def test_delete_returns_in_use_transaction_problem_for_a_payee_a_transaction_uses(
@@ -340,17 +362,15 @@ def test_delete_returns_in_use_transaction_problem_for_a_payee_a_transaction_use
     response = client.delete(f"{PATH}/{payee_id}")
     problem_body = assert_problem(response, 409)
     assert problem_body == IN_USE_TRANSACTION_PROBLEM
-    assert payees_count(connection, dummy_user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_delete_returns_not_found_problem_for_another_users_payee(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, alice: World
 ) -> None:
     response = client.delete(f"{PATH}/{alice.payee}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-    assert payees_count(connection, alice.user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")

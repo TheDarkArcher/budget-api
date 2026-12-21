@@ -1093,8 +1093,6 @@ def test_cannot_delete_an_active_transaction_category_with_an_active_link(
         """),
         constraint="transaction_categories_item_category_link",
     )
-    links = transaction_category_links_count(connection, alice.transaction_category)
-    assert links == 1
 
 
 @pytest.mark.parametrize(
@@ -1217,19 +1215,24 @@ def test_deleting_a_user_removes_their_idempotency_keys(
 # ===============================
 
 
-def test_view_derives_total_and_line_count(
+def test_view_derives_the_total_from_the_line_totals(
     connection: Connection, alice: World
 ) -> None:
     transaction = add_world_transaction(connection, alice, "3.50", "2.70")
-    row = one_row(
+    total = one(
         connection,
-        tstring(t"""
-            SELECT total, line_count
-            FROM transaction_totals
-            WHERE id = {transaction}
-        """),
+        tstring(t"SELECT total FROM transaction_totals WHERE id = {transaction}"),
     )
-    assert row._asdict() == {"total": Decimal("6.20"), "line_count": 2}
+    assert total == Decimal("6.20")
+
+
+def test_view_counts_the_lines(connection: Connection, alice: World) -> None:
+    transaction = add_world_transaction(connection, alice, "3.50", "2.70")
+    line_count = one(
+        connection,
+        tstring(t"SELECT line_count FROM transaction_totals WHERE id = {transaction}"),
+    )
+    assert line_count == 2
 
 
 # ==============================

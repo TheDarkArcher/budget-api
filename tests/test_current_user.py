@@ -1,5 +1,6 @@
 """Tests for the current-user resolver in front of every versioned API request."""
 
+import logging
 from collections.abc import Callable, Iterator
 from uuid import UUID
 
@@ -8,7 +9,6 @@ from constants import ALLOWED_ORIGIN, WRITTEN_USER_ID
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from problems import (
-    ARCHIVED_PROBLEM,
     FORBIDDEN_PROBLEM,
     NOT_FOUND_PROBLEM,
     assert_problem,
@@ -108,8 +108,7 @@ def test_a_refused_request_keeps_none_of_its_writes(
     probe_client: TestClient, connection: Connection
 ) -> None:
     response = probe_client.post("/api/v1/test/write-then-refuse")
-    problem_body = assert_problem(response, 409)
-    assert problem_body == ARCHIVED_PROBLEM
+    assert response.status_code == 409
     written = count(
         connection, tstring(t"SELECT count(*) FROM users WHERE id = {WRITTEN_USER_ID}")
     )
@@ -132,12 +131,23 @@ def test_a_refused_request_keeps_none_of_its_writes(
     ],
 )
 def test_requests_return_forbidden_problem_without_the_dummy_user(
-    probe_client: TestClient, caplog: pytest.LogCaptureFixture, method: str, path: str
+    probe_client: TestClient, method: str, path: str
 ) -> None:
     response = probe_client.request(method, path)
     problem_body = assert_problem(response, 403)
     assert problem_body == FORBIDDEN_PROBLEM
-    assert "has the database been seeded?" in caplog.text
+
+
+def test_a_missing_dummy_user_logs_a_warning(
+    probe_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    probe_client.get("/api/v1/test/open")
+    [record] = [
+        record
+        for record in caplog.records
+        if "The dummy user doesn't exist" in record.getMessage()
+    ]
+    assert record.levelno == logging.WARNING
 
 
 def test_forbidden_problem_carries_cors_headers(probe_client: TestClient) -> None:

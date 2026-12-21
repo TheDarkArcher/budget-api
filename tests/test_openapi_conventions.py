@@ -588,14 +588,38 @@ def test_name_pattern_matches_a_name_with_a_character_the_server_doesnt_trim(
     [
         pytest.param("0", id="zero"),
         pytest.param(" 0.00 ", id="zero with decimal places"),
-        pytest.param("1.123", id="three decimal places"),
-        pytest.param("0.001", id="three decimal places below one"),
-        pytest.param("12345678901", id="eleven whole digits"),
-        pytest.param("99999999999.99", id="thirteen digits"),
         pytest.param("-1", id="negative"),
     ],
 )
-def test_size_value_pattern_doesnt_match_a_value_outside_its_limits(value: str) -> None:
+def test_size_value_pattern_doesnt_match_a_value_that_isnt_positive(
+    value: str,
+) -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), value) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("1.123", id="above one"),
+        pytest.param("0.001", id="below one"),
+    ],
+)
+def test_size_value_pattern_doesnt_match_a_value_with_3_decimal_places(
+    value: str,
+) -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), value) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("12345678901", id="eleven whole digits"),
+        pytest.param("99999999999.99", id="thirteen digits"),
+    ],
+)
+def test_size_value_pattern_doesnt_match_a_value_with_too_many_digits(
+    value: str,
+) -> None:
     assert re.search(pattern_of("SizeRequest", "value"), value) is None
 
 
@@ -611,16 +635,24 @@ def test_size_value_pattern_doesnt_match_a_malformed_value(value: str) -> None:
     assert re.search(pattern_of("SizeRequest", "value"), value) is None
 
 
+def test_size_value_pattern_matches_the_smallest_value() -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), "0.01") is not None
+
+
+def test_size_value_pattern_matches_the_largest_value() -> None:
+    assert re.search(pattern_of("SizeRequest", "value"), "9999999999.99") is not None
+
+
 @pytest.mark.parametrize(
     "value",
     [
-        pytest.param("0.01", id="smallest value"),
-        pytest.param("9999999999.99", id="largest value"),
         pytest.param("500.000", id="trailing zeros"),
         pytest.param("0001", id="leading zeros"),
     ],
 )
-def test_size_value_pattern_matches_a_value_within_its_limits(value: str) -> None:
+def test_size_value_pattern_matches_a_value_with_leading_or_trailing_zeros(
+    value: str,
+) -> None:
     assert re.search(pattern_of("SizeRequest", "value"), value) is not None
 
 

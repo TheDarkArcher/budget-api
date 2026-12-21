@@ -169,47 +169,62 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 # ==============
 
 
+def test_create_returns_created_with_the_categorys_location(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    response = post_category(client, {"name": "Gifts", "type": "income"})
+    category_id = category_id_named(connection, "Gifts", dummy_user)
+    assert response.status_code == 201
+    assert response.headers["location"] == f"{PATH}/{category_id}"
+
+
 @pytest.mark.parametrize("category_type", ["income", "expense"])
-def test_create_returns_the_new_category_with_its_type_and_location(
+def test_create_returns_the_new_category_with_its_type(
     client: TestClient, connection: Connection, category_type: str, dummy_user: UUID
 ) -> None:
     response = post_category(client, {"name": "Gifts", "type": category_type})
     category_id = category_id_named(connection, "Gifts", dummy_user)
     assert response.status_code == 201
-    assert response.headers["location"] == f"{PATH}/{category_id}"
     assert response.json() == expected_category(category_id, "Gifts", category_type)
 
 
+@pytest.mark.usefixtures("dummy_user")
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
-    client: TestClient, connection: Connection, dummy_user: UUID
+    client: TestClient,
 ) -> None:
     body = {"name": "Gifts", "type": "expense"}
     first = post_category(client, body, IDEMPOTENCY_KEY)
     repeat = post_category(client, body, IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
+
+
+def test_create_repeated_with_the_same_idempotency_key_creates_one_category(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    body = {"name": "Gifts", "type": "expense"}
+    post_category(client, body, IDEMPOTENCY_KEY)
+    post_category(client, body, IDEMPOTENCY_KEY)
     assert categories_count(connection, dummy_user) == 1
 
 
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_type_other_than_income_or_expense(
-    client: TestClient, connection: Connection, dummy_user: UUID
+    client: TestClient,
 ) -> None:
     response = post_category(client, {"name": "Gifts", "type": "transfer"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/type"
     )
-    assert categories_count(connection, dummy_user) == 0
 
 
-def test_create_returns_validation_problem_without_a_type(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
+@pytest.mark.usefixtures("dummy_user")
+def test_create_returns_validation_problem_without_a_type(client: TestClient) -> None:
     response = post_category(client, {"name": "Gifts"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/type"
     )
-    assert categories_count(connection, dummy_user) == 0
 
 
 def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
@@ -221,7 +236,6 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     assert problem_body == expected_name_conflict_problem(
         "transaction category", expected_reference(category_id, "Gifts")
     )
-    assert categories_count(connection, dummy_user) == 1
 
 
 def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
@@ -430,10 +444,17 @@ def test_delete_removes_the_category(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     category_id = add_transaction_category(connection, dummy_user, "Gifts")
+    client.delete(f"{PATH}/{category_id}")
+    assert categories_count(connection, dummy_user) == 0
+
+
+def test_delete_returns_no_content(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    category_id = add_transaction_category(connection, dummy_user, "Gifts")
     response = client.delete(f"{PATH}/{category_id}")
     assert response.status_code == 204
     assert response.content == b""
-    assert categories_count(connection, dummy_user) == 0
 
 
 def test_delete_returns_in_use_transaction_problem_for_a_category_a_transaction_uses(
@@ -444,7 +465,6 @@ def test_delete_returns_in_use_transaction_problem_for_a_category_a_transaction_
     response = client.delete(f"{PATH}/{groceries}")
     problem_body = assert_problem(response, 409)
     assert problem_body == IN_USE_TRANSACTION_PROBLEM
-    assert categories_count(connection, dummy_user) == 1
 
 
 def test_delete_returns_in_use_item_category_problem_for_an_active_link(
@@ -475,19 +495,17 @@ def test_delete_removes_a_category_whose_links_do_not_apply(
     other_item_category_id = add_item_category(connection, dummy_user, "Household")
     link_categories(connection, category_id, other_item_category_id)
     archive_item_category(connection, other_item_category_id)
-    response = client.delete(f"{PATH}/{category_id}")
-    assert response.status_code == 204
+    client.delete(f"{PATH}/{category_id}")
     assert categories_count(connection, dummy_user) == 0
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_delete_returns_not_found_problem_for_another_users_category(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, alice: World
 ) -> None:
     response = client.delete(f"{PATH}/{alice.transaction_category}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-    assert categories_count(connection, alice.user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")

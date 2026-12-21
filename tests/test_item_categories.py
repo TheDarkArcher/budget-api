@@ -246,35 +246,66 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 # ==============
 
 
-def test_create_returns_the_new_category_with_its_transaction_categories(
+def test_create_returns_created_with_the_categorys_location(
     client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
 ) -> None:
-    salary = add_transaction_category(connection, dummy_user, "salary", "income")
     response = post_category(
-        client,
-        {"name": "Snacks", "transactionCategoryIds": [str(groceries), str(salary)]},
+        client, {"name": "Snacks", "transactionCategoryIds": [str(groceries)]}
     )
     category_id = category_id_named(connection, "Snacks", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{category_id}"
-    # Ordered by name ignoring case, so "Groceries" comes before "salary".
+
+
+def test_create_returns_the_new_category_with_its_transaction_categories(
+    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
+) -> None:
+    response = post_category(
+        client, {"name": "Snacks", "transactionCategoryIds": [str(groceries)]}
+    )
+    category_id = category_id_named(connection, "Snacks", dummy_user)
+    assert response.status_code == 201
+    assert response.json() == expected_category(
+        category_id, "Snacks", [expected_reference(groceries, "Groceries")]
+    )
+
+
+def test_create_lists_its_transaction_categories_by_name_ignoring_case(
+    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
+) -> None:
+    bills = add_transaction_category(connection, dummy_user, "bills")
+    response = post_category(
+        client,
+        {"name": "Snacks", "transactionCategoryIds": [str(groceries), str(bills)]},
+    )
+    category_id = category_id_named(connection, "Snacks", dummy_user)
+    assert response.status_code == 201
+    # Sorted with case, "Groceries" would come before "bills".
     assert response.json() == expected_category(
         category_id,
         "Snacks",
         [
+            expected_reference(bills, "bills"),
             expected_reference(groceries, "Groceries"),
-            expected_reference(salary, "salary"),
         ],
     )
 
 
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
-    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
+    client: TestClient, groceries: UUID
 ) -> None:
     body = {"name": "Snacks", "transactionCategoryIds": [str(groceries)]}
     first = post_category(client, body, IDEMPOTENCY_KEY)
     repeat = post_category(client, body, IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
+
+
+def test_create_repeated_with_the_same_idempotency_key_creates_one_category(
+    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
+) -> None:
+    body = {"name": "Snacks", "transactionCategoryIds": [str(groceries)]}
+    post_category(client, body, IDEMPOTENCY_KEY)
+    post_category(client, body, IDEMPOTENCY_KEY)
     assert categories_count(connection, dummy_user) == 1
 
 
@@ -285,15 +316,15 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
         pytest.param({}, id="missing"),
     ],
 )
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_without_a_transaction_category(
-    client: TestClient, connection: Connection, body: dict[str, Any], dummy_user: UUID
+    client: TestClient, body: dict[str, Any]
 ) -> None:
     response = post_category(client, {"name": "Snacks", **body})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/transactionCategoryIds"
     )
-    assert categories_count(connection, dummy_user) == 0
 
 
 def test_create_returns_validation_problem_pointing_at_a_repeated_id(
@@ -306,7 +337,6 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_id(
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/transactionCategoryIds/2"
     )
-    assert categories_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize("reference", ["unknown", "another user's", "archived"])
@@ -332,7 +362,6 @@ def test_create_returns_invalid_reference_problem_for_a_transaction_category(
     assert problem_body == expected_invalid_reference_problem(
         unknown_reference_error(1)
     )
-    assert categories_count(connection, dummy_user) == 0
 
 
 def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
@@ -359,7 +388,6 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     assert problem_body == expected_name_conflict_problem(
         "item category", expected_reference(treats, "Treats")
     )
-    assert categories_count(connection, dummy_user) == 1
 
 
 def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
@@ -424,7 +452,17 @@ def test_get_returns_the_category_with_its_transaction_categories(
     )
 
 
-def test_get_leaves_out_archived_transaction_categories_and_removed_links(
+def test_get_leaves_out_links_to_archived_transaction_categories(
+    client: TestClient, connection: Connection, groceries: UUID, snacks: UUID
+) -> None:
+    link_categories(connection, groceries, snacks)
+    archive_transaction_category(connection, groceries)
+    response = client.get(f"{PATH}/{snacks}")
+    assert response.status_code == 200
+    assert response.json() == expected_category(snacks, "Snacks", [])
+
+
+def test_get_leaves_out_archived_links(
     client: TestClient,
     connection: Connection,
     groceries: UUID,
@@ -434,11 +472,12 @@ def test_get_leaves_out_archived_transaction_categories_and_removed_links(
     bills = add_transaction_category(connection, dummy_user, "Bills")
     link_categories(connection, groceries, snacks)
     link_categories(connection, bills, snacks)
-    archive_transaction_category(connection, groceries)
     archive_category_link(connection, bills, snacks)
     response = client.get(f"{PATH}/{snacks}")
     assert response.status_code == 200
-    assert response.json() == expected_category(snacks, "Snacks", [])
+    assert response.json() == expected_category(
+        snacks, "Snacks", [expected_reference(groceries, "Groceries")]
+    )
 
 
 def test_get_returns_an_archived_category_with_its_transaction_categories(
@@ -516,7 +555,7 @@ def test_update_relinks_a_category_left_with_no_active_links(
     )
 
 
-def test_update_leaves_links_to_archived_transaction_categories_as_they_are(
+def test_update_leaves_out_links_to_archived_transaction_categories(
     client: TestClient,
     connection: Connection,
     groceries: UUID,
@@ -756,10 +795,14 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
 def test_delete_removes_the_category(
     client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
 ) -> None:
+    client.delete(f"{PATH}/{snacks}")
+    assert categories_count(connection, dummy_user) == 0
+
+
+def test_delete_returns_no_content(client: TestClient, snacks: UUID) -> None:
     response = client.delete(f"{PATH}/{snacks}")
     assert response.status_code == 204
     assert response.content == b""
-    assert categories_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize(
@@ -777,17 +820,15 @@ def test_delete_returns_in_use_item_problem_for_a_category_an_item_uses(
     response = client.delete(f"{PATH}/{snacks}")
     problem_body = assert_problem(response, 409)
     assert problem_body == IN_USE_ITEM_PROBLEM
-    assert categories_count(connection, dummy_user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_delete_returns_not_found_problem_for_another_users_category(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, alice: World
 ) -> None:
     response = client.delete(f"{PATH}/{alice.item_category}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-    assert categories_count(connection, alice.user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")

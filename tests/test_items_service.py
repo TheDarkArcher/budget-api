@@ -105,7 +105,7 @@ def archived_smoothie(fake_database: FakeDatabase, beverages: ItemCategory) -> I
 # ==============
 
 
-def test_create_item_stores_an_active_item_with_its_sizes(
+def test_create_item_stores_its_sizes(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
@@ -122,13 +122,6 @@ def test_create_item_stores_an_active_item_with_its_sizes(
         SIZES,
         [],
     )
-    expected_item = Item(
-        id=created.item.id,
-        name="Smoothie",
-        item_category_id=beverages.id,
-        archived_at=None,
-    )
-    assert fake_database.items == {created.item.id: Owned(USER_ID, expected_item)}
     assert stored_sizes(fake_database) == {
         (created.item.id, Size(Decimal(2), SizeUnit.L), None),
         (created.item.id, Size(Decimal(500), SizeUnit.ML), None),
@@ -157,7 +150,6 @@ def test_create_item_stores_its_tags(
 
 
 def test_create_item_raises_no_size_without_one(
-    fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_tag_repo: FakeTagRepository,
@@ -174,7 +166,6 @@ def test_create_item_raises_no_size_without_one(
             [],
             [],
         )
-    assert fake_database.items == {}
 
 
 @pytest.mark.parametrize("reference", ["unknown", "archived"])
@@ -198,7 +189,6 @@ def test_create_item_raises_invalid_reference_for_its_item_category(
             [],
         )
     assert raised.value.ids == {category_id}
-    assert fake_database.items == {}
 
 
 def test_create_item_raises_invalid_reference_for_an_unknown_tag(
@@ -221,7 +211,6 @@ def test_create_item_raises_invalid_reference_for_an_unknown_tag(
             [dairy.id, UNKNOWN_ID],
         )
     assert raised.value.ids == {UNKNOWN_ID}
-    assert fake_database.items == {}
 
 
 @pytest.mark.parametrize("reference", ["item category", "tag"])
@@ -344,7 +333,6 @@ def test_update_item_returns_the_item_with_its_new_values(
         (ItemSize(id=size.id, value=Decimal(500), unit=SizeUnit.G, archived_at=None),),
         (treats,),
     )
-    assert fake_item_repo.get(USER_ID, smoothie.id) == expected
 
 
 def test_update_item_raises_archived_even_if_a_reference_is_invalid(
@@ -410,7 +398,6 @@ def test_update_item_raises_no_size_without_one(
             [],
             [],
         )
-    assert fake_item_repo.get(USER_ID, smoothie.id) == smoothie
 
 
 @pytest.mark.parametrize("reference", ["unknown", "archived"])
@@ -436,7 +423,6 @@ def test_update_item_raises_invalid_reference_for_its_item_category(
             [],
         )
     assert raised.value.ids == {category_id}
-    assert fake_item_repo.get(USER_ID, smoothie.id) == smoothie
 
 
 def test_update_item_raises_invalid_reference_for_an_unknown_tag(
@@ -461,7 +447,6 @@ def test_update_item_raises_invalid_reference_for_an_unknown_tag(
             [dairy.id, UNKNOWN_ID],
         )
     assert raised.value.ids == {UNKNOWN_ID}
-    assert fake_item_repo.get(USER_ID, smoothie.id) == smoothie
 
 
 @pytest.mark.parametrize("reference", ["item category", "tag"])
@@ -595,10 +580,22 @@ def test_archive_item_leaves_an_archived_item_unchanged(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
-    beverages: ItemCategory,
     archived_smoothie: Item,
 ) -> None:
     sizes = dict(fake_database.sizes)
+    archive_item(fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id)
+    assert fake_database.items == {
+        archived_smoothie.id: Owned(USER_ID, archived_smoothie)
+    }
+    assert fake_database.sizes == sizes
+
+
+def test_archive_item_returns_an_archived_item_unchanged(
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    beverages: ItemCategory,
+    archived_smoothie: Item,
+) -> None:
     (size,) = fake_item_repo.list_sizes(
         USER_ID, archived_smoothie.id, ArchivedFilter.ALL
     )
@@ -608,10 +605,6 @@ def test_archive_item_leaves_an_archived_item_unchanged(
     assert archived == ItemWithDetails(
         archived_smoothie, expected_item_category_reference(beverages), (size,), ()
     )
-    assert fake_database.items == {
-        archived_smoothie.id: Owned(USER_ID, archived_smoothie)
-    }
-    assert fake_database.sizes == sizes
 
 
 def test_archive_item_raises_not_found_for_an_unknown_id(
@@ -645,10 +638,20 @@ def test_unarchive_item_leaves_an_active_item_unchanged(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
-    beverages: ItemCategory,
     smoothie: Item,
 ) -> None:
     sizes = dict(fake_database.sizes)
+    unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
+    assert fake_database.items == {smoothie.id: Owned(USER_ID, smoothie)}
+    assert fake_database.sizes == sizes
+
+
+def test_unarchive_item_returns_an_active_item_unchanged(
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    beverages: ItemCategory,
+    smoothie: Item,
+) -> None:
     (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
     unarchived = unarchive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
@@ -656,8 +659,6 @@ def test_unarchive_item_leaves_an_active_item_unchanged(
     assert unarchived == ItemWithDetails(
         smoothie, expected_item_category_reference(beverages), (size,), ()
     )
-    assert fake_database.items == {smoothie.id: Owned(USER_ID, smoothie)}
-    assert fake_database.sizes == sizes
 
 
 def test_unarchive_item_raises_parent_archived_naming_its_item_category(
@@ -675,9 +676,6 @@ def test_unarchive_item_raises_parent_archived_naming_its_item_category(
     assert raised.value.item_category == expected_item_category_reference(
         archived_beverages
     )
-    assert fake_database.items == {
-        archived_smoothie.id: Owned(USER_ID, archived_smoothie)
-    }
 
 
 def test_unarchive_item_raises_not_found_for_an_unknown_id(

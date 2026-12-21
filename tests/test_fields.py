@@ -94,6 +94,29 @@ def list_references() -> list[ProbeReference]:
 # ============================
 
 
+def accepted_line_body(client: TestClient, field: str, sent: str) -> dict[str, Any]:
+    """Send a transaction line with the field's value and return the accepted body."""
+    response = client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, field: sent},
+    )
+    assert response.status_code == 200
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def refused_line_problem(client: TestClient, field: str, sent: str) -> dict[str, Any]:
+    """Send a transaction line with the field's value and return the problem it got.
+
+    The problem is checked to be a 422 and returned without Pydantic's details.
+    """
+    response = client.post(
+        "/api/v1/test/transaction-lines",
+        json={**VALID_TRANSACTION_LINE, field: sent},
+    )
+    return without_error_details(assert_problem(response, 422))
+
+
 @pytest.fixture
 def probe_client(
     probe_router: APIRouter, make_app: Callable[[], FastAPI]
@@ -117,22 +140,30 @@ def probe_client(
 
 
 @pytest.mark.usefixtures("dummy_user")
+def test_name_is_trimmed(probe_client: TestClient) -> None:
+    response = probe_client.post(
+        "/api/v1/test/fields", json={**VALID_BODY, "name": "  Corner Store \t"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {**VALID_BODY, "name": "Corner Store"}
+
+
+@pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize(
-    ("sent", "kept"),
+    ("sent", "expected"),
     [
-        pytest.param("  Corner Store \t", "Corner Store", id="surrounding whitespace"),
         pytest.param("x", "x", id="shortest"),
         pytest.param(f" {'x' * 100} ", "x" * 100, id="longest after trimming"),
     ],
 )
-def test_name_is_trimmed_and_kept(
-    probe_client: TestClient, sent: str, kept: str
+def test_name_within_its_length_is_accepted(
+    probe_client: TestClient, sent: str, expected: str
 ) -> None:
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "name": sent}
     )
     assert response.status_code == 200
-    assert response.json() == {**VALID_BODY, "name": kept}
+    assert response.json() == {**VALID_BODY, "name": expected}
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -253,28 +284,44 @@ def test_notes_with_a_nul_character_returns_validation_problem(
 
 
 @pytest.mark.usefixtures("dummy_user")
+def test_decimal_string_is_trimmed(probe_client: TestClient) -> None:
+    response = probe_client.post(
+        "/api/v1/test/fields", json={**VALID_BODY, "value": " \t12.5 "}
+    )
+    assert response.status_code == 200
+    assert response.json() == {**VALID_BODY, "value": "12.5"}
+
+
+@pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize(
-    ("sent", "returned"),
+    ("sent", "expected"),
     [
-        ("500", "500"),
-        ("500.0", "500"),
-        ("1.350", "1.35"),
-        ("3.5", "3.5"),
-        ("0", "0"),
-        ("0.00", "0"),
-        ("007", "7"),
-        ("1000", "1000"),
-        (" \t12.50 ", "12.5"),
+        pytest.param("500.0", "500", id="zero after the point"),
+        pytest.param("1.350", "1.35", id="trailing zero"),
+        pytest.param("3.5", "3.5", id="no trailing zero"),
+        pytest.param("0.00", "0", id="zero with decimal places"),
+        pytest.param("1000", "1000", id="whole number keeps its zeros"),
     ],
 )
-def test_decimal_string_is_trimmed_and_returned_without_trailing_zeros(
-    probe_client: TestClient, sent: str, returned: str
+def test_decimal_string_is_returned_without_trailing_zeros(
+    probe_client: TestClient, sent: str, expected: str
 ) -> None:
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "value": sent}
     )
     assert response.status_code == 200
-    assert response.json() == {**VALID_BODY, "value": returned}
+    assert response.json() == {**VALID_BODY, "value": expected}
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_decimal_string_is_returned_without_leading_zeros(
+    probe_client: TestClient,
+) -> None:
+    response = probe_client.post(
+        "/api/v1/test/fields", json={**VALID_BODY, "value": "007"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {**VALID_BODY, "value": "7"}
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -369,22 +416,15 @@ def test_quantity_is_returned_without_trailing_zeros(
 
 
 @pytest.mark.usefixtures("dummy_user")
-@pytest.mark.parametrize(
-    "quantity",
-    [
-        pytest.param("0.001", id="smallest value"),
-        pytest.param("999999999.999", id="largest value"),
-    ],
-)
-def test_quantity_within_its_limits_is_accepted(
-    probe_client: TestClient, quantity: str
-) -> None:
-    response = probe_client.post(
-        "/api/v1/test/transaction-lines",
-        json={**VALID_TRANSACTION_LINE, "quantity": quantity},
-    )
-    assert response.status_code == 200
-    assert response.json() == {**VALID_TRANSACTION_LINE, "quantity": quantity}
+def test_quantity_with_3_decimal_places_is_accepted(probe_client: TestClient) -> None:
+    body = accepted_line_body(probe_client, "quantity", "0.001")
+    assert body == {**VALID_TRANSACTION_LINE, "quantity": "0.001"}
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_quantity_with_12_digits_is_accepted(probe_client: TestClient) -> None:
+    body = accepted_line_body(probe_client, "quantity", "999999999.999")
+    assert body == {**VALID_TRANSACTION_LINE, "quantity": "999999999.999"}
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -393,22 +433,36 @@ def test_quantity_within_its_limits_is_accepted(
     [
         pytest.param("0", id="zero"),
         pytest.param("0.000", id="zero with decimal places"),
-        pytest.param("0.0001", id="four decimal places below one"),
-        pytest.param("1.0001", id="four decimal places"),
-        pytest.param("1000000000", id="ten whole digits"),
     ],
 )
-def test_quantity_outside_its_limits_returns_validation_problem(
+def test_quantity_that_isnt_positive_returns_validation_problem(
     probe_client: TestClient, sent: str
 ) -> None:
-    response = probe_client.post(
-        "/api/v1/test/transaction-lines",
-        json={**VALID_TRANSACTION_LINE, "quantity": sent},
-    )
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_body_validation_problem(
-        "/quantity"
-    )
+    problem_body = refused_line_problem(probe_client, "quantity", sent)
+    assert problem_body == expected_body_validation_problem("/quantity")
+
+
+@pytest.mark.usefixtures("dummy_user")
+@pytest.mark.parametrize(
+    "sent",
+    [
+        pytest.param("0.0001", id="below one"),
+        pytest.param("1.0001", id="above one"),
+    ],
+)
+def test_quantity_with_more_than_3_decimal_places_returns_validation_problem(
+    probe_client: TestClient, sent: str
+) -> None:
+    problem_body = refused_line_problem(probe_client, "quantity", sent)
+    assert problem_body == expected_body_validation_problem("/quantity")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_quantity_with_more_than_12_digits_returns_validation_problem(
+    probe_client: TestClient,
+) -> None:
+    problem_body = refused_line_problem(probe_client, "quantity", "1000000000")
+    assert problem_body == expected_body_validation_problem("/quantity")
 
 
 # ===================
@@ -437,44 +491,38 @@ def test_line_total_is_returned_with_two_decimal_places(
 
 
 @pytest.mark.usefixtures("dummy_user")
-@pytest.mark.parametrize(
-    "line_total",
-    [
-        pytest.param("0.00", id="zero"),
-        pytest.param("9999999999.99", id="largest value"),
-    ],
-)
-def test_line_total_within_its_limits_is_accepted(
-    probe_client: TestClient, line_total: str
-) -> None:
-    response = probe_client.post(
-        "/api/v1/test/transaction-lines",
-        json={**VALID_TRANSACTION_LINE, "lineTotal": line_total},
-    )
-    assert response.status_code == 200
-    assert response.json() == {**VALID_TRANSACTION_LINE, "lineTotal": line_total}
+def test_line_total_of_zero_is_accepted(probe_client: TestClient) -> None:
+    body = accepted_line_body(probe_client, "lineTotal", "0.00")
+    assert body == {**VALID_TRANSACTION_LINE, "lineTotal": "0.00"}
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_line_total_with_12_digits_is_accepted(probe_client: TestClient) -> None:
+    body = accepted_line_body(probe_client, "lineTotal", "9999999999.99")
+    assert body == {**VALID_TRANSACTION_LINE, "lineTotal": "9999999999.99"}
 
 
 @pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize(
     "sent",
     [
-        pytest.param("0.001", id="three decimal places below one"),
-        pytest.param("1.005", id="three decimal places"),
-        pytest.param("10000000000", id="eleven whole digits"),
+        pytest.param("0.001", id="below one"),
+        pytest.param("1.005", id="above one"),
     ],
 )
-def test_line_total_outside_its_limits_returns_validation_problem(
+def test_line_total_with_more_than_2_decimal_places_returns_validation_problem(
     probe_client: TestClient, sent: str
 ) -> None:
-    response = probe_client.post(
-        "/api/v1/test/transaction-lines",
-        json={**VALID_TRANSACTION_LINE, "lineTotal": sent},
-    )
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_body_validation_problem(
-        "/lineTotal"
-    )
+    problem_body = refused_line_problem(probe_client, "lineTotal", sent)
+    assert problem_body == expected_body_validation_problem("/lineTotal")
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_line_total_with_more_than_12_digits_returns_validation_problem(
+    probe_client: TestClient,
+) -> None:
+    problem_body = refused_line_problem(probe_client, "lineTotal", "10000000000")
+    assert problem_body == expected_body_validation_problem("/lineTotal")
 
 
 # ==================

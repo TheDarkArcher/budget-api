@@ -44,6 +44,10 @@ def without_latency(body: dict[str, Any]) -> dict[str, Any]:
     return {**body, "checks": checks}
 
 
+def raise_a_bug() -> None:
+    raise RuntimeError("bug in the check")
+
+
 def check_threads(name: str) -> list[threading.Thread]:
     return [t for t in threading.enumerate() if t.name == f"health-check-{name}"]
 
@@ -195,10 +199,18 @@ def test_ready_does_not_start_again_a_check_still_running_from_an_earlier_reques
     client: TestClient,
 ) -> None:
     client.get("/health/ready")
+    client.get("/health/ready")
+    assert len(check_threads("hangs")) == 1
+
+
+@pytest.mark.usefixtures("short_timeout", "no_build_label", "hanging_check")
+def test_ready_reports_a_check_still_running_from_an_earlier_request_at_once(
+    client: TestClient,
+) -> None:
+    client.get("/health/ready")
     start = time.perf_counter()
     response = client.get("/health/ready")
     assert time.perf_counter() - start < TIMEOUT_SECONDS
-    assert len(check_threads("hangs")) == 1
     assert response.status_code == 503
     # Still running from the first request, so it has no latency of its own.
     assert response.json() == {
@@ -221,14 +233,18 @@ def test_ready_runs_checks_concurrently(app: FastAPI, client: TestClient) -> Non
 
 
 def test_unexpected_error_in_a_check_returns_internal_error_problem(
-    app: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+    app: FastAPI, client: TestClient
 ) -> None:
-    def broken() -> None:
-        raise RuntimeError("bug in the check")
-
-    use_checks(app, {"broken": broken})
+    use_checks(app, {"broken": raise_a_bug})
     response = client.get("/health/ready")
     # A server error, not a 503 that reports the check as merely unhealthy.
     problem_body = assert_problem(response, 500)
     assert problem_body == INTERNAL_ERROR_PROBLEM
+
+
+def test_unexpected_error_in_a_check_is_logged(
+    app: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    use_checks(app, {"broken": raise_a_bug})
+    client.get("/health/ready")
     assert_exception_logged(caplog, "bug in the check")

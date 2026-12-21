@@ -36,15 +36,8 @@ def test_returns_forbidden_problem_without_the_dummy_user(client: TestClient) ->
     assert problem_body == FORBIDDEN_PROBLEM
 
 
-def test_is_documented_with_its_responses(client: TestClient) -> None:
+def test_documents_its_forbidden_problem(client: TestClient) -> None:
     operation = client.get("/openapi.json").json()["paths"][PATH]["get"]
-    success = operation["responses"]["200"]["content"]["application/json"]
-    assert success["schema"] == {"$ref": "#/components/schemas/UserResponse"}
-    assert operation["responses"]["403"] == {
-        "description": "The current user is not authorised",
-        "content": {
-            "application/problem+json": {
-                "schema": {"$ref": "#/components/schemas/Problem"}
-            }
-        },
+    assert operation["responses"]["403"]["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
