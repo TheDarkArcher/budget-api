@@ -233,6 +233,7 @@ def probe_client(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_unknown_path_returns_not_found_problem(probe_client: TestClient) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     response = probe_client.get("/api/v1/test/unknown")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -242,6 +243,9 @@ def test_unknown_path_returns_not_found_problem(probe_client: TestClient) -> Non
 def test_unsupported_method_returns_method_not_allowed_problem_with_allow(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Status Codes: 405 for a method the path doesn't support, with an Allow
+    header listing the ones it does.
+    """
     response = probe_client.delete("/api/v1/test/read-only")
     problem_body = assert_problem(response, 405)
     assert response.headers["allow"] == "GET"
@@ -262,6 +266,9 @@ def test_unsupported_method_returns_method_not_allowed_problem_with_allow(
 def test_invalid_body_returns_validation_problem_with_pointers(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: each errors entry has a detail and a pointer, a JSON Pointer
+    into the body.
+    """
     response = probe_client.post(
         "/api/v1/test/body",
         json={"pageSize": "many", "sizes": [{"unitName": "g"}, {"unitName": 1}]},
@@ -276,6 +283,9 @@ def test_invalid_body_returns_validation_problem_with_pointers(
 def test_malformed_json_body_returns_validation_problem_for_the_whole_body(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: /problems/validation is used for a request that is malformed,
+    with an errors entry pointing into the body.
+    """
     response = probe_client.post(
         "/api/v1/test/body",
         content=b'{"pageSize": ',
@@ -289,6 +299,9 @@ def test_malformed_json_body_returns_validation_problem_for_the_whole_body(
 def test_invalid_parameters_are_named_in_the_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: each errors entry has a detail and either a pointer or a
+    parameter, naming a query or header parameter.
+    """
     response = probe_client.post(
         "/api/v1/test/things",
         params={"pageSize": "many"},
@@ -308,6 +321,7 @@ def test_invalid_parameters_are_named_in_the_validation_problem(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_malformed_path_id_returns_not_found_problem(probe_client: TestClient) -> None:
+    """DESIGN.md Status Codes: 404 for a malformed id in the path."""
     response = probe_client.put(
         "/api/v1/test/things/not-an-id",
         json={"pageSize": 1, "sizes": []},
@@ -320,6 +334,9 @@ def test_malformed_path_id_returns_not_found_problem(probe_client: TestClient) -
 def test_malformed_path_id_returns_not_found_problem_even_if_the_body_is_invalid(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: a malformed path id comes before request validation in the
+    error order.
+    """
     response = probe_client.put("/api/v1/test/things/not-an-id", json={})
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -329,6 +346,9 @@ def test_malformed_path_id_returns_not_found_problem_even_if_the_body_is_invalid
 def test_well_formed_path_id_returns_validation_problem_for_the_body(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: request validation returns /problems/validation, with an errors
+    entry for each problem.
+    """
     response = probe_client.put(f"/api/v1/test/things/{THING_ID}", json={})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -345,6 +365,9 @@ def test_well_formed_path_id_returns_validation_problem_for_the_body(
 def test_unexpected_error_returns_internal_error_problem_without_internals(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Status Codes: 500 for an unexpected error, as a problem that gives no
+    internal details.
+    """
     response = probe_client.get("/api/v1/test/fail")
     problem_body = assert_problem(response, 500)
     assert problem_body == INTERNAL_ERROR_PROBLEM
@@ -356,6 +379,7 @@ def test_unexpected_error_returns_internal_error_problem_without_internals(
 def test_unexpected_error_is_logged(
     probe_client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """DESIGN.md Architecture: an unexpected error is logged with its traceback."""
     with caplog.at_level(logging.ERROR):
         probe_client.get("/api/v1/test/fail")
     assert_exception_logged(caplog, INTERNAL_DETAIL)
@@ -370,6 +394,9 @@ def test_unexpected_error_is_logged(
 def test_named_problem_has_its_type_title_and_extension_members(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: a problem may carry extension members, each a nested reference,
+    as the Problem types table lists.
+    """
     response = probe_client.post("/api/v1/test/conflict")
     problem_body = assert_problem(response, 409)
     assert problem_body == {
@@ -387,6 +414,9 @@ def test_named_problem_has_its_type_title_and_extension_members(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_named_problem_carries_its_errors_entries(probe_client: TestClient) -> None:
+    """DESIGN.md Errors: the problem types marked Always in the errors column have an
+    errors array of field-level problems.
+    """
     response = probe_client.post("/api/v1/test/invalid-reference")
     problem_body = assert_problem(response, 422)
     assert problem_body == {
@@ -402,6 +432,9 @@ def test_named_problem_carries_its_errors_entries(probe_client: TestClient) -> N
 def test_named_problem_errors_entries_carry_their_extension_members(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: an errors entry may carry extension members, each a nested
+    reference.
+    """
     response = probe_client.post("/api/v1/test/entry-members-problem")
     problem_body = assert_problem(response, 422)
     assert problem_body == {
@@ -470,6 +503,9 @@ def test_named_problem_errors_entries_carry_their_extension_members(
 def test_domain_error_returns_its_problem(
     probe_client: TestClient, kind: str, expected: dict[str, Any]
 ) -> None:
+    """DESIGN.md Errors: when a status code has more than one meaning, type is one of
+    the problem types the Problem types table lists.
+    """
     response = probe_client.post("/api/v1/test/domain-error", params={"kind": kind})
     problem_body = assert_problem(response, expected["status"])
     assert problem_body == expected
@@ -512,6 +548,9 @@ def test_missing_current_user_returns_forbidden_problem_even_if_the_request_is_i
     path: str,
     request_options: dict[str, Any],
 ) -> None:
+    """DESIGN.md Errors: the current user is checked first, so without one every request
+    returns 403, even one whose body isn't valid JSON.
+    """
     response = probe_client.request(method, path, **request_options)
     problem_body = assert_problem(response, 403)
     assert problem_body == FORBIDDEN_PROBLEM
@@ -521,6 +560,9 @@ def test_missing_current_user_returns_forbidden_problem_even_if_the_request_is_i
 def test_invalid_request_returns_validation_problem_even_if_its_key_was_used(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: request validation comes before a stored idempotent response in
+    the error order.
+    """
     assert post_thing(probe_client, "key").status_code == 201
     response = probe_client.post(
         "/api/v1/test/things", json={}, headers={"Idempotency-Key": "key"}
@@ -536,6 +578,9 @@ def test_invalid_request_returns_validation_problem_even_if_its_key_was_used(
 def test_stored_response_is_replayed_even_if_the_create_would_be_refused(
     probe_client: TestClient, refuse: str
 ) -> None:
+    """DESIGN.md Errors: a stored idempotent response comes before finding the record
+    and the other refusals in the error order.
+    """
     original = post_thing(probe_client, "key")
     assert post_thing(probe_client, "other", refuse=refuse).is_client_error
     repeat = post_thing(probe_client, "key", refuse=refuse)
@@ -549,6 +594,9 @@ def test_stored_response_is_replayed_even_if_the_create_would_be_refused(
 def test_reused_key_returns_mismatch_problem_even_if_the_create_would_be_refused(
     probe_client: TestClient, refuse: str
 ) -> None:
+    """DESIGN.md Errors: an idempotency key mismatch comes before finding the record and
+    the other refusals in the error order.
+    """
     assert post_thing(probe_client, "key").status_code == 201
     response = post_thing(probe_client, "key", name="kg", refuse=refuse)
     problem_body = assert_problem(response, 422)

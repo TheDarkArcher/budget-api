@@ -247,17 +247,22 @@ def dump(scratch: Engine) -> Path:
 def test_backup_writes_a_timestamped_dump_of_the_database(
     dump: Path,
 ) -> None:
+    """DESIGN.md Backups: uv run poe backup runs pg_dump -Fc and writes
+    backups/db_backup_<timestamp>.dump, in ISO 8601 basic format.
+    """
     assert dump.parent == backups.BACKUPS_DIR
     assert re.fullmatch(r"db_backup_\d{8}T\d{6}\.dump", dump.name)
     assert dump_database_name(dump) == DATABASE
 
 
 def test_backup_is_readable_only_by_its_owner(dump: Path) -> None:
+    """DESIGN.md Backups: a dump is readable only by its owner."""
     assert stat.S_IMODE(dump.stat().st_mode) == 0o600
 
 
 @pytest.mark.usefixtures("scratch")
 def test_backup_creates_the_folder() -> None:
+    """DESIGN.md Backups: a backup creates the backups/ folder if it's missing."""
     assert not backups.BACKUPS_DIR.exists()
     assert backup().parent == backups.BACKUPS_DIR
 
@@ -265,6 +270,7 @@ def test_backup_creates_the_folder() -> None:
 def test_a_failed_backup_leaves_no_file(
     postgres: PostgresContainer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """DESIGN.md Backups: a backup that fails leaves no file."""
     monkeypatch.setattr(
         backups, "COMPOSE_DB", container_command(postgres, "no_such_database")
     )
@@ -276,6 +282,7 @@ def test_a_failed_backup_leaves_no_file(
 def test_an_interrupted_backup_leaves_no_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: a backup that is interrupted leaves no file."""
     monkeypatch.setattr(backups, "_run", interrupt)
     with pytest.raises(KeyboardInterrupt):
         backup()
@@ -286,6 +293,7 @@ def test_an_interrupted_backup_leaves_no_file(
 def test_a_second_backup_in_the_same_second_keeps_the_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: a backup never overwrites an existing dump."""
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     first = backup()
     size = first.stat().st_size
@@ -302,6 +310,7 @@ def test_a_second_backup_in_the_same_second_keeps_the_first(
 def test_restores_into_a_missing_database(
     dump: Path, scratch: Engine, admin: Engine
 ) -> None:
+    """DESIGN.md Backups: a missing database is created for the restore."""
     drop_scratch(admin)
     restore(dump)
     assert notes(scratch) == ["original"]
@@ -311,6 +320,9 @@ def test_restores_into_a_missing_database(
 def test_a_failed_restore_into_a_missing_database_leaves_nothing(
     dump: Path, admin: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """DESIGN.md Backups: nothing is left behind if a restore into a missing database
+    fails.
+    """
     drop_scratch(admin)
     make_restores_fail(monkeypatch)
     with pytest.raises(RestoreError, match="nothing was changed"):
@@ -323,6 +335,9 @@ def test_an_interrupted_restore_into_a_missing_database_leaves_nothing(
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: nothing is left behind if a restore into a missing database is
+    interrupted.
+    """
     drop_scratch(admin)
     monkeypatch.setattr(backups, "_run", interrupted_after_restore(backups._run))
     with pytest.raises(KeyboardInterrupt):
@@ -338,6 +353,9 @@ def test_an_interrupted_restore_into_a_missing_database_leaves_nothing(
 def test_restores_over_an_empty_database(
     dump: Path, scratch: Engine, admin: Engine
 ) -> None:
+    """DESIGN.md Backups: uv run poe restore <file> loads the named dump into the
+    database.
+    """
     make_empty(scratch)
     restore(dump)
     assert notes(scratch) == ["original"]
@@ -347,6 +365,9 @@ def test_restores_over_an_empty_database(
 def test_drops_an_empty_database_rather_than_setting_it_aside(
     dump: Path, scratch: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """DESIGN.md Backups: an existing empty database is dropped rather than set
+    aside.
+    """
     make_empty(scratch)
     statements = record_psql(monkeypatch)
     restore(dump)
@@ -357,6 +378,7 @@ def test_drops_an_empty_database_rather_than_setting_it_aside(
 def test_a_failed_restore_over_an_empty_database_leaves_it_empty(
     dump: Path, scratch: Engine, admin: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """DESIGN.md Backups: an empty database is recreated empty if the restore fails."""
     make_empty(scratch)
     oid = database_oid(admin)
     make_restores_fail(monkeypatch)
@@ -374,6 +396,9 @@ def test_a_failed_drop_of_an_empty_database_changes_nothing(
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: if dropping an empty database fails, the restore stops without
+    changing anything.
+    """
     make_empty(scratch)
     oid = database_oid(admin)
     fail_psql(
@@ -390,6 +415,9 @@ def test_a_failed_recreate_says_no_data_was_lost(
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: if recreating an empty database fails, the error says no data
+    was lost.
+    """
     make_empty(scratch)
     fail_psql(monkeypatch, "CREATE DATABASE", DatabaseCommandError("create failed"))
     make_restores_fail(monkeypatch)
@@ -404,6 +432,9 @@ def test_an_interrupted_restore_over_an_empty_database_leaves_it_empty(
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: an interrupted restore is undone the same way as a failed
+    one.
+    """
     make_empty(scratch)
     oid = database_oid(admin)
     monkeypatch.setattr(backups, "_run", interrupted_after_restore(backups._run))
@@ -420,6 +451,9 @@ def test_an_empty_database_with_a_long_name_isnt_refused(
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: a database whose set-aside name would be too long isn't
+    refused when it is empty, because it is dropped rather than set aside.
+    """
     # Only a database that's set aside needs a name short enough for that.
     make_empty(scratch)
     monkeypatch.setattr(backups, "_timestamp", lambda: "x" * 40)
@@ -434,6 +468,9 @@ def test_an_empty_database_with_a_long_name_isnt_refused(
 
 
 def test_a_new_database_counts_as_empty(scratch: Engine) -> None:
+    """DESIGN.md Backups: a database counts as empty when it has no schemas besides
+    public and PostgreSQL's built-in ones, nothing in public and no large objects.
+    """
     make_empty(scratch)
     assert backups._is_empty(DATABASE)
 
@@ -456,6 +493,9 @@ def test_a_new_database_counts_as_empty(scratch: Engine) -> None:
     ],
 )
 def test_any_object_counts_as_not_empty(scratch: Engine, sql: TString) -> None:
+    """DESIGN.md Backups: a database counts as empty when it has no schemas besides
+    public and PostgreSQL's built-in ones, nothing in public and no large objects.
+    """
     make_empty(scratch)
     with scratch.begin() as connection:
         connection.execute(sql)
@@ -463,12 +503,18 @@ def test_any_object_counts_as_not_empty(scratch: Engine, sql: TString) -> None:
 
 
 def test_a_database_that_cant_be_checked_counts_as_not_empty() -> None:
+    """DESIGN.md Backups: a database whose emptiness can't be checked counts as not
+    empty.
+    """
     assert not backups._is_empty("no_such_database")
 
 
 def test_a_database_that_cant_be_checked_is_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """DESIGN.md Backups: a warning is logged when a database's emptiness can't be
+    checked.
+    """
     with caplog.at_level(logging.WARNING):
         backups._is_empty("no_such_database")
     assert 'Couldn\'t check whether "no_such_database" is empty' in caplog.text
@@ -482,6 +528,9 @@ def test_a_database_that_cant_be_checked_is_logged(
 def test_refuses_a_database_with_data_without_force(
     dump: Path, scratch: Engine, admin: Engine
 ) -> None:
+    """DESIGN.md Backups: restore refuses to overwrite an existing database that isn't
+    empty unless -f or --force is given.
+    """
     add_note(scratch, "changed")
     with pytest.raises(RestoreError, match="--force"):
         restore(dump)
@@ -492,6 +541,9 @@ def test_refuses_a_database_with_data_without_force(
 def test_force_replaces_the_database(
     dump: Path, scratch: Engine, admin: Engine
 ) -> None:
+    """DESIGN.md Backups: restore overwrites an existing database that isn't empty when
+    -f or --force is given.
+    """
     add_note(scratch, "changed")
     restore(dump, force=True)
     assert notes(scratch) == ["original"]
@@ -501,6 +553,9 @@ def test_force_replaces_the_database(
 def test_refuses_a_database_that_is_in_use(
     dump: Path, scratch: Engine, admin: Engine
 ) -> None:
+    """DESIGN.md Backups: a restore refuses while anything is connected to the
+    database.
+    """
     add_note(scratch, "changed")
     with scratch.connect(), pytest.raises(RestoreError, match="stop the app"):
         restore(dump, force=True)
@@ -512,6 +567,9 @@ def test_refuses_a_database_that_is_in_use(
 def test_sets_the_database_aside_under_a_timestamped_name(
     dump: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """DESIGN.md Backups: a set-aside copy is named
+    <name>_before_restore_<timestamp>.
+    """
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     set_aside: list[str] = []
     real_psql = backups._psql
@@ -530,6 +588,9 @@ def test_sets_the_database_aside_under_a_timestamped_name(
 def test_a_copy_left_by_an_earlier_restore_is_left_alone(
     dump: Path, admin: Engine
 ) -> None:
+    """DESIGN.md Backups: a set-aside copy left by an earlier restore doesn't block a
+    later restore and is left unchanged.
+    """
     with admin.connect() as connection:
         connection.execute(
             tstring(t'CREATE DATABASE "backup_scratch_before_restore_20000101T000000"')
@@ -541,6 +602,7 @@ def test_a_copy_left_by_an_earlier_restore_is_left_alone(
 def test_a_failed_restore_keeps_the_original_database(
     dump: Path, scratch: Engine, admin: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """DESIGN.md Backups: a set-aside database is put back if the restore fails."""
     add_note(scratch, "changed")
     make_restores_fail(monkeypatch)
     with pytest.raises(RestoreError, match="nothing was changed"):
@@ -562,6 +624,9 @@ def test_a_failed_undo_says_where_the_original_data_is(
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
 ) -> None:
+    """DESIGN.md Backups: if putting the original database back fails, the error names
+    the database that holds it.
+    """
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     fail_psql(monkeypatch, 'ALTER DATABASE :"aside"', error)
     make_restores_fail(monkeypatch)
@@ -576,6 +641,9 @@ def test_refuses_a_name_too_long_to_set_aside(
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: a database whose set-aside name would be too long for
+    PostgreSQL is refused.
+    """
     # A timestamp long enough to push the set-aside name past 63 bytes.
     monkeypatch.setattr(backups, "_timestamp", lambda: "x" * 40)
     add_note(scratch, "changed")
@@ -591,6 +659,9 @@ def test_an_interrupted_restore_puts_the_original_back(
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Backups: an interrupted restore is undone the same way as a failed
+    one.
+    """
     monkeypatch.setattr(backups, "_run", interrupted_after_restore(backups._run))
     add_note(scratch, "changed")
     with pytest.raises(KeyboardInterrupt):
@@ -605,6 +676,9 @@ def test_an_interrupted_restore_reports_a_failed_undo(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """DESIGN.md Backups: if putting the original database back fails, the error names
+    the database that holds it.
+    """
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     monkeypatch.setattr(backups, "_run", interrupted_after_restore(backups._run))
     fail_psql(
@@ -620,6 +694,9 @@ def test_an_interrupted_restore_reports_a_failed_undo(
 def test_a_failed_clean_up_still_counts_as_restored(
     dump: Path, scratch: Engine, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
+    """DESIGN.md Backups: if dropping the set-aside copy fails after a successful
+    restore, the restore still succeeds.
+    """
     fail_psql(monkeypatch, 'DROP DATABASE :"aside"', error)
     add_note(scratch, "changed")
     restore(dump, force=True)
@@ -634,6 +711,9 @@ def test_a_failed_clean_up_leaves_the_set_aside_copy(
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
 ) -> None:
+    """DESIGN.md Backups: if dropping the set-aside copy fails after a successful
+    restore, the copy is left in place.
+    """
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     fail_psql(monkeypatch, 'DROP DATABASE :"aside"', error)
     add_note(scratch, "changed")
@@ -649,6 +729,9 @@ def test_a_failed_clean_up_is_logged(
     caplog: pytest.LogCaptureFixture,
     error: Exception,
 ) -> None:
+    """DESIGN.md Backups: if dropping the set-aside copy fails after a successful
+    restore, the restore logs a warning.
+    """
     fail_psql(monkeypatch, 'DROP DATABASE :"aside"', error)
     add_note(scratch, "changed")
     restore(dump, force=True)
@@ -663,6 +746,9 @@ def test_a_failed_clean_up_is_logged(
 def test_a_dump_that_cant_be_opened_changes_nothing(
     scratch: Engine, admin: Engine, tmp_path: Path
 ) -> None:
+    """DESIGN.md Backups: a file that can't be opened is refused without changing
+    anything.
+    """
     add_note(scratch, "changed")
     with pytest.raises(RestoreError, match=r"Couldn't open .*nothing was changed"):
         restore(tmp_path / "missing.dump", force=True)
@@ -671,6 +757,9 @@ def test_a_dump_that_cant_be_opened_changes_nothing(
 
 
 def test_rejects_a_file_that_isnt_a_dump(tmp_path: Path) -> None:
+    """DESIGN.md Backups: a file that isn't a dump is refused without changing
+    anything.
+    """
     path = tmp_path / "notes.txt"
     path.write_text("not a dump")
     with pytest.raises(RestoreError, match="Couldn't read"):
@@ -684,12 +773,18 @@ def test_rejects_a_file_that_isnt_a_dump(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("scratch")
 def test_main_backs_up_the_database() -> None:
+    """DESIGN.md Tooling (Engineering Practice): backup dumps the database to a
+    timestamped file.
+    """
     main(["backup"])
     (dump,) = backups.BACKUPS_DIR.glob("db_backup_*.dump")
     assert dump_database_name(dump) == DATABASE
 
 
 def test_main_restores_a_chosen_dump(dump: Path, scratch: Engine) -> None:
+    """DESIGN.md Tooling (Engineering Practice): restore loads a chosen dump back into
+    the database.
+    """
     add_note(scratch, "changed")
     main(["restore", str(dump), "--force"])
     assert notes(scratch) == ["original"]
@@ -697,6 +792,7 @@ def test_main_restores_a_chosen_dump(dump: Path, scratch: Engine) -> None:
 
 @pytest.mark.usefixtures("scratch")
 def test_main_exits_with_success_after_backing_up_and_restoring() -> None:
+    """DESIGN.md Backups: backup and restore exit with 0 on success."""
     backup_exit = main(["backup"])
     (dump,) = backups.BACKUPS_DIR.glob("db_backup_*.dump")
     restore_exit = main(["restore", str(dump), "--force"])
@@ -706,12 +802,14 @@ def test_main_exits_with_success_after_backing_up_and_restoring() -> None:
 def test_main_reports_a_missing_file(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """DESIGN.md Backups: a file that can't be opened is refused."""
     caplog.set_level(logging.ERROR)
     main(["restore", str(tmp_path / "missing.dump")])
     assert "missing.dump" in caplog.text
 
 
 def test_main_exits_with_failure_for_a_missing_file(tmp_path: Path) -> None:
+    """DESIGN.md Backups: backup and restore exit with 1 on failure."""
     assert main(["restore", str(tmp_path / "missing.dump")]) == 1
 
 
@@ -719,6 +817,7 @@ def test_main_exits_with_failure_for_a_missing_file(tmp_path: Path) -> None:
 def test_main_exits_with_130_when_interrupted(
     monkeypatch: pytest.MonkeyPatch, argv: list[str]
 ) -> None:
+    """DESIGN.md Backups: an interrupted command exits with 130."""
     monkeypatch.setattr(backups, argv[0], interrupt)
     assert main(argv) == 130
 
@@ -729,6 +828,9 @@ def test_main_reports_an_interruption_quietly(
     caplog: pytest.LogCaptureFixture,
     argv: list[str],
 ) -> None:
+    """DESIGN.md Backups: an interrupted command logs a one-line message instead of a
+    traceback.
+    """
     monkeypatch.setattr(backups, argv[0], interrupt)
     caplog.set_level(logging.ERROR)
     main(argv)
@@ -749,6 +851,9 @@ def test_main_names_the_set_aside_copy_only_for_an_interrupted_restore(
     argv: list[str],
     restore_hint: bool,
 ) -> None:
+    """DESIGN.md Backups: an interrupted restore's message says where to find the
+    original data.
+    """
     monkeypatch.setattr(backups, argv[0], interrupt)
     caplog.set_level(logging.ERROR)
     main(argv)

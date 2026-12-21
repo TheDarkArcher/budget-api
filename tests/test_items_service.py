@@ -112,6 +112,9 @@ def test_create_item_stores_its_sizes(
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
 ) -> None:
+    """DESIGN.md Lookup Resources: item sizes are managed through sizes on POST
+    /items.
+    """
     created = create_item(
         fake_item_repo,
         fake_item_category_repo,
@@ -135,6 +138,7 @@ def test_create_item_stores_its_tags(
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
 ) -> None:
+    """DESIGN.md Lookup Resources: items take optional tagIds."""
     dairy = fake_database.add_tag("Dairy")
     created = create_item(
         fake_item_repo,
@@ -155,6 +159,7 @@ def test_create_item_raises_no_size_without_one(
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
 ) -> None:
+    """DESIGN.md Items: an item has one or more sizes."""
     with pytest.raises(NoSizeError):
         create_item(
             fake_item_repo,
@@ -176,6 +181,9 @@ def test_create_item_raises_invalid_reference_for_its_item_category(
     fake_tag_repo: FakeTagRepository,
     reference: str,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown or archived
+    id in a request body.
+    """
     category_id = invalid_item_category_id(fake_database, reference)
     with pytest.raises(InvalidReferenceError) as raised:
         create_item(
@@ -198,6 +206,9 @@ def test_create_item_raises_invalid_reference_for_an_unknown_tag(
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown id in a
+    request body.
+    """
     dairy = fake_database.add_tag("Dairy")
     with pytest.raises(InvalidReferenceError) as raised:
         create_item(
@@ -222,6 +233,7 @@ def test_create_item_raises_invalid_reference_even_if_the_name_is_in_use(
     beverages: ItemCategory,
     reference: str,
 ) -> None:
+    """DESIGN.md Errors: references come before name conflicts in the error order."""
     fake_database.add_item(beverages, "Smoothie")
     category_id, tag_ids = references_with_an_unknown_one(beverages, reference)
     with pytest.raises(InvalidReferenceError):
@@ -244,6 +256,9 @@ def test_create_item_raises_name_conflict_naming_the_item_and_its_category(
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
 ) -> None:
+    """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing record,
+    and for an item also itemCategory, its item category.
+    """
     dairy = fake_database.add_item_category("Dairy")
     existing = fake_database.add_item(dairy, "Smoothie")
     with pytest.raises(ItemNameConflictError) as raised:
@@ -274,6 +289,9 @@ def test_get_item_returns_the_users_item_with_its_category_sizes_and_tags(
     fake_item_category_repo: FakeItemCategoryRepository,
     beverages: ItemCategory,
 ) -> None:
+    """DESIGN.md Lookup Resources: GET /items/{itemId} returns the whole item, with its
+    item category, active sizes and tags.
+    """
     item = fake_database.add_item(beverages, "Smoothie")
     size = fake_database.add_size(item, Decimal(2), SizeUnit.L)
     dairy = fake_database.add_tag("Dairy")
@@ -292,6 +310,7 @@ def test_get_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         get_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
 
@@ -308,6 +327,9 @@ def test_update_item_returns_the_item_with_its_new_values(
     fake_tag_repo: FakeTagRepository,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Lookup Resources: PUT returns the whole item, as GET /items/{itemId}
+    does.
+    """
     dairy = fake_database.add_item_category("Dairy")
     basics = fake_database.add_tag("Basics")
     treats = fake_database.add_tag("Treats")
@@ -341,6 +363,9 @@ def test_update_item_raises_archived_even_if_a_reference_is_invalid(
     fake_tag_repo: FakeTagRepository,
     archived_smoothie: Item,
 ) -> None:
+    """DESIGN.md Errors: editing an archived record comes before references in the error
+    order.
+    """
     with pytest.raises(ArchivedError):
         update_item(
             fake_item_repo,
@@ -363,6 +388,9 @@ def test_update_item_raises_archived_even_if_the_name_is_in_use(
     beverages: ItemCategory,
     archived_smoothie: Item,
 ) -> None:
+    """DESIGN.md Errors: editing an archived record comes before name conflicts in the
+    error order.
+    """
     juice = fake_database.add_item(beverages, "Juice")
     fake_database.add_size(juice, Decimal(2), SizeUnit.L)
     with pytest.raises(ArchivedError):
@@ -386,6 +414,7 @@ def test_update_item_raises_no_size_without_one(
     beverages: ItemCategory,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Items: an item has one or more sizes."""
     with pytest.raises(NoSizeError):
         update_item(
             fake_item_repo,
@@ -409,6 +438,9 @@ def test_update_item_raises_invalid_reference_for_its_item_category(
     smoothie: Item,
     reference: str,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown or archived
+    id in a request body.
+    """
     category_id = invalid_item_category_id(fake_database, reference)
     with pytest.raises(InvalidReferenceError) as raised:
         update_item(
@@ -433,6 +465,9 @@ def test_update_item_raises_invalid_reference_for_an_unknown_tag(
     beverages: ItemCategory,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown id in a
+    request body.
+    """
     dairy = fake_database.add_tag("Dairy")
     with pytest.raises(InvalidReferenceError) as raised:
         update_item(
@@ -459,6 +494,7 @@ def test_update_item_raises_invalid_reference_even_if_the_name_is_in_use(
     smoothie: Item,
     reference: str,
 ) -> None:
+    """DESIGN.md Errors: references come before name conflicts in the error order."""
     juice = fake_database.add_item(beverages, "Juice")
     fake_database.add_size(juice, Decimal(2), SizeUnit.L)
     category_id, tag_ids = references_with_an_unknown_one(beverages, reference)
@@ -484,6 +520,9 @@ def test_update_item_raises_name_conflict_naming_the_item_and_its_category(
     beverages: ItemCategory,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing record,
+    and for an item also itemCategory, its item category.
+    """
     breakfast = fake_database.add_item_category("Breakfast")
     existing = fake_database.add_item(breakfast, "Juice")
     fake_database.add_size(existing, Decimal(2), SizeUnit.L)
@@ -511,6 +550,7 @@ def test_update_item_raises_not_found_for_an_unknown_id(
     fake_tag_repo: FakeTagRepository,
     beverages: ItemCategory,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         update_item(
             fake_item_repo,
@@ -533,6 +573,7 @@ def test_update_item_raises_not_found_for_an_unknown_id(
 def test_delete_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         delete_item(fake_item_repo, USER_ID, UNKNOWN_ID)
 
@@ -548,6 +589,9 @@ def test_archive_item_archives_its_sizes_at_its_archive_time(
     fake_item_category_repo: FakeItemCategoryRepository,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archiving cascades from items to item sizes, at
+    the archive time of the record that started it.
+    """
     (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
     archive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
     assert fake_database.items == {
@@ -564,6 +608,9 @@ def test_archive_item_returns_it_with_the_sizes_archived_with_it(
     beverages: ItemCategory,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Lookup Resources: items return, for an archived item, the sizes
+    archived with it.
+    """
     (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
     archived = archive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
@@ -582,6 +629,7 @@ def test_archive_item_leaves_an_archived_item_unchanged(
     fake_item_category_repo: FakeItemCategoryRepository,
     archived_smoothie: Item,
 ) -> None:
+    """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
     sizes = dict(fake_database.sizes)
     archive_item(fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id)
     assert fake_database.items == {
@@ -596,6 +644,7 @@ def test_archive_item_returns_an_archived_item_unchanged(
     beverages: ItemCategory,
     archived_smoothie: Item,
 ) -> None:
+    """DESIGN.md Lookup Resources: archiving returns the record."""
     (size,) = fake_item_repo.list_sizes(
         USER_ID, archived_smoothie.id, ArchivedFilter.ALL
     )
@@ -611,6 +660,7 @@ def test_archive_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         archive_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
 
@@ -621,6 +671,9 @@ def test_unarchive_item_restores_the_sizes_archived_with_it(
     fake_item_category_repo: FakeItemCategoryRepository,
     archived_smoothie: Item,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: unarchiving restores what was archived with
+    it.
+    """
     unarchive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id
     )
@@ -640,6 +693,7 @@ def test_unarchive_item_leaves_an_active_item_unchanged(
     fake_item_category_repo: FakeItemCategoryRepository,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
     sizes = dict(fake_database.sizes)
     unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
     assert fake_database.items == {smoothie.id: Owned(USER_ID, smoothie)}
@@ -652,6 +706,7 @@ def test_unarchive_item_returns_an_active_item_unchanged(
     beverages: ItemCategory,
     smoothie: Item,
 ) -> None:
+    """DESIGN.md Lookup Resources: unarchiving returns the record."""
     (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
     unarchived = unarchive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
@@ -668,6 +723,9 @@ def test_unarchive_item_raises_parent_archived_naming_its_item_category(
     beverages: ItemCategory,
     archived_smoothie: Item,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be unarchived while its item
+    category is archived.
+    """
     archived_beverages = fake_database.archive_item_category(beverages)
     with pytest.raises(ItemParentArchivedError) as raised:
         unarchive_item(
@@ -682,6 +740,7 @@ def test_unarchive_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, UNKNOWN_ID)
 
@@ -694,5 +753,6 @@ def test_unarchive_item_raises_not_found_for_an_unknown_id(
 def test_list_item_sizes_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         list_item_sizes(fake_item_repo, USER_ID, UNKNOWN_ID, ArchivedFilter.FALSE)

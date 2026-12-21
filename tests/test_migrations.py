@@ -42,6 +42,9 @@ def scratch_engine(postgres: PostgresContainer) -> Iterator[Engine]:
 def test_round_trip(
     scratch_engine: Engine, alembic_config: Callable[[Connection], Config]
 ) -> None:
+    """DESIGN.md Testing (pytest): the migration round-trip test, an upgrade to head, a
+    downgrade to base, then another upgrade.
+    """
     with scratch_engine.begin() as connection:
         config = alembic_config(connection)
         head = ScriptDirectory.from_config(config).get_current_head()

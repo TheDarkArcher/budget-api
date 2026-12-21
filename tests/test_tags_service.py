@@ -25,6 +25,9 @@ from app.services.tags import (
 def test_create_tag_raises_name_conflict_naming_the_tag_with_the_name(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
+    """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
+    record.
+    """
     existing = fake_tag_repo.create(USER_ID, "Dairy")
     with pytest.raises(TagNameConflictError) as raised:
         create_tag(fake_tag_repo, USER_ID, "dairy")
@@ -39,6 +42,7 @@ def test_create_tag_raises_name_conflict_naming_the_tag_with_the_name(
 def test_get_tag_raises_not_found_for_an_unknown_id(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         get_tag(fake_tag_repo, USER_ID, UNKNOWN_ID)
 
@@ -51,6 +55,7 @@ def test_get_tag_raises_not_found_for_an_unknown_id(
 def test_update_tag_raises_not_found_for_an_unknown_id(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         update_tag(fake_tag_repo, USER_ID, UNKNOWN_ID, "Dairy Free")
 
@@ -58,6 +63,9 @@ def test_update_tag_raises_not_found_for_an_unknown_id(
 def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
+    """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
+    record.
+    """
     existing = fake_tag_repo.create(USER_ID, "Organic")
     tag = fake_tag_repo.create(USER_ID, "Dairy")
     with pytest.raises(TagNameConflictError) as raised:
@@ -73,6 +81,7 @@ def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
 def test_delete_tag_removes_the_users_tag(
     fake_database: FakeDatabase, fake_tag_repo: FakeTagRepository
 ) -> None:
+    """DESIGN.md Archiving and Deleting: tags are deleted rather than archived."""
     tag = fake_tag_repo.create(USER_ID, "Dairy")
     delete_tag(fake_tag_repo, USER_ID, tag.id)
     assert fake_database.tags == {}
@@ -81,5 +90,6 @@ def test_delete_tag_removes_the_users_tag(
 def test_delete_tag_raises_not_found_for_an_unknown_id(
     fake_tag_repo: FakeTagRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         delete_tag(fake_tag_repo, USER_ID, UNKNOWN_ID)

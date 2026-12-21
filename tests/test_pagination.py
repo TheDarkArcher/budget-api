@@ -177,6 +177,9 @@ def search_payees(connection: Connection, dummy_user: UUID) -> None:
 def test_list_defaults_to_active_records(
     probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: lists take ?archived=false|true|all, default
+    false.
+    """
     add_payee(connection, dummy_user, "Corner Store")
     add_payee(connection, dummy_user, "Old Market", archived=True)
     response = probe_client.get("/api/v1/test/payees")
@@ -189,6 +192,9 @@ def test_list_defaults_to_active_records(
 def test_list_defaults_to_name_order_ignoring_case(
     probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: lists are ordered case-insensitively by name,
+    ascending, by default.
+    """
     for name in ("cherry", "Apple", "banana"):
         add_payee(connection, dummy_user, name)
     response = probe_client.get("/api/v1/test/payees")
@@ -201,6 +207,7 @@ def test_list_defaults_to_name_order_ignoring_case(
 def test_list_defaults_to_the_first_page_of_25(
     probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Conventions: page defaults to 1 and pageSize to 25."""
     names = [f"Payee {number:02}" for number in range(1, 27)]
     for name in names:
         add_payee(connection, dummy_user, name)
@@ -222,6 +229,7 @@ def test_list_defaults_to_the_first_page_of_25(
 def test_page_holds_its_records(
     probe_client: TestClient, page: int, expected_names: list[str]
 ) -> None:
+    """DESIGN.md Conventions: paged endpoints accept page and pageSize."""
     response = probe_client.get(
         "/api/v1/test/payees", params={"page": page, "pageSize": 2}
     )
@@ -246,6 +254,7 @@ def test_page_holds_its_records(
 def test_page_past_the_end_returns_an_empty_data_list(
     probe_client: TestClient, page: int
 ) -> None:
+    """DESIGN.md Conventions: a page past the end returns an empty data list."""
     response = probe_client.get(
         "/api/v1/test/payees", params={"page": page, "pageSize": 2}
     )
@@ -263,6 +272,9 @@ def test_page_past_the_end_returns_an_empty_data_list(
 def test_last_page_is_full_when_the_total_is_a_multiple_of_the_page_size(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: totalPages is totalItems divided by pageSize, rounded
+    up.
+    """
     response = probe_client.get(
         "/api/v1/test/payees", params={"page": 1, "pageSize": 5}
     )
@@ -277,6 +289,7 @@ def test_last_page_is_full_when_the_total_is_a_multiple_of_the_page_size(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_empty_result_has_no_pages(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: an empty result has totalPages 0."""
     response = probe_client.get("/api/v1/test/payees")
     assert response.status_code == 200
     assert response.json() == expected_page([], total_items=0, total_pages=0)
@@ -309,6 +322,9 @@ def test_archived_chooses_which_records_are_listed(
     expected_names: list[str],
     expected_total_items: int,
 ) -> None:
+    """DESIGN.md Lookup Resources: lists take ?archived=false|true|all, default
+    false.
+    """
     response = probe_client.get("/api/v1/test/payees", params={"archived": archived})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -321,6 +337,7 @@ def test_archived_chooses_which_records_are_listed(
 def test_records_that_are_never_archived_take_no_archived_filter(
     probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: tags take no ?archived=."""
     add_tag(connection, dummy_user, "Snack")
     response = probe_client.get("/api/v1/test/tags", params={"archived": "true"})
     assert response.status_code == 200
@@ -344,6 +361,9 @@ def test_records_that_are_never_archived_take_no_archived_filter(
 def test_q_matches_names_that_contain_it(
     probe_client: TestClient, q: str, expected_names: list[str]
 ) -> None:
+    """DESIGN.md Lookup Resources: ?q= searches names, matching any name that contains
+    it.
+    """
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -364,6 +384,7 @@ def test_q_matches_names_that_contain_it(
 def test_q_matches_names_ignoring_case(
     probe_client: TestClient, q: str, expected_name: str
 ) -> None:
+    """DESIGN.md Lookup Resources: ?q= searches names, ignoring case."""
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -373,6 +394,7 @@ def test_q_matches_names_ignoring_case(
 
 @pytest.mark.usefixtures("search_payees")
 def test_q_is_trimmed(probe_client: TestClient) -> None:
+    """DESIGN.md Lookup Resources: ?q= is trimmed."""
     response = probe_client.get("/api/v1/test/payees", params={"q": "  corner \t"})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -382,6 +404,7 @@ def test_q_is_trimmed(probe_client: TestClient) -> None:
 
 @pytest.mark.usefixtures("dummy_user")
 def test_q_within_its_length_is_accepted(probe_client: TestClient) -> None:
+    """DESIGN.md Lookup Resources: ?q= is at most 100 characters after trimming."""
     response = probe_client.get("/api/v1/test/payees", params={"q": f" {'x' * 100} "})
     assert response.status_code == 200
     assert response.json() == expected_page([], total_items=0, total_pages=0)
@@ -392,6 +415,7 @@ def test_q_within_its_length_is_accepted(probe_client: TestClient) -> None:
     "q", [pytest.param("", id="empty"), pytest.param("   ", id="spaces")]
 )
 def test_blank_q_is_ignored(probe_client: TestClient, q: str) -> None:
+    """DESIGN.md Lookup Resources: ?q= is ignored when blank."""
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -408,6 +432,7 @@ def test_blank_q_is_ignored(probe_client: TestClient, q: str) -> None:
 
 @pytest.mark.usefixtures("payees")
 def test_order_desc_lists_names_in_reverse(probe_client: TestClient) -> None:
+    """DESIGN.md Lookup Resources: lists take ?sort= and ?order=asc|desc."""
     response = probe_client.get(
         "/api/v1/test/payees", params={"sort": "name", "order": "desc"}
     )
@@ -422,6 +447,7 @@ def test_order_desc_lists_names_in_reverse(probe_client: TestClient) -> None:
 def test_equal_sort_keys_are_ordered_by_id_in_the_same_order(
     connection: Connection,
 ) -> None:
+    """DESIGN.md Lookup Resources: lists break ties by id in the same order."""
     # One user's names are unique, so the tie is between two users' payees.
     for payee_id, name in (("b", "SAME"), ("a", "same")):
         payee = UUID(f"00000000-0000-7000-8000-00000000000{payee_id}")
@@ -458,6 +484,7 @@ def test_equal_sort_keys_are_ordered_by_id_in_the_same_order(
 def test_order_reverses_every_key_of_a_sort(
     probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: lists take ?order=asc|desc."""
     for category, items in (("pantry", ("Zest", "rice")), ("Dairy", ("Milk",))):
         category_id = add_item_category(connection, dummy_user, category)
         for item in items:
@@ -504,6 +531,9 @@ def test_order_reverses_every_key_of_a_sort(
 def test_parameter_outside_its_allowed_values_returns_validation_problem(
     probe_client: TestClient, parameter: str, value: str
 ) -> None:
+    """DESIGN.md Conventions: a query parameter's value must be within its allowed
+    values or limits.
+    """
     response = probe_client.get("/api/v1/test/payees", params={parameter: value})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_parameter_validation_problem(
@@ -514,6 +544,7 @@ def test_parameter_outside_its_allowed_values_returns_validation_problem(
 @pytest.mark.usefixtures("dummy_user")
 @pytest.mark.parametrize("page_size", [1, 200])
 def test_page_size_accepts_its_limits(probe_client: TestClient, page_size: int) -> None:
+    """DESIGN.md Conventions: pageSize is from 1 to 200."""
     response = probe_client.get("/api/v1/test/payees", params={"pageSize": page_size})
     assert response.status_code == 200
     assert response.json() == expected_page(
@@ -523,6 +554,9 @@ def test_page_size_accepts_its_limits(probe_client: TestClient, page_size: int) 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_snake_case_parameter_name_is_ignored(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: a query parameter the endpoint doesn't declare is
+    ignored.
+    """
     response = probe_client.get("/api/v1/test/payees", params={"page_size": 5})
     assert response.status_code == 200
     assert response.json() == expected_page([], total_items=0, total_pages=0)

@@ -61,11 +61,17 @@ def repo(tmp_path: Path) -> Path:
 
 
 def test_counts_every_commit_when_there_is_no_release_tag(repo: Path) -> None:
+    """DESIGN.md Versioning: N counts from the last release tag, or from the first
+    commit if there is none.
+    """
     commit(repo, "Second")
     assert build_label(repo) == f"1.2.0-dev.2+{short_sha(repo)}"
 
 
 def test_counts_commits_since_the_last_release_tag(repo: Path) -> None:
+    """DESIGN.md Versioning: a commit on main is labelled X.Y.Z-dev.N+SHA, where N is
+    the number of commits since the last release tag.
+    """
     git_cmd(repo, "tag", "-a", "v1.1.0", "-m", "Release 1.1.0")
     commit(repo, "Second")
     commit(repo, "Third")
@@ -73,6 +79,9 @@ def test_counts_commits_since_the_last_release_tag(repo: Path) -> None:
 
 
 def test_counts_from_the_most_recent_of_several_release_tags(repo: Path) -> None:
+    """DESIGN.md Versioning: a commit on main is labelled X.Y.Z-dev.N+SHA, where N is
+    the number of commits since the last release tag.
+    """
     git_cmd(repo, "tag", "-a", "v1.0.0", "-m", "Release 1.0.0")
     commit(repo, "Second")
     git_cmd(repo, "tag", "-a", "v1.1.0", "-m", "Release 1.1.0")
@@ -81,6 +90,9 @@ def test_counts_from_the_most_recent_of_several_release_tags(repo: Path) -> None
 
 
 def test_counts_commits_since_a_release_candidate_tag(repo: Path) -> None:
+    """DESIGN.md Versioning: N counts from the last release tag, vX.Y.Z-rc.N tags
+    included.
+    """
     git_cmd(repo, "tag", "-a", "v1.2.0-rc.1", "-m", "Release 1.2.0-rc.1")
     commit(repo, "Second")
     commit(repo, "Third")
@@ -88,12 +100,18 @@ def test_counts_commits_since_a_release_candidate_tag(repo: Path) -> None:
 
 
 def test_counts_zero_commits_on_a_release_tag(repo: Path) -> None:
+    """DESIGN.md Versioning: a commit on main is labelled X.Y.Z-dev.N+SHA, where N is
+    the number of commits since the last release tag.
+    """
     git_cmd(repo, "tag", "-a", "v1.1.0", "-m", "Release 1.1.0")
     assert build_label(repo) == f"1.2.0-dev.0+{short_sha(repo)}"
 
 
 @pytest.mark.parametrize("tag", ["experiment", "vnext"])
 def test_ignores_tags_that_are_not_releases(repo: Path, tag: str) -> None:
+    """DESIGN.md Versioning: N counts commits since the last release tag, vX.Y.Z or
+    vX.Y.Z-rc.N.
+    """
     git_cmd(repo, "tag", tag)
     commit(repo, "Second")
     assert build_label(repo) == f"1.2.0-dev.2+{short_sha(repo)}"
@@ -105,16 +123,25 @@ def test_ignores_tags_that_are_not_releases(repo: Path, tag: str) -> None:
 
 
 def test_marks_uncommitted_changes_as_dirty(repo: Path) -> None:
+    """DESIGN.md Versioning: a build from a working tree with uncommitted changes adds
+    .dirty to the dev label.
+    """
     with (repo / "pyproject.toml").open("a") as pyproject:
         pyproject.write("# edited\n")
     assert build_label(repo) == f"1.2.0-dev.1+{short_sha(repo)}.dirty"
 
 
 def test_marks_untracked_files_as_dirty(repo: Path) -> None:
+    """DESIGN.md Versioning: a build from a working tree with untracked changes adds
+    .dirty to the dev label.
+    """
     (repo / "notes.txt").write_text("Untracked\n")
     assert build_label(repo) == f"1.2.0-dev.1+{short_sha(repo)}.dirty"
 
 
 def test_reads_the_version_from_the_working_tree(repo: Path) -> None:
+    """DESIGN.md Versioning: the dev label uses the version in the working tree's
+    pyproject.toml.
+    """
     (repo / "pyproject.toml").write_text('[project]\nversion = "1.3.0"\n')
     assert build_label(repo) == f"1.3.0-dev.1+{short_sha(repo)}.dirty"

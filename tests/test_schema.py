@@ -253,6 +253,9 @@ def bob(connection: Connection) -> World:
 
 
 def test_ids_default_to_uuid_v7(connection: Connection, alice: World) -> None:
+    """DESIGN.md Decisions: every table has a uuid primary key id, defaulting to
+    uuidv7().
+    """
     user = one_row(connection, tstring(t"SELECT id FROM users WHERE id = {alice.user}"))
     assert user.id.version == 7
 
@@ -332,6 +335,9 @@ def test_rejects_references_to_another_users_data(
     own: tuple[str, ...],
     other: tuple[str, ...],
 ) -> None:
+    """DESIGN.md Decisions: composite foreign keys and triggers check that linked
+    user-owned rows belong to the same user.
+    """
     params = {name: getattr(alice, name) for name in own} | {
         f"other_{name}": getattr(bob, name) for name in other
     }
@@ -345,6 +351,9 @@ def test_rejects_references_to_another_users_data(
 def test_rejects_line_for_another_users_item(
     connection: Connection, alice: World, bob: World
 ) -> None:
+    """DESIGN.md Decisions: transitive links between user-owned tables are
+    trigger-enforced to belong to the same user.
+    """
     transaction = add_world_transaction(connection, alice, "1.00")
     fails(
         connection,
@@ -364,6 +373,9 @@ def test_rejects_line_for_another_users_item(
 def test_rejects_line_in_another_users_transaction(
     connection: Connection, alice: World, bob: World
 ) -> None:
+    """DESIGN.md Decisions: transitive links between user-owned tables are
+    trigger-enforced to belong to the same user.
+    """
     transaction = add_world_transaction(connection, bob, "1.00")
     fails(
         connection,
@@ -383,6 +395,9 @@ def test_rejects_line_in_another_users_transaction(
 def test_rejects_changing_a_reference_to_another_users_data(
     connection: Connection, alice: World, bob: World
 ) -> None:
+    """DESIGN.md Decisions: composite foreign keys and triggers check that linked
+    user-owned rows belong to the same user.
+    """
     transaction = add_world_transaction(connection, alice, "1.00")
     fails(
         connection,
@@ -407,6 +422,9 @@ def test_rejects_changing_a_reference_to_another_users_data(
 def test_rejects_references_to_missing_rows(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Decisions: transitive links use single-column foreign keys to check
+    that the referenced row exists.
+    """
     fails(
         connection,
         errors.ForeignKeyViolation,
@@ -428,6 +446,9 @@ def test_rejects_references_to_missing_rows(
 def test_direct_links_use_composite_foreign_keys(
     connection: Connection, name: str
 ) -> None:
+    """DESIGN.md Decisions: composite foreign keys are used for direct links between
+    user-owned tables.
+    """
     columns = one(
         connection,
         tstring(t"""
@@ -475,6 +496,7 @@ def test_direct_links_use_composite_foreign_keys(
 def test_user_ids_cannot_change(
     connection: Connection, alice: World, bob: World, sql: str, attribute: str
 ) -> None:
+    """DESIGN.md Decisions: user ids in user-owned tables are immutable."""
     ids = vars(alice) | {
         "transaction": add_world_transaction(connection, alice, "1.00")
     }
@@ -488,6 +510,9 @@ def test_user_ids_cannot_change(
 def test_setting_user_id_to_its_current_value_is_allowed(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Decisions: user ids in user-owned tables are immutable, so ownership
+    can't change.
+    """
     run(
         connection,
         tstring(t"UPDATE payees SET user_id = {alice.user} WHERE id = {alice.payee}"),
@@ -503,6 +528,7 @@ def test_setting_user_id_to_its_current_value_is_allowed(
 def test_rejects_non_positive_quantities(
     connection: Connection, alice: World, quantity: str
 ) -> None:
+    """DESIGN.md Line Items: quantity is always positive."""
     transaction = add_world_transaction(connection, alice, "1.00")
     fails(
         connection,
@@ -521,6 +547,7 @@ def test_rejects_non_positive_quantities(
 
 
 def test_rejects_negative_line_totals(connection: Connection, alice: World) -> None:
+    """DESIGN.md Line Items: a line total is zero or more."""
     transaction = add_world_transaction(connection, alice, "1.00")
     fails(
         connection,
@@ -539,6 +566,9 @@ def test_rejects_negative_line_totals(connection: Connection, alice: World) -> N
 
 
 def test_zero_line_total_is_allowed(connection: Connection, alice: World) -> None:
+    """DESIGN.md Line Items: a line total is zero or more, so a free item can be
+    recorded.
+    """
     add_world_transaction(connection, alice, "0")
 
 
@@ -546,6 +576,7 @@ def test_zero_line_total_is_allowed(connection: Connection, alice: World) -> Non
 def test_rejects_non_positive_item_sizes(
     connection: Connection, alice: World, size: str
 ) -> None:
+    """DESIGN.md Items: each size is a positive number."""
     fails(
         connection,
         errors.CheckViolation,
@@ -588,6 +619,7 @@ def test_rejects_non_positive_item_sizes(
 def test_rejects_blank_names(
     connection: Connection, alice: World, sql: str, name: str
 ) -> None:
+    """DESIGN.md Decisions: all names are NOT NULL and can't be blank."""
     fails(
         connection,
         errors.CheckViolation,
@@ -598,6 +630,7 @@ def test_rejects_blank_names(
 def test_item_sizes_keep_fractional_values(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Items: a size has at most 12 digits, 2 of them decimal places."""
     size = one(
         connection,
         tstring(t"""
@@ -613,6 +646,7 @@ def test_item_sizes_keep_fractional_values(
 def test_size_units_accept_the_fixed_list(
     connection: Connection, alice: World, unit: str
 ) -> None:
+    """DESIGN.md Items: units are a fixed list: g, kg, mL, L, each, unit, pack."""
     run(
         connection,
         tstring(t"""
@@ -626,6 +660,7 @@ def test_size_units_accept_the_fixed_list(
 def test_size_units_are_a_fixed_case_sensitive_list(
     connection: Connection, alice: World, unit: str
 ) -> None:
+    """DESIGN.md Items: units are a fixed list: g, kg, mL, L, each, unit, pack."""
     # A SizeUnit can't hold a unit outside the list, so PostgreSQL casts it.
     fails(
         connection,
@@ -672,6 +707,7 @@ def test_size_units_are_a_fixed_case_sensitive_list(
 def test_names_are_unique_per_user_ignoring_case(
     connection: Connection, alice: World, bob: World, sql: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: names are unique per user, ignoring case."""
     # Bob already has these names, so they only need to be unique per user.
     fails(
         connection,
@@ -683,6 +719,7 @@ def test_names_are_unique_per_user_ignoring_case(
 def test_archived_names_still_count_as_taken(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: name uniqueness includes archived records."""
     run(
         connection,
         tstring(t"UPDATE payees SET archived_at = now() WHERE id = {alice.payee}"),
@@ -699,6 +736,8 @@ def test_archived_names_still_count_as_taken(
 def test_item_sizes_are_unique_within_an_item(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item's sizes are unique within that item."""
+
     def insert(item: UUID, size: Decimal, unit: SizeUnit) -> TString:
         return tstring(t"""
             INSERT INTO item_sizes (item_id, size_value, size_unit)
@@ -728,6 +767,9 @@ def test_item_sizes_are_unique_within_an_item(
 def test_deleting_a_transaction_deletes_its_lines(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Transactions (Domain Rules): a transaction can be deleted, and its
+    lines are deleted with it.
+    """
     transaction = add_world_transaction(connection, alice, "1.00", "2.00")
     run(connection, tstring(t"DELETE FROM transactions WHERE id = {transaction}"))
     lines = count(
@@ -744,6 +786,7 @@ def test_deleting_a_transaction_deletes_its_lines(
 def test_deleting_a_tag_removes_it_from_items(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: deleting a tag removes its links."""
     run(connection, tstring(t"DELETE FROM tags WHERE id = {alice.tag}"))
     links = count(
         connection,
@@ -755,6 +798,7 @@ def test_deleting_a_tag_removes_it_from_items(
 def test_deleting_an_item_removes_its_tags(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Decisions: deleting cascades to tag links."""
     run(connection, tstring(t"DELETE FROM items WHERE id = {alice.item}"))
     links = count(
         connection,
@@ -766,6 +810,7 @@ def test_deleting_an_item_removes_its_tags(
 def test_deleting_an_item_removes_its_sizes(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Decisions: deleting cascades to an item's sizes."""
     run(connection, tstring(t"DELETE FROM items WHERE id = {alice.item}"))
     sizes = count(
         connection,
@@ -777,6 +822,7 @@ def test_deleting_an_item_removes_its_sizes(
 def test_deleting_an_item_category_removes_its_links(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: deleting an item category removes its links."""
     # A new item category, since one with items can't be deleted.
     item_category = add_item_category(connection, alice.user, "Household")
     link_categories(connection, alice.transaction_category, item_category)
@@ -803,6 +849,9 @@ def test_deleting_an_item_category_removes_its_links(
 def test_cannot_delete_records_still_used_by_a_transaction(
     connection: Connection, alice: World, sql: str, attribute: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: a record that is still referenced cannot be
+    deleted.
+    """
     add_world_transaction(connection, alice, "1.00")
     fails(
         connection,
@@ -814,6 +863,9 @@ def test_cannot_delete_records_still_used_by_a_transaction(
 def test_cannot_delete_an_item_category_that_has_items(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: a record that is still referenced, such as by
+    an item, cannot be deleted.
+    """
     fails(
         connection,
         errors.RestrictViolation,
@@ -824,6 +876,7 @@ def test_cannot_delete_an_item_category_that_has_items(
 def test_cannot_delete_a_user_who_owns_data(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Decisions: users can't be deleted while they own any data."""
     fails(
         connection,
         errors.RestrictViolation,
@@ -841,6 +894,9 @@ def test_cannot_delete_a_user_who_owns_data(
 def test_archived_records_can_only_be_unarchived(
     connection: Connection, alice: World, statements: dict[str, Any], change: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archived records can't be edited; they must be
+    unarchived first.
+    """
     record = getattr(alice, statements["record"])
     run(connection, bound_tstring(statements["archive"], id=record))
     fails(
@@ -855,6 +911,9 @@ def test_archived_records_can_only_be_unarchived(
 def test_archived_records_can_be_unarchived(
     connection: Connection, alice: World, statements: dict[str, Any]
 ) -> None:
+    """DESIGN.md Decisions: triggers refuse any change to an archived record other than
+    unarchiving it.
+    """
     record = getattr(alice, statements["record"])
     run(connection, bound_tstring(statements["archive"], id=record))
     run(connection, bound_tstring(statements["unarchive"], id=record))
@@ -863,6 +922,9 @@ def test_archived_records_can_be_unarchived(
 def test_transaction_category_type_cannot_change(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Categories: whether a transaction category is income or expense can't
+    be changed.
+    """
     fails(
         connection,
         errors.IntegrityConstraintViolation,
@@ -887,6 +949,7 @@ def test_transaction_category_type_cannot_change(
 def test_item_size_value_and_unit_cannot_change(
     connection: Connection, alice: World, sql: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: a size's value and unit never change."""
     # Alice's size is unused, so the refusal doesn't depend on transaction lines.
     fails(
         connection,
@@ -899,6 +962,7 @@ def test_item_size_value_and_unit_cannot_change(
 def test_item_size_cannot_move_to_another_item(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Decisions: triggers refuse moving an item size to another item."""
     other_item = add_item(connection, alice.user, alice.item_category, "Juice")
     fails(
         connection,
@@ -926,6 +990,9 @@ def test_item_size_cannot_move_to_another_item(
 def test_links_cannot_change_while_a_category_is_archived(
     connection: Connection, alice: World, archive: str, change: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: links can't be added or removed while either of
+    their categories is archived.
+    """
     ids = category_link_ids(alice)
     run(connection, bound_tstring(archive, **ids))
     fails(
@@ -940,6 +1007,9 @@ def test_links_cannot_change_while_a_category_is_archived(
 def test_links_cannot_be_unarchived_while_a_category_is_archived(
     connection: Connection, alice: World, archive: str
 ) -> None:
+    """DESIGN.md Decisions: archiving or unarchiving a link is refused while either of
+    its categories is archived.
+    """
     # The link is archived while both categories are active, then one of them
     # is archived.
     ids = category_link_ids(alice)
@@ -957,6 +1027,9 @@ def test_links_cannot_be_unarchived_while_a_category_is_archived(
 def test_links_cannot_be_added_while_a_category_is_archived(
     connection: Connection, alice: World, archive: str, archived_side: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: links can't be added while either of their
+    categories is archived.
+    """
     # The new link joins the archived one of Alice's categories to a new
     # active category on the other side.
     ids = category_link_ids(alice)
@@ -976,6 +1049,9 @@ def test_links_cannot_be_added_while_a_category_is_archived(
 def test_adding_a_link_during_a_concurrent_archive_is_refused(
     engine: Engine, carol: World, archive: str, archived_side: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: links can't be added while either of their
+    categories is archived.
+    """
     # The link's insert starts while the archive isn't committed yet, so it
     # must wait and then see the category as archived, rather than link it.
     with engine.begin() as setup:
@@ -1010,6 +1086,9 @@ def test_adding_a_link_during_a_concurrent_archive_is_refused(
 def test_deleting_a_category_waits_for_a_concurrent_link(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an active transaction category can't be deleted
+    while it is linked to an active item category.
+    """
     # The delete starts while a link to the category isn't committed yet, so it
     # must wait and then see the link, rather than cascade it away.
     with engine.begin() as setup:
@@ -1046,6 +1125,9 @@ def test_deleting_a_category_waits_for_a_concurrent_link(
 def test_deleting_an_archived_transaction_category_removes_its_links(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: deleting a category removes its links, even
+    while it is archived.
+    """
     run(
         connection,
         bound_tstring(
@@ -1067,6 +1149,9 @@ def test_deleting_an_archived_transaction_category_removes_its_links(
 def test_deleting_an_item_category_removes_links_to_archived_categories(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: deleting a category removes its links, even to
+    an archived category.
+    """
     item_category = add_item_category(connection, alice.user, "Household")
     link_categories(connection, alice.transaction_category, item_category)
     run(
@@ -1084,6 +1169,9 @@ def test_deleting_an_item_category_removes_links_to_archived_categories(
 def test_cannot_delete_an_active_transaction_category_with_an_active_link(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an active transaction category can't be deleted
+    while it is linked to an active item category.
+    """
     fails(
         connection,
         errors.RestrictViolation,
@@ -1109,6 +1197,9 @@ def test_cannot_delete_an_active_transaction_category_with_an_active_link(
 def test_a_transaction_category_without_an_applying_link_deletes_with_its_links(
     connection: Connection, alice: World, unlink: str
 ) -> None:
+    """DESIGN.md Archiving and Deleting: deleting a transaction category, an item
+    category or a tag removes its links.
+    """
     run(
         connection,
         bound_tstring(
@@ -1136,6 +1227,7 @@ def test_a_transaction_category_without_an_applying_link_deletes_with_its_links(
 def test_idempotency_keys_are_unique_per_user(
     connection: Connection, alice: World, bob: World
 ) -> None:
+    """DESIGN.md Conventions: an idempotency key is scoped to the user who sent it."""
     insert = (
         "INSERT INTO idempotency_keys (user_id, key, request_hash)"
         " VALUES (:user, 'abc', 'hash')"
@@ -1151,6 +1243,9 @@ def test_idempotency_keys_are_unique_per_user(
 
 
 def test_idempotency_keys_without_a_user_are_unique(connection: Connection) -> None:
+    """DESIGN.md Conventions: an idempotency key is scoped to the user who sent it, or
+    to requests with no user.
+    """
     insert = tstring(t"""
         INSERT INTO idempotency_keys (user_id, key, request_hash)
         VALUES (NULL, 'abc', 'hash')
@@ -1174,6 +1269,9 @@ def test_idempotency_keys_without_a_user_are_unique(connection: Connection) -> N
 def test_idempotency_key_responses_are_stored_whole(
     connection: Connection, alice: World, status: int | None, body: str | None
 ) -> None:
+    """DESIGN.md Decisions: a stored idempotent response keeps its status and body
+    together.
+    """
     fails(
         connection,
         errors.CheckViolation,
@@ -1194,6 +1292,9 @@ def test_idempotency_key_responses_are_stored_whole(
 def test_deleting_a_user_removes_their_idempotency_keys(
     connection: Connection,
 ) -> None:
+    """DESIGN.md Decisions: idempotency keys are removed with their user and never block
+    deleting one.
+    """
     user = add_user(connection, "Dana")
     run(
         connection,
@@ -1218,6 +1319,9 @@ def test_deleting_a_user_removes_their_idempotency_keys(
 def test_view_derives_the_total_from_the_line_totals(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Transactions (Domain Rules): the transaction total is the sum of its
+    line totals.
+    """
     transaction = add_world_transaction(connection, alice, "3.50", "2.70")
     total = one(
         connection,
@@ -1227,6 +1331,7 @@ def test_view_derives_the_total_from_the_line_totals(
 
 
 def test_view_counts_the_lines(connection: Connection, alice: World) -> None:
+    """DESIGN.md Constructs: transaction_totals holds each transaction's line count."""
     transaction = add_world_transaction(connection, alice, "3.50", "2.70")
     line_count = one(
         connection,
@@ -1243,6 +1348,9 @@ def test_view_counts_the_lines(connection: Connection, alice: World) -> None:
 def test_items_information_has_one_row_per_size_with_all_tags(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Constructs: items_information has each item size with its item and item
+    tags information.
+    """
     add_size(connection, alice.item, "1.5", "L")
     tag_item(connection, alice.item, add_tag(connection, alice.user, "Breakfast"))
     rows = ordered_rows(
@@ -1263,6 +1371,9 @@ def test_items_information_has_one_row_per_size_with_all_tags(
 def test_items_information_shows_sizes_of_untagged_items(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Constructs: items_information has each item size with its item and item
+    tags information.
+    """
     run(
         connection,
         tstring(t"DELETE FROM item_tags WHERE item_id = {alice.item}"),
@@ -1280,6 +1391,9 @@ def test_items_information_shows_sizes_of_untagged_items(
 
 
 def test_updates_set_updated_at(connection: Connection, alice: World) -> None:
+    """DESIGN.md Decisions: a set_updated_at() trigger keeps updated_at current on each
+    update.
+    """
     past = datetime(2000, 1, 1, tzinfo=UTC)
     run(
         connection,
@@ -1304,6 +1418,7 @@ def test_updates_set_updated_at(connection: Connection, alice: World) -> None:
 
 
 def test_every_table_with_updated_at_has_the_trigger(connection: Connection) -> None:
+    """DESIGN.md Decisions: every table has a set_updated_at() trigger."""
     tables = connection.execute(
         tstring(t"""
             SELECT pg_class.relname AS name, EXISTS (

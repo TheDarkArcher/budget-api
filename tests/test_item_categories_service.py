@@ -60,6 +60,9 @@ def test_create_item_category_raises_invalid_reference_naming_every_invalid_id(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown or archived
+    id in a request body.
+    """
     archived = fake_database.add_transaction_category("Old", archived=True)
     with pytest.raises(InvalidReferenceError) as raised:
         create_item_category(
@@ -76,6 +79,7 @@ def test_create_item_category_raises_invalid_reference_even_if_the_name_is_in_us
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Errors: references come before name conflicts in the error order."""
     fake_item_category_repo.create(USER_ID, "Sweets")
     with pytest.raises(InvalidReferenceError):
         create_item_category(
@@ -91,6 +95,9 @@ def test_create_item_category_raises_no_linked_category_without_one(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Categories: an item category is created with at least one linked
+    transaction category.
+    """
     with pytest.raises(NoLinkedCategoryError):
         create_item_category(
             fake_item_category_repo,
@@ -106,6 +113,9 @@ def test_create_item_category_raises_name_conflict_naming_the_category(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
+    record.
+    """
     existing = fake_item_category_repo.create(USER_ID, "Sweets")
     with pytest.raises(ItemCategoryNameConflictError) as raised:
         create_item_category(
@@ -127,6 +137,9 @@ def test_get_item_category_returns_the_users_category(
     fake_item_category_repo: FakeItemCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Lookup Resources: item categories return their linked
+    transactionCategories.
+    """
     created = fake_item_category_repo.create(USER_ID, "Snacks")
     fake_item_category_repo.set_transaction_categories(
         USER_ID, created.id, [shopping.id]
@@ -141,6 +154,7 @@ def test_get_item_category_returns_the_users_category(
 def test_get_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         get_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)
 
@@ -156,6 +170,9 @@ def test_update_item_category_returns_the_category_with_its_new_values(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Lookup Resources: PUT returns the whole item category, with its linked
+    transactionCategories.
+    """
     bills = fake_database.add_transaction_category("Bills")
     category = fake_database.add_item_category("Sweets")
     fake_item_category_repo.set_transaction_categories(
@@ -180,6 +197,9 @@ def test_update_item_category_raises_archived_even_if_a_reference_is_invalid(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Errors: editing an archived record comes before references in the error
+    order.
+    """
     category = fake_database.add_item_category("Snacks", archived=True)
     with pytest.raises(ArchivedError):
         update_item_category(
@@ -198,6 +218,9 @@ def test_update_item_category_raises_archived_even_if_the_name_is_in_use(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Errors: editing an archived record comes before name conflicts in the
+    error order.
+    """
     fake_database.add_item_category("Treats")
     category = fake_database.add_item_category("Sweets", archived=True)
     with pytest.raises(ArchivedError):
@@ -217,6 +240,9 @@ def test_update_item_category_raises_invalid_reference_naming_every_invalid_id(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown or archived
+    id in a request body.
+    """
     archived = fake_database.add_transaction_category("Old", archived=True)
     category = fake_database.add_item_category("Snacks")
     with pytest.raises(InvalidReferenceError) as raised:
@@ -236,6 +262,7 @@ def test_update_item_category_raises_invalid_reference_even_if_the_name_is_in_us
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Errors: references come before name conflicts in the error order."""
     fake_database.add_item_category("Treats")
     category = fake_database.add_item_category("Sweets")
     with pytest.raises(InvalidReferenceError):
@@ -254,6 +281,9 @@ def test_update_item_category_raises_no_linked_category_without_one(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Categories: an item category is saved with at least one linked
+    transaction category.
+    """
     category = fake_database.add_item_category("Snacks")
     with pytest.raises(NoLinkedCategoryError):
         update_item_category(
@@ -272,6 +302,9 @@ def test_update_item_category_raises_name_conflict_naming_the_category(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
+    record.
+    """
     existing = fake_database.add_item_category("Treats")
     category = fake_database.add_item_category("Sweets")
     with pytest.raises(ItemCategoryNameConflictError) as raised:
@@ -291,6 +324,7 @@ def test_update_item_category_raises_not_found_for_an_unknown_id(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         update_item_category(
             fake_item_category_repo,
@@ -310,6 +344,7 @@ def test_update_item_category_raises_not_found_for_an_unknown_id(
 def test_delete_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         delete_item_category(fake_item_category_repo, USER_ID, UNKNOWN_ID)
 
@@ -325,6 +360,9 @@ def test_archive_item_category_returns_it_with_its_transaction_categories(
     fake_item_repo: FakeItemRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Lookup Resources: archiving returns the whole item category, with its
+    linked transactionCategories.
+    """
     category = fake_database.add_item_category("Snacks")
     fake_item_category_repo.set_transaction_categories(
         USER_ID, category.id, [shopping.id]
@@ -343,6 +381,9 @@ def test_archive_item_category_archives_the_users_category(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: item categories can be archived and
+    unarchived.
+    """
     category = fake_database.add_item_category("Snacks")
     archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
     expected = replace(category, archived_at=fake_database.now)
@@ -354,6 +395,9 @@ def test_archive_item_category_archives_active_items_and_sizes_at_its_archive_ti
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archiving cascades from item categories to
+    items to item sizes, at the archive time of the record that started it.
+    """
     category = fake_database.add_item_category("Snacks")
     item = fake_database.add_item(category, "Crisps")
     size = fake_database.add_size(item, Decimal(150), SizeUnit.G)
@@ -372,6 +416,7 @@ def test_archive_item_category_leaves_an_archived_category_and_its_items_unchang
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
     category = fake_database.add_item_category("Snacks", archived=True)
     item = fake_database.add_item(category, "Crisps", archived_at=ARCHIVED_AT)
     size = fake_database.add_size(
@@ -388,6 +433,7 @@ def test_archive_item_category_returns_an_archived_category_unchanged(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Lookup Resources: archiving returns the record."""
     category = fake_database.add_item_category("Snacks", archived=True)
     archived = archive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
@@ -399,6 +445,7 @@ def test_archive_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         archive_item_category(
             fake_item_category_repo, fake_item_repo, USER_ID, UNKNOWN_ID
@@ -411,6 +458,9 @@ def test_unarchive_item_category_returns_it_with_its_transaction_categories(
     fake_item_repo: FakeItemRepository,
     shopping: TransactionCategory,
 ) -> None:
+    """DESIGN.md Lookup Resources: unarchiving returns the whole item category, with its
+    linked transactionCategories.
+    """
     category = fake_database.add_item_category("Snacks")
     fake_item_category_repo.set_transaction_categories(
         USER_ID, category.id, [shopping.id]
@@ -430,6 +480,9 @@ def test_unarchive_item_category_unarchives_the_users_category(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: item categories can be archived and
+    unarchived.
+    """
     category = fake_database.add_item_category("Snacks", archived=True)
     unarchive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
@@ -443,6 +496,9 @@ def test_unarchive_item_category_restores_the_items_and_sizes_archived_with_it(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: unarchiving restores what was archived with
+    it.
+    """
     category = fake_database.add_item_category("Snacks", archived=True)
     item = fake_database.add_item(category, "Crisps", archived_at=ARCHIVED_AT)
     size = fake_database.add_size(
@@ -464,6 +520,7 @@ def test_unarchive_item_category_leaves_an_active_category_unchanged(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
     category = fake_database.add_item_category("Snacks")
     item = fake_database.add_item(category, "Crisps", archived_at=EARLIER)
     size = fake_database.add_size(item, Decimal(150), SizeUnit.G, archived_at=EARLIER)
@@ -480,6 +537,7 @@ def test_unarchive_item_category_returns_an_active_category_unchanged(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Lookup Resources: unarchiving returns the record."""
     category = fake_database.add_item_category("Snacks")
     unarchived = unarchive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
@@ -491,6 +549,7 @@ def test_unarchive_item_category_raises_not_found_for_an_unknown_id(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_item_repo: FakeItemRepository,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found."""
     with pytest.raises(NotFoundError):
         unarchive_item_category(
             fake_item_category_repo, fake_item_repo, USER_ID, UNKNOWN_ID

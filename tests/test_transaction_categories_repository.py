@@ -41,6 +41,9 @@ def test_archive_leaves_the_categorys_links_as_they_are(
     drinks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Categories: archiving either category leaves the links between them in
+    place.
+    """
     transaction_category_repo.archive(dummy_user, linked_groceries)
     assert transaction_category_link_rows(connection, linked_groceries) == {
         (snacks, None),
@@ -56,6 +59,9 @@ def test_unarchive_leaves_the_categorys_links_as_they_are(
     drinks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Categories: archiving either category leaves the links between them in
+    place.
+    """
     archive_transaction_category(connection, linked_groceries)
     transaction_category_repo.unarchive(dummy_user, linked_groceries)
     assert transaction_category_link_rows(connection, linked_groceries) == {

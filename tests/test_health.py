@@ -87,6 +87,7 @@ def hanging_check(app: FastAPI, release: threading.Event) -> None:
 
 @pytest.mark.usefixtures("no_build_label")
 def test_live_returns_ok_with_the_version(client: TestClient) -> None:
+    """DESIGN.md Health: GET /health/live checks if the process responds."""
     response = client.get("/health/live")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "version": __version__}
@@ -94,6 +95,9 @@ def test_live_returns_ok_with_the_version(client: TestClient) -> None:
 
 @pytest.mark.usefixtures("unreachable_database", "no_build_label")
 def test_live_does_not_check_the_database(client: TestClient) -> None:
+    """DESIGN.md Health: GET /health/live does not check any subsystems, so a database
+    outage never restarts the app.
+    """
     response = client.get("/health/live")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "version": __version__}
@@ -107,6 +111,9 @@ def test_live_does_not_check_the_database(client: TestClient) -> None:
 def test_health_reports_build_label_when_set(
     client: TestClient, build_label: str
 ) -> None:
+    """DESIGN.md Versioning: /health endpoints report the build label as build alongside
+    version.
+    """
     live = client.get("/health/live").json()
     ready = client.get("/health/ready").json()
     assert live == {"status": "ok", "version": __version__, "build": build_label}
@@ -120,6 +127,7 @@ def test_health_reports_build_label_when_set(
 
 @pytest.mark.usefixtures("no_build_label")
 def test_health_omits_build_label_when_unset(client: TestClient) -> None:
+    """DESIGN.md Versioning: /health endpoints leave build out when no label is set."""
     live = client.get("/health/live").json()
     ready = client.get("/health/ready").json()
     assert live == {"status": "ok", "version": __version__}
@@ -137,6 +145,9 @@ def test_health_omits_build_label_when_unset(client: TestClient) -> None:
 
 @pytest.mark.usefixtures("no_build_label")
 def test_ready_returns_ok_when_every_check_passes(client: TestClient) -> None:
+    """DESIGN.md Health: GET /health/ready returns 200 when every subsystem check
+    passes.
+    """
     response = client.get("/health/ready")
     assert response.status_code == 200
     assert without_latency(response.json()) == {
@@ -150,6 +161,9 @@ def test_ready_returns_ok_when_every_check_passes(client: TestClient) -> None:
 def test_ready_returns_error_when_the_database_is_unavailable(
     client: TestClient,
 ) -> None:
+    """DESIGN.md Health: GET /health/ready returns 503 when a check fails, reporting it
+    with its error.
+    """
     response = client.get("/health/ready")
     assert response.status_code == 503
     assert without_latency(response.json()) == {
@@ -163,6 +177,10 @@ def test_ready_returns_error_when_the_database_is_unavailable(
 def test_ready_reports_each_check_when_one_fails(
     app: FastAPI, client: TestClient
 ) -> None:
+    """DESIGN.md Health: GET /health/ready returns 503 when any check fails, with the
+    same health body and any failing check marked.
+    """
+
     def fails() -> None:
         raise HealthCheckError("Cache unavailable")
 
@@ -183,6 +201,9 @@ def test_ready_reports_each_check_when_one_fails(
 def test_ready_reports_a_check_that_runs_out_of_time_as_timed_out(
     client: TestClient,
 ) -> None:
+    """DESIGN.md Health: a readiness check that runs out of time reports Timed out with
+    its latency.
+    """
     start = time.perf_counter()
     response = client.get("/health/ready")
     assert time.perf_counter() - start < TIMEOUT_SECONDS + 0.5
@@ -198,6 +219,9 @@ def test_ready_reports_a_check_that_runs_out_of_time_as_timed_out(
 def test_ready_does_not_start_again_a_check_still_running_from_an_earlier_request(
     client: TestClient,
 ) -> None:
+    """DESIGN.md Health: a readiness check still running from an earlier request isn't
+    started again.
+    """
     client.get("/health/ready")
     client.get("/health/ready")
     assert len(check_threads("hangs")) == 1
@@ -207,6 +231,9 @@ def test_ready_does_not_start_again_a_check_still_running_from_an_earlier_reques
 def test_ready_reports_a_check_still_running_from_an_earlier_request_at_once(
     client: TestClient,
 ) -> None:
+    """DESIGN.md Health: a readiness check still running from an earlier request is
+    reported as Timed out with no latency.
+    """
     client.get("/health/ready")
     start = time.perf_counter()
     response = client.get("/health/ready")
@@ -221,6 +248,7 @@ def test_ready_reports_a_check_still_running_from_an_earlier_request_at_once(
 
 
 def test_ready_runs_checks_concurrently(app: FastAPI, client: TestClient) -> None:
+    """DESIGN.md Health: the readiness checks run concurrently."""
     # Each check waits for the other to start, so run one at a time they
     # would break the barrier and fail the request.
     barrier = threading.Barrier(2, timeout=1)
@@ -235,6 +263,9 @@ def test_ready_runs_checks_concurrently(app: FastAPI, client: TestClient) -> Non
 def test_unexpected_error_in_a_check_returns_internal_error_problem(
     app: FastAPI, client: TestClient
 ) -> None:
+    """DESIGN.md Health: a readiness check that fails with an unexpected error returns
+    the 500 problem instead of the health body.
+    """
     use_checks(app, {"broken": raise_a_bug})
     response = client.get("/health/ready")
     # A server error, not a 503 that reports the check as merely unhealthy.
@@ -245,6 +276,9 @@ def test_unexpected_error_in_a_check_returns_internal_error_problem(
 def test_unexpected_error_in_a_check_is_logged(
     app: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """DESIGN.md Architecture: an unexpected error is logged with its traceback,
+    including from a readiness check.
+    """
     use_checks(app, {"broken": raise_a_bug})
     client.get("/health/ready")
     assert_exception_logged(caplog, "bug in the check")

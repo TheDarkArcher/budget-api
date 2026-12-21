@@ -143,6 +143,9 @@ def refusals(connection: Connection, alice: World) -> Refusals:
 def test_duplicate_name_is_a_name_conflict(
     connection: Connection, alice: World, raw_sql: str
 ) -> None:
+    """DESIGN.md Architecture: a write the database refuses is translated into a domain
+    error, such as a name conflict, from the constraint or trigger that refused it.
+    """
     sql = bound_tstring(raw_sql, **vars(alice))
     error = translated_error(connection, sql)
     assert type(error) is NameConflictError
@@ -157,6 +160,9 @@ def test_refused_delete_is_in_use_by_what_blocks_it(
     record: str,
     blocker: Blocker,
 ) -> None:
+    """DESIGN.md Architecture: a write the database refuses is translated into a domain
+    error, such as a name conflict, from the constraint or trigger that refused it.
+    """
     sql = bound_tstring(raw_sql, id=record_id(alice, refusals, record))
     error = translated_error(connection, sql)
     assert isinstance(error, InUseError)
@@ -166,6 +172,9 @@ def test_refused_delete_is_in_use_by_what_blocks_it(
 def test_changed_transaction_category_type_is_a_type_change(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Architecture: a write the database refuses is translated into a domain
+    error, such as a name conflict, from the constraint or trigger that refused it.
+    """
     error = translated_error(
         connection,
         tstring(t"""
@@ -185,6 +194,9 @@ def test_refused_change_while_archived_is_archived(
     raw_sql: str,
     record: str,
 ) -> None:
+    """DESIGN.md Architecture: a write the database refuses is translated into a domain
+    error, such as a name conflict, from the constraint or trigger that refused it.
+    """
     sql = bound_tstring(raw_sql, id=record_id(alice, refusals, record))
     error = translated_error(connection, sql)
     assert type(error) is ArchivedError
@@ -193,6 +205,9 @@ def test_refused_change_while_archived_is_archived(
 def test_unmapped_constraint_is_raised_unchanged(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Architecture: a refused write that data access has no translation for
+    is raised unchanged.
+    """
     with (
         pytest.raises(IntegrityError),
         translate_sql_constraint_errors(connection),
@@ -208,6 +223,9 @@ def test_unmapped_constraint_is_raised_unchanged(
 def test_database_transaction_is_usable_after_a_translated_error(
     connection: Connection, alice: World
 ) -> None:
+    """DESIGN.md Architecture: the database transaction stays usable after a translated
+    refusal.
+    """
     translated_error(
         connection,
         tstring(

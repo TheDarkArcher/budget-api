@@ -17,6 +17,7 @@ def test_creates_the_default_transaction_categories(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Categories: a new user is given the default transaction categories."""
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
     created = [
         (owner, category.name, category.type)
@@ -37,6 +38,7 @@ def test_creates_the_default_item_categories(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Categories: a new user is given the default item categories."""
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
     created = [
         (owner, category.name)
@@ -57,6 +59,9 @@ def test_links_the_default_categories(
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
+    """DESIGN.md Categories: a new user is given the default links between their
+    categories.
+    """
     provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
     transaction_categories = fake_database.transaction_categories
     item_categories = fake_database.item_categories
@@ -86,6 +91,9 @@ def test_a_misspelt_item_category_link_fails_instead_of_adding_a_category(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Categories: a new user's default categories are linked as the Linked
+    item categories table lists.
+    """
     monkeypatch.setitem(users.DEFAULT_CATEGORY_LINKS, "Groceries", ("Food and Drink",))
     with pytest.raises(KeyError, match="Food and Drink"):
         provision_user(fake_item_category_repo, fake_transaction_category_repo, USER_ID)
@@ -100,6 +108,9 @@ def test_a_misspelt_transaction_category_link_fails_instead_of_adding_a_category
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Categories: a new user's default categories are linked as the Linked
+    item categories table lists.
+    """
     links = dict(users.DEFAULT_CATEGORY_LINKS)
     links["Grocerise"] = links.pop("Groceries")
     monkeypatch.setattr(users, "DEFAULT_CATEGORY_LINKS", links)
@@ -110,6 +121,9 @@ def test_a_misspelt_transaction_category_link_fails_instead_of_adding_a_category
 
 
 def test_default_links_only_use_default_categories() -> None:
+    """DESIGN.md Categories: a new user's default categories are linked as the Linked
+    item categories table lists.
+    """
     # A stray or misspelt entry would otherwise be silently ignored.
     links = users.DEFAULT_CATEGORY_LINKS
     assert links.keys() == users.DEFAULT_TRANSACTION_CATEGORIES.keys()

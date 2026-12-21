@@ -32,12 +32,16 @@ def served_version() -> str:
 
 
 def test_the_committed_openapi_json_matches_the_app() -> None:
+    """DESIGN.md OpenAPI: an exported openapi.json is committed, and CI fails if it no
+    longer matches the code.
+    """
     assert OPENAPI_PATH.read_text(encoding="utf-8") == openapi_json(), (
         "openapi.json is out of date; run `uv run poe export-openapi`"
     )
 
 
 def test_writes_the_apps_schema(tmp_path: Path) -> None:
+    """DESIGN.md Tooling (Engineering Practice): export-openapi exports openapi.json."""
     path = tmp_path / "openapi.json"
     export(path)
     text = path.read_text(encoding="utf-8")
@@ -45,11 +49,17 @@ def test_writes_the_apps_schema(tmp_path: Path) -> None:
 
 
 def test_exports_the_same_text_every_time() -> None:
+    """DESIGN.md OpenAPI: the export gives the same text every time for the same
+    code.
+    """
     assert openapi_json() == openapi_json()
 
 
 @pytest.mark.usefixtures("build_label")
 def test_exports_the_plain_version_even_with_a_build_label() -> None:
+    """DESIGN.md Versioning: the committed openapi.json keeps the plain version, so the
+    drift check doesn't change on every commit.
+    """
     assert json.loads(openapi_json())["info"]["version"] == __version__
 
 
@@ -60,8 +70,14 @@ def test_exports_the_plain_version_even_with_a_build_label() -> None:
 
 @pytest.mark.usefixtures("build_label")
 def test_the_served_schema_reports_the_build_label() -> None:
+    """DESIGN.md Versioning: the schema a running app serves at /openapi.json reports
+    the build label as its version.
+    """
     assert served_version() == BUILD_LABEL
 
 
 def test_the_served_schema_reports_the_plain_version_without_a_build_label() -> None:
+    """DESIGN.md Versioning: the schema a running app serves at /openapi.json reports
+    the plain version when no label is set.
+    """
     assert served_version() == __version__
