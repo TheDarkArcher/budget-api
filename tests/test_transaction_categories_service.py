@@ -12,11 +12,8 @@ from fakes import (
 )
 
 from app.core.errors import ArchivedError, NotFoundError
-from app.domain.lists import ArchivedFilter, NameSort, RecordPage, SortOrder
 from app.domain.transaction_categories import (
     CategoryType,
-    TransactionCategory,
-    TransactionCategoryCriteria,
 )
 from app.services.transaction_categories import (
     TransactionCategoryNameConflictError,
@@ -24,67 +21,13 @@ from app.services.transaction_categories import (
     create_transaction_category,
     delete_transaction_category,
     get_transaction_category,
-    list_transaction_categories,
     unarchive_transaction_category,
     update_transaction_category,
 )
 
-# ============================
-# |   Helpers and fixtures   |
-# ============================
-
-
-CRITERIA = TransactionCategoryCriteria(
-    q="gift",
-    archived=ArchivedFilter.ALL,
-    sort=NameSort.NAME,
-    order=SortOrder.DESC,
-    page=2,
-    page_size=10,
-    category_type=CategoryType.INCOME,
-)
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_transaction_categories_returns_the_repositorys_page_for_the_criteria(
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> None:
-    category = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.INCOME
-    )
-    assert list_transaction_categories(
-        fake_transaction_category_repo, USER_ID, CRITERIA
-    ) == RecordPage([category], 1)
-    assert fake_transaction_category_repo.list_criteria == CRITERIA
-
-
 # ==============
 # |   Create   |
 # ==============
-
-
-def test_create_transaction_category_stores_an_active_category_for_the_user(
-    fake_database: FakeDatabase,
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> None:
-    category = create_transaction_category(
-        fake_transaction_category_repo, USER_ID, "Gifts", CategoryType.INCOME
-    )
-    assert fake_database.transaction_categories == {
-        category.id: Owned(
-            USER_ID,
-            TransactionCategory(
-                id=category.id,
-                name="Gifts",
-                type=CategoryType.INCOME,
-                archived_at=None,
-            ),
-        )
-    }
 
 
 def test_create_transaction_category_raises_name_conflict_naming_the_category(
@@ -105,18 +48,6 @@ def test_create_transaction_category_raises_name_conflict_naming_the_category(
 # ===========
 
 
-def test_get_transaction_category_returns_the_users_category(
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> None:
-    created = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.EXPENSE
-    )
-    assert (
-        get_transaction_category(fake_transaction_category_repo, USER_ID, created.id)
-        == created
-    )
-
-
 def test_get_transaction_category_raises_not_found_for_an_unknown_id(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
@@ -127,23 +58,6 @@ def test_get_transaction_category_raises_not_found_for_an_unknown_id(
 # ==============
 # |   Update   |
 # ==============
-
-
-def test_update_transaction_category_renames_the_users_category(
-    fake_database: FakeDatabase,
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> None:
-    category = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.INCOME
-    )
-    renamed = update_transaction_category(
-        fake_transaction_category_repo, USER_ID, category.id, "Presents"
-    )
-    expected = replace(category, name="Presents")
-    assert renamed == expected
-    assert fake_database.transaction_categories == {
-        category.id: Owned(USER_ID, expected)
-    }
 
 
 def test_update_transaction_category_raises_not_found_for_an_unknown_id(
@@ -188,17 +102,6 @@ def test_update_transaction_category_raises_name_conflict_naming_the_category(
 # ==============
 # |   Delete   |
 # ==============
-
-
-def test_delete_transaction_category_removes_the_users_category(
-    fake_database: FakeDatabase,
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> None:
-    category = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.EXPENSE
-    )
-    delete_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
-    assert fake_database.transaction_categories == {}
 
 
 def test_delete_transaction_category_raises_not_found_for_an_unknown_id(

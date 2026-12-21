@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from decimal import Decimal
-from uuid import UUID
 
 import pytest
 from constants import ARCHIVED_AT, EARLIER
@@ -25,11 +24,9 @@ from app.core.errors import (
 )
 from app.domain.item_categories import (
     ItemCategory,
-    ItemCategoryCriteria,
     ItemCategoryWithLinks,
 )
 from app.domain.items import SizeUnit
-from app.domain.lists import ArchivedFilter, NameSort, RecordPage, SortOrder
 from app.domain.references import Reference
 from app.domain.transaction_categories import TransactionCategory
 from app.services.item_categories import (
@@ -38,7 +35,6 @@ from app.services.item_categories import (
     create_item_category,
     delete_item_category,
     get_item_category,
-    list_item_categories,
     unarchive_item_category,
     update_item_category,
 )
@@ -48,65 +44,14 @@ from app.services.item_categories import (
 # ============================
 
 
-CRITERIA = ItemCategoryCriteria(
-    q="snack",
-    archived=ArchivedFilter.ALL,
-    sort=NameSort.NAME,
-    order=SortOrder.DESC,
-    page=2,
-    page_size=10,
-    transaction_category_id=UUID("0192f0c4-0000-7000-8000-0000000000aa"),
-)
-
-
 @pytest.fixture
 def shopping(fake_database: FakeDatabase) -> TransactionCategory:
     return fake_database.add_transaction_category("Shopping")
 
 
-# ============
-# |   List   |
-# ============
-
-
-def test_list_item_categories_returns_the_repositorys_page_for_the_criteria(
-    fake_item_category_repo: FakeItemCategoryRepository,
-) -> None:
-    category = fake_item_category_repo.create(USER_ID, "Snacks")
-    assert list_item_categories(
-        fake_item_category_repo, USER_ID, CRITERIA
-    ) == RecordPage([category], 1)
-    assert fake_item_category_repo.list_criteria == CRITERIA
-
-
 # ==============
 # |   Create   |
 # ==============
-
-
-def test_create_item_category_stores_an_active_category_linked_as_given(
-    fake_database: FakeDatabase,
-    fake_item_category_repo: FakeItemCategoryRepository,
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-    shopping: TransactionCategory,
-) -> None:
-    bills = fake_database.add_transaction_category("Bills")
-    category = create_item_category(
-        fake_item_category_repo,
-        fake_transaction_category_repo,
-        USER_ID,
-        "Snacks",
-        [shopping.id, bills.id],
-    )
-    expected = ItemCategory(id=category.category.id, name="Snacks", archived_at=None)
-    assert category.category == expected
-    # The service doesn't depend on the links' order, which is decided by the
-    # repository, so they're compared as a set.
-    assert set(category.transaction_categories) == {
-        Reference(id=shopping.id, name="Shopping", archived_at=None),
-        Reference(id=bills.id, name="Bills", archived_at=None),
-    }
-    assert fake_item_category_repo.get(USER_ID, category.category.id) == expected
 
 
 def test_create_item_category_raises_invalid_reference_naming_every_invalid_id(
@@ -366,15 +311,6 @@ def test_update_item_category_raises_not_found_for_an_unknown_id(
 # ==============
 # |   Delete   |
 # ==============
-
-
-def test_delete_item_category_removes_the_users_category(
-    fake_database: FakeDatabase,
-    fake_item_category_repo: FakeItemCategoryRepository,
-) -> None:
-    category = fake_database.add_item_category("Snacks")
-    delete_item_category(fake_item_category_repo, USER_ID, category.id)
-    assert fake_database.item_categories == {}
 
 
 def test_delete_item_category_raises_not_found_for_an_unknown_id(

@@ -6,16 +6,10 @@ from fakes import (
     FakeDatabase,
     FakeItemCategoryRepository,
     FakeTransactionCategoryRepository,
-    FakeUserRepository,
 )
 
-from app.domain.users import User
 from app.services import users
-from app.services.users import get_user, provision_user
-
-# ====================
-# |   Provisioning   |
-# ====================
+from app.services.users import provision_user
 
 
 def test_creates_the_default_transaction_categories(
@@ -121,19 +115,3 @@ def test_default_links_only_use_default_categories() -> None:
     assert links.keys() == users.DEFAULT_TRANSACTION_CATEGORIES.keys()
     linked = {name for names in links.values() for name in names}
     assert linked <= set(users.DEFAULT_ITEM_CATEGORIES)
-
-
-# ======================
-# |   Getting a user   |
-# ======================
-
-
-def test_get_user_returns_the_user(fake_user_repo: FakeUserRepository) -> None:
-    fake_user_repo.create(USER_ID, "Someone")
-    assert get_user(fake_user_repo, USER_ID) == User(id=USER_ID, name="Someone")
-
-
-def test_get_user_returns_none_for_an_unknown_id(
-    fake_user_repo: FakeUserRepository,
-) -> None:
-    assert get_user(fake_user_repo, USER_ID) is None

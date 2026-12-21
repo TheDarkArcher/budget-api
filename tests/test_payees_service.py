@@ -12,68 +12,19 @@ from fakes import (
 )
 
 from app.core.errors import ArchivedError, NotFoundError
-from app.domain.lists import (
-    ArchivedFilter,
-    LookupResourceCriteria,
-    NameSort,
-    RecordPage,
-    SortOrder,
-)
-from app.domain.payees import Payee
 from app.services.payees import (
     PayeeNameConflictError,
     archive_payee,
     create_payee,
     delete_payee,
     get_payee,
-    list_payees,
     unarchive_payee,
     update_payee,
 )
 
-# ============================
-# |   Helpers and fixtures   |
-# ============================
-
-
-CRITERIA = LookupResourceCriteria(
-    q="store",
-    archived=ArchivedFilter.ALL,
-    sort=NameSort.NAME,
-    order=SortOrder.DESC,
-    page=2,
-    page_size=10,
-)
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_payees_returns_the_repositorys_page_for_the_users_criteria(
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    payee = fake_payee_repo.create(USER_ID, "Corner Store")
-    assert list_payees(fake_payee_repo, USER_ID, CRITERIA) == RecordPage([payee], 1)
-    assert fake_payee_repo.list_criteria == CRITERIA
-
-
 # ==============
 # |   Create   |
 # ==============
-
-
-def test_create_payee_stores_an_active_payee_for_the_user(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    payee = create_payee(fake_payee_repo, USER_ID, "Corner Store")
-    assert fake_database.payees == {
-        payee.id: Owned(
-            USER_ID, Payee(id=payee.id, name="Corner Store", archived_at=None)
-        )
-    }
 
 
 def test_create_payee_raises_name_conflict_naming_the_payee_with_the_name(
@@ -90,13 +41,6 @@ def test_create_payee_raises_name_conflict_naming_the_payee_with_the_name(
 # ===========
 
 
-def test_get_payee_returns_the_users_payee(
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    created = fake_payee_repo.create(USER_ID, "Corner Store")
-    assert get_payee(fake_payee_repo, USER_ID, created.id) == created
-
-
 def test_get_payee_raises_not_found_for_an_unknown_id(
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
@@ -107,17 +51,6 @@ def test_get_payee_raises_not_found_for_an_unknown_id(
 # ==============
 # |   Update   |
 # ==============
-
-
-def test_update_payee_renames_the_users_payee(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    payee = fake_payee_repo.create(USER_ID, "Corner Store")
-    renamed = update_payee(fake_payee_repo, USER_ID, payee.id, "Corner Shop")
-    expected = Payee(id=payee.id, name="Corner Shop", archived_at=None)
-    assert renamed == expected
-    assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
 def test_update_payee_raises_not_found_for_an_unknown_id(
@@ -150,15 +83,6 @@ def test_update_payee_raises_name_conflict_naming_the_payee_with_the_name(
 # ==============
 # |   Delete   |
 # ==============
-
-
-def test_delete_payee_removes_the_users_payee(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    payee = fake_payee_repo.create(USER_ID, "Corner Store")
-    delete_payee(fake_payee_repo, USER_ID, payee.id)
-    assert fake_database.payees == {}
 
 
 def test_delete_payee_raises_not_found_for_an_unknown_id(

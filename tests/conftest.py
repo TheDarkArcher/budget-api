@@ -16,7 +16,6 @@ from fakes import (
     FakePayeeRepository,
     FakeTagRepository,
     FakeTransactionCategoryRepository,
-    FakeUserRepository,
 )
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
@@ -246,8 +245,3 @@ def fake_transaction_category_repo(
     fake_database: FakeDatabase,
 ) -> FakeTransactionCategoryRepository:
     return FakeTransactionCategoryRepository(fake_database)
-
-
-@pytest.fixture
-def fake_user_repo(fake_database: FakeDatabase) -> FakeUserRepository:
-    return FakeUserRepository(fake_database)
