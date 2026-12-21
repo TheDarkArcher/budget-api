@@ -241,6 +241,7 @@ def committed_user(engine: Engine) -> Iterator[UUID]:
 def test_idempotency_key_outside_its_length_returns_validation_problem(
     probe_client: TestClient, key: str
 ) -> None:
+    """DESIGN.md Conventions: an Idempotency-Key header is 1 to 255 characters."""
     response = post_payee(probe_client, [key])
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_parameter_validation_problem(
@@ -255,6 +256,7 @@ def test_idempotency_key_outside_its_length_returns_validation_problem(
 def test_idempotency_key_within_its_length_is_accepted(
     probe_client: TestClient, key: str
 ) -> None:
+    """DESIGN.md Conventions: an Idempotency-Key header is 1 to 255 characters."""
     assert post_payee(probe_client, [key]).status_code == 201
 
 
@@ -262,6 +264,7 @@ def test_idempotency_key_within_its_length_is_accepted(
 def test_idempotency_key_sent_twice_returns_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: the Idempotency-Key header may be sent only once."""
     response = post_payee(probe_client, ["a", "b"])
     problem_body = assert_problem(response, 422)
     assert problem_body == {
@@ -278,12 +281,16 @@ def test_idempotency_key_sent_twice_returns_validation_problem(
 def test_idempotency_key_is_documented_with_its_lifetime(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md OpenAPI: the Idempotency-Key description says how long a key lasts."""
     assert "24 hours" in documented_idempotency_key(probe_client)["description"]
 
 
 def test_idempotency_key_is_documented_with_its_length(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md OpenAPI: a parameter's schema carries the constraints it can express,
+    such as lengths.
+    """
     assert documented_idempotency_key(probe_client)["schema"] == {
         "type": "string",
         "minLength": 1,
@@ -300,6 +307,9 @@ def test_idempotency_key_is_documented_with_its_length(
 def test_request_without_a_key_creates_its_record(
     connection: Connection, user: UUID
 ) -> None:
+    """DESIGN.md Conventions: every POST that creates a record accepts an optional
+    Idempotency-Key header.
+    """
     response = create_payee(connection, user, key=None)
     assert sent_parts(response) == expected_created_response(connection, user)
 
@@ -307,6 +317,9 @@ def test_request_without_a_key_creates_its_record(
 def test_requests_without_a_key_are_never_repeats(
     connection: Connection, user: UUID
 ) -> None:
+    """DESIGN.md Conventions: every POST that creates a record accepts an optional
+    Idempotency-Key header.
+    """
     create_payee(connection, user, key=None)
     create_payee(connection, user, key=None)
     assert payees_count(connection, user) == 2
@@ -320,6 +333,9 @@ def test_requests_without_a_key_are_never_repeats(
 def test_repeat_returns_the_original_response(
     connection: Connection, user: UUID
 ) -> None:
+    """DESIGN.md Conventions: a repeat with the same key and request returns the
+    original response.
+    """
     original = create_payee(connection, user)
     repeat = create_payee(connection, user)
     assert sent_parts(repeat) == sent_parts(original)
@@ -354,6 +370,9 @@ def test_repeat_returns_the_original_response(
 def test_requests_are_the_same_if_their_bodies_match_after_validation(
     connection: Connection, user: UUID, original: str, repeat: str
 ) -> None:
+    """DESIGN.md Conventions: two requests are the same when they have the same method,
+    path and body after validation.
+    """
     first = create_payee(connection, user, PayeeBody.model_validate_json(original))
     second = create_payee(connection, user, PayeeBody.model_validate_json(repeat))
     assert sent_parts(second) == sent_parts(first)
@@ -370,6 +389,9 @@ def test_requests_are_the_same_if_their_bodies_match_after_validation(
 def test_key_reused_with_a_different_request_returns_mismatch_problem(
     connection: Connection, user: UUID, method: str, path: str, body: PayeeBody
 ) -> None:
+    """DESIGN.md Conventions: the same key with a different request is rejected with
+    /problems/idempotency-key-mismatch.
+    """
     create_payee(connection, user)
     creation = idempotent_create(connection, user, method=method, path=path)
     with pytest.raises(ProblemError) as raised:
@@ -385,6 +407,7 @@ def test_key_reused_with_a_different_request_returns_mismatch_problem(
 def test_users_can_use_the_same_key(
     connection: Connection, user: UUID, other_user: UUID
 ) -> None:
+    """DESIGN.md Conventions: an idempotency key is scoped to the user who sent it."""
     create_payee(connection, user)
     response = create_payee(connection, other_user)
     assert sent_parts(response) == expected_created_response(connection, other_user)
@@ -393,6 +416,9 @@ def test_users_can_use_the_same_key(
 def test_key_sent_with_no_user_is_kept_apart_from_users_keys(
     connection: Connection, user: UUID, other_user: UUID
 ) -> None:
+    """DESIGN.md Conventions: an idempotency key is scoped to the user who sent it, or
+    to requests with no user.
+    """
     create_payee(connection, user)
     creation = idempotent_create(connection, None)
     original = creation.run(BODY, payee_creator(connection, other_user))
@@ -405,6 +431,7 @@ def test_key_sent_with_no_user_is_kept_apart_from_users_keys(
 
 
 def test_key_lasts_24_hours(connection: Connection, user: UUID) -> None:
+    """DESIGN.md Conventions: an idempotency key lasts 24 hours."""
     original = create_payee(connection, user)
     age_key(connection, timedelta(hours=23, minutes=59))
     repeat = create_payee(connection, user)
@@ -412,6 +439,7 @@ def test_key_lasts_24_hours(connection: Connection, user: UUID) -> None:
 
 
 def test_key_can_be_reused_after_24_hours(connection: Connection, user: UUID) -> None:
+    """DESIGN.md Conventions: an idempotency key lasts 24 hours."""
     create_payee(connection, user)
     age_key(connection, timedelta(hours=24, minutes=1))
     original = create_payee(connection, user, OTHER_BODY)
@@ -426,6 +454,10 @@ def test_key_can_be_reused_after_24_hours(connection: Connection, user: UUID) ->
 
 
 def test_failed_create_is_not_stored(connection: Connection, user: UUID) -> None:
+    """DESIGN.md Conventions: only successful creates are stored against an idempotency
+    key.
+    """
+
     def fail() -> NewRecord:
         raise NameConflictError
 
@@ -443,6 +475,9 @@ def test_failed_create_is_not_stored(connection: Connection, user: UUID) -> None
 def test_repeat_waits_for_the_first_request_and_replays_its_response(
     engine: Engine, committed_user: UUID
 ) -> None:
+    """DESIGN.md Conventions: a repeat sent while the first request is still running
+    waits for it.
+    """
     with waiting_repeat(engine, committed_user) as (first, original, repeat):
         first.commit()
         replayed = repeat.result(DEADLINE_SECONDS)
@@ -452,6 +487,7 @@ def test_repeat_waits_for_the_first_request_and_replays_its_response(
 def test_repeat_waits_for_the_first_request_and_creates_if_it_fails(
     engine: Engine, connection: Connection, committed_user: UUID
 ) -> None:
+    """DESIGN.md Conventions: only successful creates are stored."""
     with waiting_repeat(engine, committed_user) as (first, original, repeat):
         first.rollback()
         created = repeat.result(DEADLINE_SECONDS)

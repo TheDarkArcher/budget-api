@@ -75,6 +75,9 @@ def probe_client(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_requests_act_as_the_dummy_user(probe_client: TestClient) -> None:
+    """DESIGN.md Architecture: in Milestone 1 the current-user resolver resolves every
+    request to the seeded dummy user.
+    """
     response = probe_client.get("/api/v1/test/whoami")
     assert response.status_code == 200
     assert response.json() == {"id": str(DUMMY_USER_ID), "name": DUMMY_USER_NAME}
@@ -84,6 +87,9 @@ def test_requests_act_as_the_dummy_user(probe_client: TestClient) -> None:
 def test_the_user_is_looked_up_once_per_request(
     probe_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """DESIGN.md Architecture: the current-user resolver looks the user up once per
+    request.
+    """
     looked_up: list[UUID] = []
 
     def counting_get_user(user_repo: UserRepository, user_id: UUID) -> User | None:
@@ -100,6 +106,9 @@ def test_the_user_is_looked_up_once_per_request(
 def test_endpoints_that_dont_ask_for_the_user_still_succeed(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Architecture: the current-user resolver runs in front of every request
+    to a versioned API path.
+    """
     assert probe_client.get("/api/v1/test/open").status_code == 200
 
 
@@ -107,6 +116,10 @@ def test_endpoints_that_dont_ask_for_the_user_still_succeed(
 def test_a_refused_request_keeps_none_of_its_writes(
     probe_client: TestClient, connection: Connection
 ) -> None:
+    """DESIGN.md Architecture: all the implementations used for one unit of work share a
+    single connection, so the business rules in a service run in one database
+    transaction.
+    """
     response = probe_client.post("/api/v1/test/write-then-refuse")
     assert response.status_code == 409
     written = count(
@@ -133,6 +146,9 @@ def test_a_refused_request_keeps_none_of_its_writes(
 def test_requests_return_forbidden_problem_without_the_dummy_user(
     probe_client: TestClient, method: str, path: str
 ) -> None:
+    """DESIGN.md Errors: the current user is checked first, so without one every request
+    to a versioned API path returns 403, even one whose path or method is unknown.
+    """
     response = probe_client.request(method, path)
     problem_body = assert_problem(response, 403)
     assert problem_body == FORBIDDEN_PROBLEM
@@ -141,6 +157,9 @@ def test_requests_return_forbidden_problem_without_the_dummy_user(
 def test_a_missing_dummy_user_logs_a_warning(
     probe_client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """DESIGN.md Architecture: a request made while the dummy user is missing logs a
+    warning that the dummy user doesn't exist.
+    """
     probe_client.get("/api/v1/test/open")
     [record] = [
         record
@@ -151,6 +170,9 @@ def test_a_missing_dummy_user_logs_a_warning(
 
 
 def test_forbidden_problem_carries_cors_headers(probe_client: TestClient) -> None:
+    """DESIGN.md Architecture: every response, errors included, carries the CORS
+    headers.
+    """
     response = probe_client.get("/api/v1/test/open", headers={"Origin": ALLOWED_ORIGIN})
     assert response.status_code == 403
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
@@ -162,12 +184,18 @@ def test_forbidden_problem_carries_cors_headers(probe_client: TestClient) -> Non
 
 
 def test_health_endpoints_dont_need_the_dummy_user(probe_client: TestClient) -> None:
+    """DESIGN.md Architecture: the endpoints outside the versioned API paths don't need
+    a current user.
+    """
     assert probe_client.get("/health/live").status_code == 200
 
 
 def test_unversioned_api_paths_dont_need_the_dummy_user(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Architecture: the endpoints outside the versioned API paths don't need
+    a current user.
+    """
     response = probe_client.get("/api/test/unknown")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM

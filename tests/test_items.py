@@ -251,6 +251,9 @@ def archived_milk(connection: Connection, milk: UUID) -> UUID:
 def test_list_returns_rows_with_their_item_category(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: item list rows hold only id, name, archivedAt and
+    itemCategory as a nested reference.
+    """
     cola = add_item(connection, dummy_user, drinks, "Cola")
     response = client.get(PATH)
     assert response.status_code == 200
@@ -268,6 +271,7 @@ def test_list_leaves_out_another_users_items(
     drinks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     add_item(connection, alice.user, alice.item_category, "Cola")
     juice = add_item(connection, dummy_user, drinks, "Juice")
     response = client.get(PATH)
@@ -282,6 +286,9 @@ def test_list_leaves_out_another_users_items(
 def test_list_accepts_a_sort_by_item_category(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: items take ?sort=itemCategory, ordering
+    case-insensitively by item category name, then item name.
+    """
     pantry = add_item_category(connection, dummy_user, "Pantry")
     dairy = add_item_category(connection, dummy_user, "dairy")
     zest = add_item(connection, dummy_user, pantry, "Zest")
@@ -306,6 +313,7 @@ def test_list_accepts_a_sort_by_item_category(
 def test_list_returns_only_items_in_the_item_category_asked_for(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: items take the filter ?itemCategoryId=."""
     dairy = add_item_category(connection, dummy_user, "Dairy")
     cola = add_item(connection, dummy_user, drinks, "Cola")
     add_item(connection, dummy_user, dairy, "Milk")
@@ -325,6 +333,9 @@ def test_list_returns_only_items_with_any_one_of_the_tags_asked_for(
     milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Lookup Resources: ?tagId= is repeatable, matching an item that has any
+    one of the tags given.
+    """
     dairy = add_tag(connection, dummy_user, "Dairy")
     basics = add_tag(connection, dummy_user, "Basics")
     treats = add_tag(connection, dummy_user, "Treats")
@@ -358,6 +369,9 @@ def test_list_returns_only_items_in_the_transaction_category_asked_for(
     snacks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Lookup Resources: items take the filter ?transactionCategoryId=,
+    matched through the item category's links.
+    """
     bills = add_transaction_category(connection, dummy_user, "Bills")
     household = add_item_category(connection, dummy_user, "Household")
     pantry = add_item_category(connection, dummy_user, "Pantry")
@@ -388,6 +402,9 @@ def test_list_filters_by_transaction_category_when_either_category_is_archived(
     snacks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Lookup Resources: ?transactionCategoryId= matches through links that
+    don't apply while either category is archived.
+    """
     pantry = add_item_category(connection, dummy_user, "Pantry")
     link_categories(connection, groceries, snacks)
     link_categories(connection, groceries, pantry)
@@ -447,6 +464,7 @@ def test_list_returns_only_items_that_match_every_filter_given(
     parameters: list[str],
     expected_names: list[str],
 ) -> None:
+    """DESIGN.md Lookup Resources: an item must match every filter given."""
     bills = add_transaction_category(connection, dummy_user, "Bills")
     household = add_item_category(connection, dummy_user, "Household")
     salty = add_tag(connection, dummy_user, "Salty")
@@ -497,6 +515,9 @@ def test_list_returns_no_items_for_a_filter_id_the_user_lacks(
     parameter: str,
     reference: str,
 ) -> None:
+    """DESIGN.md Conventions: an unknown, another user's or an archived id in a filter
+    only narrows the result.
+    """
     add_item(connection, dummy_user, drinks, "Cola")
     filter_id = unknown_filter_id(alice, parameter, reference)
     response = client.get(PATH, params={parameter: str(filter_id), "archived": "all"})
@@ -511,6 +532,7 @@ def test_list_returns_no_items_for_a_filter_id_the_user_lacks(
 def test_list_returns_validation_problem_for_a_malformed_filter_id(
     client: TestClient, parameter: str
 ) -> None:
+    """DESIGN.md Conventions: an id in a query parameter must be well-formed."""
     response = client.get(PATH, params={parameter: "not-an-id"})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_parameter_validation_problem(
@@ -519,6 +541,9 @@ def test_list_returns_validation_problem_for_a_malformed_filter_id(
 
 
 def test_list_documents_its_tag_filter_as_an_array(client: TestClient) -> None:
+    """DESIGN.md OpenAPI: a parameter's schema carries the constraints it can express,
+    such as ?tagId= being repeatable.
+    """
     operation = client.get("/openapi.json").json()["paths"][PATH]["get"]
     (parameter,) = [
         parameter
@@ -537,6 +562,9 @@ def test_list_documents_its_tag_filter_as_an_array(client: TestClient) -> None:
 def test_create_returns_created_with_the_items_location(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Status Codes: 201 for created, with a Location header holding the new
+    record's path.
+    """
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
     )
@@ -548,6 +576,9 @@ def test_create_returns_created_with_the_items_location(
 def test_create_returns_the_new_item_with_its_category_and_sizes(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: POST returns the whole item, as GET /items/{itemId}
+    does.
+    """
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
     )
@@ -564,6 +595,7 @@ def test_create_returns_the_new_item_with_its_category_and_sizes(
 def test_create_returns_the_new_item_with_its_tags(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: items take optional tagIds."""
     dairy = add_tag(connection, dummy_user, "Dairy")
     response = post_item(
         client,
@@ -588,6 +620,9 @@ def test_create_returns_the_new_item_with_its_tags(
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
     client: TestClient, drinks: UUID
 ) -> None:
+    """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request returns
+    the original response.
+    """
     body = {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
     first = post_item(client, body, IDEMPOTENCY_KEY)
     repeat = post_item(client, body, IDEMPOTENCY_KEY)
@@ -597,6 +632,9 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
 def test_create_repeated_with_the_same_idempotency_key_creates_one_item(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request creates
+    no second record.
+    """
     body = {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
     post_item(client, body, IDEMPOTENCY_KEY)
     post_item(client, body, IDEMPOTENCY_KEY)
@@ -611,6 +649,9 @@ def test_create_repeated_with_the_same_idempotency_key_creates_one_item(
 def test_create_returns_validation_problem_without_a_size(
     client: TestClient, drinks: UUID, body: dict[str, Any]
 ) -> None:
+    """DESIGN.md Items: an item has one or more sizes, checked first in HTTP
+    handlers.
+    """
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), **body}
     )
@@ -625,6 +666,9 @@ def test_create_returns_validation_problem_without_a_size(
 def test_create_returns_validation_problem_pointing_at_a_repeated_size(
     client: TestClient, drinks: UUID, repeat: dict[str, str]
 ) -> None:
+    """DESIGN.md Errors: /problems/validation is used for a repeated size in a lookup
+    body.
+    """
     sizes = [{"value": "2", "unit": "L"}, {"value": "500", "unit": "mL"}, repeat]
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
@@ -638,6 +682,9 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_size(
 def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Errors: /problems/validation is used for a repeated id in a lookup
+    body.
+    """
     dairy = add_tag(connection, dummy_user, "Dairy")
     basics = add_tag(connection, dummy_user, "Basics")
     response = post_item(
@@ -663,6 +710,9 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
 def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive(
     client: TestClient, drinks: UUID, value: str
 ) -> None:
+    """DESIGN.md Items: each size is a positive number, checked first in HTTP
+    handlers.
+    """
     problem_body = assert_problem(post_item_with_size_value(client, drinks, value), 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/value"
@@ -673,6 +723,9 @@ def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive
 def test_create_returns_validation_problem_for_a_size_value_with_three_decimal_places(
     client: TestClient, drinks: UUID
 ) -> None:
+    """DESIGN.md Items: a size has at most 2 decimal places, checked first in HTTP
+    handlers.
+    """
     response = post_item_with_size_value(client, drinks, "1.255")
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -684,6 +737,9 @@ def test_create_returns_validation_problem_for_a_size_value_with_three_decimal_p
 def test_create_returns_validation_problem_for_a_size_value_over_twelve_digits(
     client: TestClient, drinks: UUID
 ) -> None:
+    """DESIGN.md Items: a size has at most 12 digits, 2 of them decimal places, checked
+    first in HTTP handlers.
+    """
     response = post_item_with_size_value(client, drinks, "1234567890123")
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -696,6 +752,7 @@ def test_create_returns_validation_problem_for_a_size_value_over_twelve_digits(
 def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
     client: TestClient, drinks: UUID, unit: str
 ) -> None:
+    """DESIGN.md Items: units are a fixed list, checked first in HTTP handlers."""
     sizes = [{"value": "2", "unit": "L"}, {"value": "1", "unit": unit}]
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
@@ -717,6 +774,9 @@ def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
 def test_create_returns_validation_problem_for_a_size_field_it_does_not_take(
     client: TestClient, drinks: UUID, field: dict[str, Any]
 ) -> None:
+    """DESIGN.md Conventions: a body with a field the endpoint doesn't declare, in an
+    object nested in it, is refused.
+    """
     sizes = [{"value": "2", "unit": "L", **field}]
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
@@ -736,6 +796,9 @@ def test_create_returns_invalid_reference_problem_for_its_item_category(
     reference: str,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown or archived
+    id in a request body.
+    """
     category_id = invalid_item_category_id(connection, dummy_user, alice, reference)
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(category_id), "sizes": SIZES}
@@ -753,6 +816,9 @@ def test_create_returns_invalid_reference_problem_for_a_tag(
     reference: str,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown id in a
+    request body.
+    """
     dairy = add_tag(connection, dummy_user, "Dairy")
     tag_id = invalid_tag_id(alice, reference)
     response = post_item(
@@ -787,6 +853,7 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     error: dict[str, str],
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: references come before name conflicts in the error order."""
     add_item(connection, dummy_user, drinks, "Juice")
     response = post_item(
         client,
@@ -799,6 +866,9 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
 def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Archiving and Deleting: item names are unique per user, ignoring
+    case.
+    """
     breakfast = add_item_category(connection, dummy_user, "Breakfast")
     item_id = add_item(connection, dummy_user, breakfast, "Juice")
     response = post_item(
@@ -813,6 +883,9 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
 def test_create_returns_name_conflict_problem_for_an_archived_items_name(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Archiving and Deleting: name uniqueness includes archived records, so
+    you unarchive rather than create a duplicate.
+    """
     juice = add_item(connection, dummy_user, drinks, "Juice", archived=True)
     response = post_item(
         client, {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES}
@@ -831,6 +904,7 @@ def test_create_accepts_a_name_another_user_has(
     drinks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: names are unique per user."""
     add_item(connection, alice.user, alice.item_category, "Juice")
     response = post_item(
         client, {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES}
@@ -846,6 +920,9 @@ def test_create_accepts_a_name_another_user_has(
 
 
 def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
+    """DESIGN.md OpenAPI: a problem type with extension members has a schema for each
+    resource that returns it.
+    """
     document = client.get("/openapi.json").json()
     operation = document["paths"][PATH]["post"]
     schemas = document["components"]["schemas"]
@@ -870,6 +947,9 @@ def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
 def test_get_returns_the_item_with_its_category_and_sizes(
     client: TestClient, connection: Connection, drinks: UUID, milk: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: GET /items/{itemId} returns the whole item, with its
+    item category reference and sizes.
+    """
     size_id = add_size(connection, milk, "2", "L")
     response = client.get(f"{PATH}/{milk}")
     assert response.status_code == 200
@@ -884,6 +964,7 @@ def test_get_returns_the_item_with_its_category_and_sizes(
 def test_get_leaves_out_archived_sizes(
     client: TestClient, connection: Connection, drinks: UUID, milk: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: items return active sizes only."""
     size_id = add_size(connection, milk, "2", "L")
     add_size(connection, milk, "1", "L", archived=True)
     response = client.get(f"{PATH}/{milk}")
@@ -899,6 +980,9 @@ def test_get_leaves_out_archived_sizes(
 def test_get_returns_an_archived_item_with_the_sizes_archived_with_it(
     client: TestClient, connection: Connection, drinks: UUID, milk: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: an archived item returns the sizes archived with
+    it.
+    """
     size_id = add_size(connection, milk, "2", "L", archived=True)
     earlier_size_id = add_size(connection, milk, "1", "L")
     archive_size(connection, earlier_size_id, EARLIER)
@@ -918,6 +1002,7 @@ def test_get_returns_an_archived_item_with_the_sizes_archived_with_it(
 def test_get_returns_not_found_problem_for_another_users_item(
     client: TestClient, alice: World
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found, including another user's records."""
     response = client.get(f"{PATH}/{alice.item}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -925,6 +1010,7 @@ def test_get_returns_not_found_problem_for_another_users_item(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_get_returns_not_found_problem_for_a_malformed_id(client: TestClient) -> None:
+    """DESIGN.md Status Codes: 404 for a malformed id in the path."""
     response = client.get(f"{PATH}/not-an-id")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -938,6 +1024,9 @@ def test_get_returns_not_found_problem_for_a_malformed_id(client: TestClient) ->
 def test_update_returns_the_item_with_its_new_values(
     client: TestClient, connection: Connection, milk_with_size: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: a PUT updates the entire record, including the links
+    it owns.
+    """
     dairy = add_item_category(connection, dummy_user, "Dairy")
     basics = add_tag(connection, dummy_user, "Basics")
     treats = add_tag(connection, dummy_user, "Treats")
@@ -969,6 +1058,9 @@ def test_update_without_tag_ids_clears_the_tags(
     milk_with_size: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Conventions: a field left out of a PUT is set as it would be on create,
+    so tagIds left out means none.
+    """
     tag_item(connection, milk_with_size, add_tag(connection, dummy_user, "Dairy"))
     response = put_item(
         client,
@@ -992,6 +1084,9 @@ def test_update_accepts_the_items_own_name_in_any_case(
     name: str,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: names are unique per user, ignoring case, so a
+    record may keep its own name in any case.
+    """
     juice = add_item_with_size(connection, dummy_user, drinks, "Juice")
     response = put_item(
         client,
@@ -1010,6 +1105,9 @@ def test_update_accepts_the_items_own_name_in_any_case(
 def test_update_returns_validation_problem_for_archived_at_in_the_body(
     client: TestClient, drinks: UUID, milk_with_size: UUID
 ) -> None:
+    """DESIGN.md Conventions: a body with a field the endpoint doesn't declare is
+    refused.
+    """
     body = {
         "name": "Milk",
         "itemCategoryId": str(drinks),
@@ -1030,6 +1128,9 @@ def test_update_returns_validation_problem_for_archived_at_in_the_body(
 def test_update_returns_validation_problem_without_a_size(
     client: TestClient, drinks: UUID, milk_with_size: UUID, body: dict[str, Any]
 ) -> None:
+    """DESIGN.md Items: an item has one or more sizes, checked first in HTTP
+    handlers.
+    """
     response = put_item(
         client, milk_with_size, {"name": "Milk", "itemCategoryId": str(drinks), **body}
     )
@@ -1043,6 +1144,9 @@ def test_update_returns_validation_problem_without_a_size(
 def test_update_returns_validation_problem_pointing_at_a_repeated_size(
     client: TestClient, drinks: UUID, milk_with_size: UUID, repeat: dict[str, str]
 ) -> None:
+    """DESIGN.md Errors: /problems/validation is used for a repeated size in a lookup
+    body.
+    """
     sizes = [*SIZES, repeat]
     response = put_item(
         client,
@@ -1062,6 +1166,9 @@ def test_update_returns_validation_problem_pointing_at_a_repeated_tag_id(
     milk_with_size: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: /problems/validation is used for a repeated id in a lookup
+    body.
+    """
     dairy = add_tag(connection, dummy_user, "Dairy")
     response = put_item(
         client,
@@ -1088,6 +1195,9 @@ def test_update_returns_invalid_reference_problem_for_its_item_category(
     reference: str,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown or archived
+    id in a request body.
+    """
     category_id = invalid_item_category_id(connection, dummy_user, alice, reference)
     response = put_item(
         client,
@@ -1108,6 +1218,9 @@ def test_update_returns_invalid_reference_problem_for_a_tag(
     reference: str,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: /problems/invalid-reference is used for an unknown id in a
+    request body.
+    """
     dairy = add_tag(connection, dummy_user, "Dairy")
     tag_id = invalid_tag_id(alice, reference)
     response = put_item(
@@ -1144,6 +1257,7 @@ def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     error: dict[str, str],
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: references come before name conflicts in the error order."""
     add_item_with_size(connection, dummy_user, drinks, "Juice")
     response = put_item(
         client,
@@ -1161,6 +1275,9 @@ def test_update_returns_name_conflict_problem_for_another_items_name(
     milk_with_size: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: item names are unique per user, ignoring
+    case.
+    """
     breakfast = add_item_category(connection, dummy_user, "Breakfast")
     juice = add_item_with_size(connection, dummy_user, breakfast, "Juice")
     response = put_item(
@@ -1177,6 +1294,9 @@ def test_update_returns_name_conflict_problem_for_another_items_name(
 def test_update_returns_archived_problem_even_if_a_reference_is_invalid(
     client: TestClient, archived_milk: UUID
 ) -> None:
+    """DESIGN.md Errors: editing an archived record comes before references in the error
+    order.
+    """
     response = put_item(
         client,
         archived_milk,
@@ -1193,6 +1313,9 @@ def test_update_returns_archived_problem_even_if_the_name_is_in_use(
     archived_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Errors: editing an archived record comes before name conflicts in the
+    error order.
+    """
     add_item_with_size(connection, dummy_user, drinks, "Juice")
     response = put_item(
         client,
@@ -1206,6 +1329,9 @@ def test_update_returns_archived_problem_even_if_the_name_is_in_use(
 def test_update_returns_validation_problem_even_if_the_item_is_archived(
     client: TestClient, drinks: UUID, archived_milk: UUID
 ) -> None:
+    """DESIGN.md Errors: request validation comes before editing an archived record in
+    the error order.
+    """
     response = put_item(
         client,
         archived_milk,
@@ -1220,6 +1346,7 @@ def test_update_returns_validation_problem_even_if_the_item_is_archived(
 def test_update_returns_not_found_problem_for_another_users_item(
     client: TestClient, alice: World, drinks: UUID
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found, including another user's records."""
     response = put_item(
         client,
         alice.item,
@@ -1232,6 +1359,7 @@ def test_update_returns_not_found_problem_for_another_users_item(
 def test_update_returns_not_found_problem_for_a_malformed_id(
     client: TestClient, drinks: UUID
 ) -> None:
+    """DESIGN.md Status Codes: 404 for a malformed id in the path."""
     response = put_item(
         client,
         "not-an-id",
@@ -1242,6 +1370,9 @@ def test_update_returns_not_found_problem_for_a_malformed_id(
 
 
 def test_update_documents_its_conflict_problems(client: TestClient) -> None:
+    """DESIGN.md OpenAPI: a response that can return several problem types lists their
+    schemas in a oneOf with a discriminator on type.
+    """
     paths = client.get("/openapi.json").json()["paths"]
     conflict = paths[f"{PATH}/{{itemId}}"]["put"]["responses"]["409"]
     assert conflict["content"] == expected_problem_content(
@@ -1258,11 +1389,13 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
 def test_delete_removes_the_item(
     client: TestClient, connection: Connection, milk_with_size: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: DELETE /{resource}/{id} deletes the record."""
     client.delete(f"{PATH}/{milk_with_size}")
     assert items_count(connection, dummy_user) == 0
 
 
 def test_delete_returns_no_content(client: TestClient, milk_with_size: UUID) -> None:
+    """DESIGN.md Status Codes: 204 for a successful delete."""
     response = client.delete(f"{PATH}/{milk_with_size}")
     assert response.status_code == 204
     assert response.content == b""
@@ -1278,6 +1411,9 @@ def test_delete_returns_in_use_transaction_problem_for_an_item_a_transaction_use
     archived: bool,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: a record that is still referenced, such as by a
+    transaction, cannot be deleted.
+    """
     item_id = add_item(connection, dummy_user, drinks, "Milk", archived=archived)
     size_id = add_size(connection, item_id, "2", "L", archived=archived)
     use_size(connection, dummy_user, drinks, size_id)
@@ -1290,6 +1426,7 @@ def test_delete_returns_in_use_transaction_problem_for_an_item_a_transaction_use
 def test_delete_returns_not_found_problem_for_another_users_item(
     client: TestClient, alice: World
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found, including another user's records."""
     response = client.delete(f"{PATH}/{alice.item}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -1299,12 +1436,16 @@ def test_delete_returns_not_found_problem_for_another_users_item(
 def test_delete_returns_not_found_problem_for_a_malformed_id(
     client: TestClient,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for a malformed id in the path."""
     response = client.delete(f"{PATH}/not-an-id")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
 
 
 def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
+    """DESIGN.md OpenAPI: each operation's response for a status references the schema
+    of the problem type it can return.
+    """
     paths = client.get("/openapi.json").json()["paths"]
     conflict = paths[f"{PATH}/{{itemId}}"]["delete"]["responses"]["409"]
     assert conflict["content"] == expected_problem_content(
@@ -1320,6 +1461,9 @@ def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
 def test_archive_returns_the_item_with_the_sizes_archived_with_it(
     client: TestClient, connection: Connection, drinks: UUID, milk_with_size: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: an archived item returns the sizes archived with
+    it.
+    """
     size_id = size_id_of(connection, milk_with_size, "2", "L")
     response = client.post(f"{PATH}/{milk_with_size}/archive")
     assert response.status_code == 200
@@ -1336,6 +1480,7 @@ def test_archive_returns_the_item_with_the_sizes_archived_with_it(
 def test_archive_returns_an_archived_item_unchanged(
     client: TestClient, connection: Connection, drinks: UUID, archived_milk: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
     size_id = size_id_of(connection, archived_milk, "2", "L")
     response = client.post(f"{PATH}/{archived_milk}/archive")
     assert response.status_code == 200
@@ -1351,6 +1496,9 @@ def test_archive_returns_an_archived_item_unchanged(
 def test_unarchive_returns_the_active_item_with_the_sizes_restored_with_it(
     client: TestClient, connection: Connection, drinks: UUID, archived_milk: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: unarchive returns the whole item, as GET
+    /items/{itemId} does.
+    """
     size_id = size_id_of(connection, archived_milk, "2", "L")
     response = client.post(f"{PATH}/{archived_milk}/unarchive")
     assert response.status_code == 200
@@ -1365,6 +1513,7 @@ def test_unarchive_returns_the_active_item_with_the_sizes_restored_with_it(
 def test_unarchive_returns_an_active_item_unchanged(
     client: TestClient, connection: Connection, drinks: UUID, milk_with_size: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
     response = client.post(f"{PATH}/{milk_with_size}/unarchive")
     assert response.status_code == 200
     assert response.json() == expected_item(
@@ -1378,6 +1527,9 @@ def test_unarchive_returns_an_active_item_unchanged(
 def test_unarchive_returns_parent_archived_problem_for_an_archived_item_category(
     client: TestClient, connection: Connection, drinks: UUID, archived_milk: UUID
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be unarchived while its item
+    category is archived.
+    """
     archive_item_category(connection, drinks)
     response = client.post(f"{PATH}/{archived_milk}/unarchive")
     problem_body = with_parsed_item_category_archive_time(assert_problem(response, 409))
@@ -1391,6 +1543,7 @@ def test_unarchive_returns_parent_archived_problem_for_an_archived_item_category
 def test_archive_actions_return_not_found_problem_for_another_users_item(
     client: TestClient, alice: World, action: str
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found, including another user's records."""
     response = client.post(f"{PATH}/{alice.item}/{action}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -1401,12 +1554,16 @@ def test_archive_actions_return_not_found_problem_for_another_users_item(
 def test_archive_actions_return_not_found_problem_for_a_malformed_id(
     client: TestClient, action: str
 ) -> None:
+    """DESIGN.md Status Codes: 404 for a malformed id in the path."""
     response = client.post(f"{PATH}/not-an-id/{action}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
 
 
 def test_unarchive_documents_its_parent_archived_problem(client: TestClient) -> None:
+    """DESIGN.md OpenAPI: a problem type with extension members has a schema for each
+    resource that returns it.
+    """
     document = client.get("/openapi.json").json()
     operation = document["paths"][f"{PATH}/{{itemId}}/unarchive"]["post"]
     schemas = document["components"]["schemas"]
@@ -1443,6 +1600,9 @@ def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
     params: dict[str, str],
     listed_states: list[str],
 ) -> None:
+    """DESIGN.md Lookup Resources: GET /items/{itemId}/sizes lists an item's sizes under
+    data, taking ?archived=false|true|all.
+    """
     size_by_state = {
         "active": expected_size(
             size_id_of(connection, milk_with_size, "2", "L"), "2", "L"
@@ -1463,6 +1623,9 @@ def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
 def test_list_sizes_returns_validation_problem_for_an_unknown_archived_filter(
     client: TestClient, milk_with_size: UUID
 ) -> None:
+    """DESIGN.md Conventions: a query parameter's value must be within its allowed
+    values.
+    """
     response = client.get(
         f"{PATH}/{milk_with_size}/sizes", params={"archived": "maybe"}
     )
@@ -1476,6 +1639,7 @@ def test_list_sizes_returns_validation_problem_for_an_unknown_archived_filter(
 def test_list_sizes_returns_not_found_problem_for_another_users_item(
     client: TestClient, alice: World
 ) -> None:
+    """DESIGN.md Status Codes: 404 for not found, including another user's records."""
     response = client.get(f"{PATH}/{alice.item}/sizes")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -1485,6 +1649,7 @@ def test_list_sizes_returns_not_found_problem_for_another_users_item(
 def test_list_sizes_returns_not_found_problem_for_a_malformed_id(
     client: TestClient,
 ) -> None:
+    """DESIGN.md Status Codes: 404 for a malformed id in the path."""
     response = client.get(f"{PATH}/not-an-id/sizes")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM

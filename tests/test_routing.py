@@ -82,6 +82,9 @@ def probe_client(
 def test_parameter_sent_twice_returns_validation_problem(
     probe_client: TestClient, query: str, parameter: str
 ) -> None:
+    """DESIGN.md Conventions: only a query parameter marked repeatable may be sent more
+    than once.
+    """
     response = probe_client.get(f"/api/v1/test/things?{query}")
     problem_body = assert_problem(response, 422)
     assert problem_body == {
@@ -96,6 +99,9 @@ def test_parameter_sent_twice_returns_validation_problem(
 def test_parameter_sent_twice_is_reported_with_the_other_errors(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: a validation problem has an errors entry for each field-level
+    problem.
+    """
     response = probe_client.get(
         "/api/v1/test/things?page=1&page=1&pageSize=0&categoryId=not-an-id"
     )
@@ -107,6 +113,9 @@ def test_parameter_sent_twice_is_reported_with_the_other_errors(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_repeatable_parameter_may_be_sent_twice(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: only a query parameter marked repeatable may be sent more
+    than once.
+    """
     response = probe_client.get(
         f"/api/v1/test/things?tagId={THING_ID}&tagId={OTHER_ID}"
     )
@@ -121,6 +130,9 @@ def test_repeatable_parameter_may_be_sent_twice(probe_client: TestClient) -> Non
 def test_malformed_path_id_returns_not_found_problem_even_if_a_parameter_is_sent_twice(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Errors: a malformed path id comes before request validation in the
+    error order.
+    """
     response = probe_client.get("/api/v1/test/things/not-an-id?size=1&size=2")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -132,6 +144,9 @@ def test_malformed_path_id_returns_not_found_problem_even_if_a_parameter_is_sent
 
 
 def test_every_v1_route_rejects_parameters_sent_twice() -> None:
+    """DESIGN.md Conventions: only a query parameter marked repeatable may be sent more
+    than once.
+    """
     other_routes = [
         context.path
         for context in iter_route_contexts(v1.router.routes)

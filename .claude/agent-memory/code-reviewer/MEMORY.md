@@ -10,3 +10,5 @@
 - [Item update sizes](project_item_update_sizes.md) — set_sizes/set_tags for PUT /items: FOR UPDATE lock soundness, size matching, use_size test helper
 - [Item category lock](project_item_category_lock.md) — locks in item create/update/archive/unarchive: soundness, lock order, accepted race
 - [Cascade tests by layer](project_cascade_tests_by_layer.md) — item category cascade and link tests live in the service and repository test modules; API tests check responses only
+- [Test rule docstrings](project_test_rule_docstrings.md) — `DESIGN.md <heading>: <rule>.` per test; ambiguous headings, how to audit, recurring mismatches
+- [Split audit outcomes](project_test_split_audit.md) — kept on purpose: status before a success body, page totals in whole-body compares

@@ -119,6 +119,9 @@ def savepoint_engine(connection: Connection, monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_seeds_the_dummy_user_with_the_default_data(connection: Connection) -> None:
+    """DESIGN.md Local Development: the Milestone 1 seed script calls provision_user()
+    for the dummy user, creating its default categories and links.
+    """
     seed_on(connection)
     assert dummy_user_data(connection) == {
         "user": {("Dummy user",)},
@@ -129,6 +132,9 @@ def test_seeds_the_dummy_user_with_the_default_data(connection: Connection) -> N
 
 
 def test_seeding_again_changes_nothing(connection: Connection) -> None:
+    """DESIGN.md Local Development: seeding again once the dummy user exists changes
+    nothing.
+    """
     seed_on(connection)
     before = dummy_user_data(connection)
     seed_on(connection)
@@ -142,17 +148,26 @@ def test_seeding_again_changes_nothing(connection: Connection) -> None:
 
 @pytest.mark.usefixtures("savepoint_engine")
 def test_main_creates_the_dummy_user(connection: Connection) -> None:
+    """DESIGN.md Local Development: the Milestone 1 seed script creates the dummy
+    user.
+    """
     seed.main()
     assert dummy_user_data(connection)["user"] == {("Dummy user",)}
 
 
 @pytest.mark.usefixtures("savepoint_engine")
 def test_main_exits_with_success_after_creating_the_dummy_user() -> None:
+    """DESIGN.md Local Development: the seed script exits with 0 when it creates the
+    dummy user.
+    """
     assert seed.main() == 0
 
 
 @pytest.mark.usefixtures("savepoint_engine")
 def test_main_exits_with_success_after_finding_an_existing_dummy_user() -> None:
+    """DESIGN.md Local Development: the seed script exits with 0 when it finds that the
+    dummy user already exists.
+    """
     seed.main()
     assert seed.main() == 0
 
@@ -162,6 +177,9 @@ def test_a_failed_seed_leaves_nothing_behind(
     connection: Connection,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """DESIGN.md Architecture: all the implementations used for one unit of work share a
+    single connection, so the work runs in one database transaction.
+    """
     make_provisioning_fail(monkeypatch)
     seed.main()
     assert dummy_user_data(connection)["user"] == set()
@@ -169,5 +187,6 @@ def test_a_failed_seed_leaves_nothing_behind(
 
 @pytest.mark.usefixtures("savepoint_engine")
 def test_a_failed_seed_exits_with_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DESIGN.md Local Development: the seed script exits with 1 when seeding fails."""
     make_provisioning_fail(monkeypatch)
     assert seed.main() == 1

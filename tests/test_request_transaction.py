@@ -76,6 +76,9 @@ def create_route(probe_router: APIRouter) -> None:
 def test_a_created_record_is_committed_before_its_response_starts(
     connection: Connection,
 ) -> None:
+    """DESIGN.md Architecture: a request's database transaction commits when its
+    endpoint returns, before the response starts.
+    """
     events: list[str] = []
     app = create_app(open_connection=recording_opener(connection, events))
     with TestClient(ResponseStartRecorder(app, events)) as client:
@@ -90,6 +93,9 @@ def test_a_created_record_is_committed_before_its_response_starts(
 def test_a_failed_commit_returns_internal_error_problem(
     connection: Connection,
 ) -> None:
+    """DESIGN.md Architecture: a request's database transaction commits before the
+    response starts, so a failed commit gives a 500.
+    """
     app = create_app(open_connection=failing_endpoint_commit_opener(connection))
     with TestClient(app) as client:
         response = client.post("/api/v1/test/create")

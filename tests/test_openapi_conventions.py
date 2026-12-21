@@ -330,12 +330,18 @@ def pattern_of(schema_name: str, member: str) -> str:
 def test_operation_id_follows_the_vocabulary(
     method: str, path: str, operation: dict[str, Any]
 ) -> None:
+    """DESIGN.md OpenAPI: every operation has an explicit camelCase operationId, a verb
+    set by the method and path plus the resource.
+    """
     expected = expected_operation_id(method, path)
     assert expected is not None, "no vocabulary rule; name it by hand"
     assert operation.get("operationId") == expected
 
 
 def test_descriptions_are_written_for_clients() -> None:
+    """DESIGN.md OpenAPI: descriptions are written for clients, without docstring
+    sections such as Args:.
+    """
     with_sections = {
         location: text
         for location, text in descriptions(DOCUMENT)
@@ -350,6 +356,9 @@ def test_descriptions_are_written_for_clients() -> None:
 def test_create_declares_201_with_a_location_header(
     method: str, path: str, operation: dict[str, Any]
 ) -> None:
+    """DESIGN.md Status Codes: 201 for created, with a Location header holding the new
+    record's path.
+    """
     created = operation["responses"].get("201", {}).get("headers", {})
     assert "Location" in created
 
@@ -360,12 +369,16 @@ def test_create_declares_201_with_a_location_header(
 def test_create_location_header_has_an_example_path(
     method: str, path: str, operation: dict[str, Any]
 ) -> None:
+    """DESIGN.md OpenAPI: the Location header on a 201 response has an example of the
+    path it holds.
+    """
     location = operation["responses"]["201"]["headers"]["Location"]
     assert re.fullmatch(f"{re.escape(path)}/{UUID}", location.get("example", ""))
 
 
 @pytest.mark.parametrize(("method", "path", "operation"), operations_of("delete"))
 def test_delete_declares_204(method: str, path: str, operation: dict[str, Any]) -> None:
+    """DESIGN.md Status Codes: 204 for a successful delete."""
     assert "204" in operation["responses"]
 
 
@@ -373,6 +386,9 @@ def test_delete_declares_204(method: str, path: str, operation: dict[str, Any]) 
 def test_path_parameters_are_camel_case(
     method: str, path: str, operation: dict[str, Any]
 ) -> None:
+    """DESIGN.md Conventions: path parameters are camelCase, named as the singular of
+    the resource plus Id.
+    """
     names = [
         parameter["name"]
         for parameter in operation.get("parameters", [])
@@ -390,6 +406,9 @@ def test_path_parameters_are_camel_case(
 def test_operation_declares_its_problem_responses(
     method: str, path: str, operation: dict[str, Any]
 ) -> None:
+    """DESIGN.md OpenAPI: each operation's response for a status references the schema
+    of the problem type it can return with that status.
+    """
     responses = operation["responses"]
     for status in expected_problem_statuses(path, operation):
         content = responses.get(status, {}).get("content", {})
@@ -400,6 +419,9 @@ def test_operation_declares_its_problem_responses(
 def test_problem_response_lists_the_schema_of_each_problem_type(
     method: str, path: str, operation: dict[str, Any], status: str
 ) -> None:
+    """DESIGN.md OpenAPI: a response that can return several problem types lists their
+    schemas in a oneOf with a discriminator on type.
+    """
     response = operation["responses"].get(status)
     documented = documented_problem_types(response) if response else set()
     assert documented == expected_problem_types(method, path, operation, status)
@@ -409,6 +431,9 @@ def test_problem_response_lists_the_schema_of_each_problem_type(
 def test_problem_response_description_names_its_problem_types(
     method: str, path: str, operation: dict[str, Any], status: str
 ) -> None:
+    """DESIGN.md OpenAPI: a 409 or 422 response's description names each problem type
+    the operation can return with that status.
+    """
     description = operation["responses"].get(status, {}).get("description", "")
     expected = expected_problem_types(method, path, operation, status)
     unnamed = {
@@ -420,6 +445,9 @@ def test_problem_response_description_names_its_problem_types(
 
 
 def test_problem_type_without_extension_members_has_one_schema() -> None:
+    """DESIGN.md OpenAPI: every named problem type has a schema in which type is a
+    constant of that problem type.
+    """
     members = set(SCHEMAS["Problem"]["properties"])
     plain_types = [
         schema["properties"]["type"]["const"]
@@ -442,6 +470,9 @@ def test_problem_type_without_extension_members_has_one_schema() -> None:
 def test_problem_schema_requires_errors_when_the_type_always_has_them(
     problem_type: str,
 ) -> None:
+    """DESIGN.md OpenAPI: a problem type's schema requires errors when the Problem types
+    table marks it Always.
+    """
     schemas = schemas_of_problem_type(problem_type)
     assert schemas
     not_required = {
@@ -454,6 +485,9 @@ def test_problem_schema_requires_errors_when_the_type_always_has_them(
 def test_problem_schema_leaves_out_errors_when_the_type_never_has_them(
     problem_type: str,
 ) -> None:
+    """DESIGN.md OpenAPI: a problem type's schema leaves out errors when the Problem
+    types table marks it Never.
+    """
     schemas = schemas_of_problem_type(problem_type)
     assert schemas
     with_errors = {
@@ -463,12 +497,16 @@ def test_problem_schema_leaves_out_errors_when_the_type_never_has_them(
 
 
 def test_plain_problem_schema_has_optional_errors() -> None:
+    """DESIGN.md OpenAPI: the plain problem schema has errors as an optional member."""
     schema = SCHEMAS["Problem"]
     assert "errors" in schema["properties"]
     assert "errors" not in schema["required"]
 
 
 def test_problem_type_description_advises_handling_unknown_types() -> None:
+    """DESIGN.md OpenAPI: each problem schema's type description advises clients to
+    handle an unlisted type as a plain problem.
+    """
     without_advice = {
         name
         for name, schema in PROBLEM_SCHEMAS.items()
@@ -483,6 +521,9 @@ def test_problem_type_description_advises_handling_unknown_types() -> None:
 
 
 def test_titles_read_as_words() -> None:
+    """DESIGN.md OpenAPI: property and parameter titles are their names as words in
+    title case.
+    """
     unreadable = {
         location: title
         for location, name, title in titles()
@@ -497,6 +538,7 @@ def test_titles_read_as_words() -> None:
 
 
 def test_info_has_a_description() -> None:
+    """DESIGN.md OpenAPI: the document's info has a description of what the API does."""
     assert DOCUMENT["info"].get("description", "").strip() != ""
 
 
@@ -509,20 +551,28 @@ def test_info_has_a_description() -> None:
 def test_operation_has_one_tag(
     method: str, path: str, operation: dict[str, Any]
 ) -> None:
+    """DESIGN.md OpenAPI: each operation has one tag."""
     assert len(operation.get("tags", [])) == 1
 
 
 def test_top_level_tags_list_every_operation_tag() -> None:
+    """DESIGN.md OpenAPI: the document's top-level tags list every tag an operation
+    uses.
+    """
     unlisted = OPERATION_TAGS - DECLARED_TAGS
     assert unlisted == set()
 
 
 def test_top_level_tags_list_no_other_tags() -> None:
+    """DESIGN.md OpenAPI: the document's top-level tags list no tags that no operation
+    uses.
+    """
     unused = DECLARED_TAGS - OPERATION_TAGS
     assert unused == set()
 
 
 def test_top_level_tags_have_descriptions() -> None:
+    """DESIGN.md OpenAPI: each top-level tag has a description."""
     undescribed = {
         tag["name"]
         for tag in DOCUMENT.get("tags", [])
@@ -550,6 +600,9 @@ def test_top_level_tags_have_descriptions() -> None:
 def test_name_pattern_doesnt_match_a_name_of_only_whitespace(
     schema_name: str, name: str
 ) -> None:
+    """DESIGN.md OpenAPI: a name's pattern needs at least one character that isn't
+    whitespace.
+    """
     assert re.search(pattern_of(schema_name, "name"), name) is None
 
 
@@ -565,6 +618,7 @@ def test_name_pattern_doesnt_match_a_name_of_only_whitespace(
 def test_name_pattern_doesnt_match_a_name_with_a_nul_character(
     schema_name: str, name: str
 ) -> None:
+    """DESIGN.md OpenAPI: a name's pattern can't hold a NUL character."""
     assert re.search(pattern_of(schema_name, "name"), name) is None
 
 
@@ -580,6 +634,9 @@ def test_name_pattern_doesnt_match_a_name_with_a_nul_character(
 def test_name_pattern_matches_a_name_with_a_character_the_server_doesnt_trim(
     schema_name: str, name: str
 ) -> None:
+    """DESIGN.md OpenAPI: a pattern checks the value left after trimming, so a name
+    needs only one character that isn't whitespace.
+    """
     assert re.search(pattern_of(schema_name, "name"), name) is not None
 
 
@@ -594,6 +651,7 @@ def test_name_pattern_matches_a_name_with_a_character_the_server_doesnt_trim(
 def test_size_value_pattern_doesnt_match_a_value_that_isnt_positive(
     value: str,
 ) -> None:
+    """DESIGN.md OpenAPI: a size value's pattern requires a value above 0."""
     assert re.search(pattern_of("SizeRequest", "value"), value) is None
 
 
@@ -607,6 +665,9 @@ def test_size_value_pattern_doesnt_match_a_value_that_isnt_positive(
 def test_size_value_pattern_doesnt_match_a_value_with_3_decimal_places(
     value: str,
 ) -> None:
+    """DESIGN.md OpenAPI: a size value's pattern checks its limits, at most 2 decimal
+    places.
+    """
     assert re.search(pattern_of("SizeRequest", "value"), value) is None
 
 
@@ -620,6 +681,9 @@ def test_size_value_pattern_doesnt_match_a_value_with_3_decimal_places(
 def test_size_value_pattern_doesnt_match_a_value_with_too_many_digits(
     value: str,
 ) -> None:
+    """DESIGN.md OpenAPI: a size value's pattern checks its limits, at most 12 digits, 2
+    of them decimal places.
+    """
     assert re.search(pattern_of("SizeRequest", "value"), value) is None
 
 
@@ -632,14 +696,21 @@ def test_size_value_pattern_doesnt_match_a_value_with_too_many_digits(
     ],
 )
 def test_size_value_pattern_doesnt_match_a_malformed_value(value: str) -> None:
+    """DESIGN.md OpenAPI: a pattern checks the value left after trimming, such as a size
+    value.
+    """
     assert re.search(pattern_of("SizeRequest", "value"), value) is None
 
 
 def test_size_value_pattern_matches_the_smallest_value() -> None:
+    """DESIGN.md OpenAPI: a size value's pattern requires a value above 0."""
     assert re.search(pattern_of("SizeRequest", "value"), "0.01") is not None
 
 
 def test_size_value_pattern_matches_the_largest_value() -> None:
+    """DESIGN.md OpenAPI: a size value's pattern checks its limits, at most 12 digits, 2
+    of them decimal places.
+    """
     assert re.search(pattern_of("SizeRequest", "value"), "9999999999.99") is not None
 
 
@@ -653,6 +724,9 @@ def test_size_value_pattern_matches_the_largest_value() -> None:
 def test_size_value_pattern_matches_a_value_with_leading_or_trailing_zeros(
     value: str,
 ) -> None:
+    """DESIGN.md OpenAPI: a pattern checks the value that is left, so a size value must
+    be above 0 and within its limits.
+    """
     assert re.search(pattern_of("SizeRequest", "value"), value) is not None
 
 
@@ -666,6 +740,9 @@ def test_size_value_pattern_matches_a_value_with_leading_or_trailing_zeros(
 def test_size_value_pattern_matches_surrounding_whitespace_the_server_trims(
     value: str,
 ) -> None:
+    """DESIGN.md OpenAPI: a pattern allows the surrounding whitespace the server
+    trims.
+    """
     assert re.search(pattern_of("SizeRequest", "value"), value) is not None
 
 
@@ -680,6 +757,9 @@ def test_size_value_pattern_matches_surrounding_whitespace_the_server_trims(
 def test_search_pattern_doesnt_match_text_with_a_nul_character(
     pattern: str, text: str
 ) -> None:
+    """DESIGN.md OpenAPI: a parameter's schema carries the constraints it can express,
+    such as ?q= refusing a NUL character.
+    """
     assert re.search(pattern, text) is None
 
 
@@ -694,4 +774,7 @@ def test_search_pattern_doesnt_match_text_with_a_nul_character(
 def test_search_pattern_matches_text_without_a_nul_character(
     pattern: str, text: str
 ) -> None:
+    """DESIGN.md OpenAPI: a parameter's schema carries the constraints it can express,
+    such as ?q= refusing only a NUL character.
+    """
     assert re.search(pattern, text) is not None

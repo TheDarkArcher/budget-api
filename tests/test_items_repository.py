@@ -151,6 +151,9 @@ def two_litres_of_milk(connection: Connection, milk: UUID) -> UUID:
 def test_create_raises_invalid_reference_for_an_archived_item_category(
     connection: Connection, item_repo: SQLItemRepository, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be created in an archived item
+    category.
+    """
     old = add_item_category(connection, dummy_user, "Old", archived=True)
     with pytest.raises(InvalidReferenceError) as raised:
         item_repo.create(dummy_user, "Milk", old)
@@ -160,6 +163,9 @@ def test_create_raises_invalid_reference_for_an_archived_item_category(
 def test_create_raises_invalid_reference_if_the_item_category_is_archived_concurrently(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be created in an archived item
+    category, enforced in Data access.
+    """
     # The item is created while its item category's archive isn't committed yet,
     # so it must wait and then see the item category as archived, rather than
     # create an active item the archive missed.
@@ -181,6 +187,9 @@ def test_create_raises_invalid_reference_if_the_item_category_is_archived_concur
 def test_an_item_category_archived_while_an_item_is_created_archives_the_item(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archiving cascades down from item categories to
+    items.
+    """
     # The item category is archived while the item's create isn't committed
     # yet, so the archive must wait and then archive the item with the item
     # category, rather than miss it and leave it active.
@@ -213,6 +222,9 @@ def test_update_raises_invalid_reference_for_an_archived_item_category(
     milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be moved to an archived item
+    category.
+    """
     old = add_item_category(connection, dummy_user, "Old", archived=True)
     with pytest.raises(InvalidReferenceError) as raised:
         item_repo.update(dummy_user, milk, "Milk", old)
@@ -222,6 +234,9 @@ def test_update_raises_invalid_reference_for_an_archived_item_category(
 def test_update_raises_invalid_reference_if_the_item_category_is_archived_concurrently(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be moved to an archived item
+    category, enforced in Data access.
+    """
     # The item is moved while its new item category's archive isn't committed
     # yet, so it must wait and then see the item category as archived, rather
     # than move an active item into it.
@@ -245,6 +260,9 @@ def test_update_raises_invalid_reference_if_the_item_category_is_archived_concur
 def test_an_item_category_archived_while_an_item_is_moved_to_it_archives_the_item(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archiving cascades down from item categories to
+    items.
+    """
     # The item category is archived while the item's move to it isn't committed
     # yet, so the archive must wait and then archive the item with the item
     # category, rather than miss it and leave it active.
@@ -279,6 +297,9 @@ def test_set_sizes_deletes_a_removed_size_no_transaction_line_uses(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: removing a size deletes it if no transaction
+    line uses it.
+    """
     add_size(connection, milk, "500", "mL")
     item_repo.set_sizes(dummy_user, milk, [TWO_LITRES])
     assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
@@ -292,6 +313,9 @@ def test_set_sizes_archives_a_removed_size_a_transaction_line_uses(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: removing a size archives it if a transaction
+    line uses it.
+    """
     half_litre = add_size(connection, milk, "500", "mL")
     use_size(connection, dummy_user, drinks, half_litre)
     item_repo.set_sizes(dummy_user, milk, [TWO_LITRES])
@@ -304,6 +328,9 @@ def test_set_sizes_archives_a_removed_size_a_transaction_line_uses(
 def test_set_sizes_archives_a_removed_size_a_concurrent_transaction_line_uses(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: removing a size archives it if a transaction
+    line uses it.
+    """
     # The sizes are set while the line isn't committed yet, so removing its size
     # must wait and then see the line, rather than try to delete the size.
     # The executor comes first so that, on a failure, the connections close
@@ -333,6 +360,9 @@ def test_set_sizes_replaces_a_size_with_one_of_a_different_value(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: changing a size removes it and adds the new
+    one.
+    """
     item_repo.set_sizes(dummy_user, milk, [Size(Decimal(3), SizeUnit.L)])
     (three_litres,) = item_repo.current_sizes(dummy_user, milk)
     assert three_litres == ItemSize(three_litres.id, Decimal(3), SizeUnit.L, None)
@@ -347,6 +377,9 @@ def test_set_sizes_unarchives_an_archived_size_it_adds_back(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: adding a size that matches an archived one
+    unarchives it.
+    """
     half_litre = add_size(connection, milk, "500", "mL", archived=True)
     item_repo.set_sizes(dummy_user, milk, [TWO_LITRES, HALF_LITRE])
     assert item_size_rows(connection, milk) == {
@@ -363,6 +396,9 @@ def test_set_sizes_leaves_an_archived_size_not_given_with_its_archive_time(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an archived record keeps the time it was
+    archived.
+    """
     half_litre = add_size(connection, milk, "500", "mL")
     use_size(connection, dummy_user, drinks, half_litre)
     archive_size(connection, half_litre)
@@ -380,6 +416,9 @@ def test_set_sizes_keeps_a_size_whose_value_is_the_same_number(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Items: a size is identified by its value and unit, with values compared
+    as numbers.
+    """
     item_repo.set_sizes(dummy_user, milk, [Size(Decimal("2.00"), SizeUnit.L)])
     assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
 
@@ -387,6 +426,7 @@ def test_set_sizes_keeps_a_size_whose_value_is_the_same_number(
 def test_set_sizes_leaves_another_users_item_unchanged(
     connection: Connection, item_repo: SQLItemRepository, alice: World, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     item_repo.set_sizes(dummy_user, alice.item, [Size(Decimal(1), SizeUnit.KG)])
     stored_sizes = rows(
         connection,
@@ -408,6 +448,9 @@ def test_set_sizes_leaves_another_users_item_unchanged(
 def test_set_tags_deletes_the_links_to_tags_it_removes(
     connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Decisions: an edit to an item deletes the tag links it removes, rather
+    than archiving them.
+    """
     basics = add_tag(connection, dummy_user, "Basics")
     dairy = add_tag(connection, dummy_user, "Dairy")
     tag_item(connection, milk, basics)
@@ -419,6 +462,7 @@ def test_set_tags_deletes_the_links_to_tags_it_removes(
 def test_set_tags_leaves_another_users_item_unchanged(
     connection: Connection, item_repo: SQLItemRepository, alice: World, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     # Alice's own tag, so only the item's owner stands in the way.
     basics = add_tag(connection, alice.user, "Basics")
     item_repo.set_tags(dummy_user, alice.item, [basics])
@@ -433,6 +477,9 @@ def test_set_tags_leaves_another_users_item_unchanged(
 def test_current_sizes_are_ordered_by_unit_then_value(
     connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Items: an item's sizes are listed by unit, in the fixed list's order,
+    then by value.
+    """
     ten_litres = add_size(connection, milk, "10", "L")
     two_litres = add_size(connection, milk, "2", "L")
     half_litre = add_size(connection, milk, "500", "mL")
@@ -453,6 +500,9 @@ def test_current_sizes_are_ordered_by_unit_then_value(
 def test_list_sizes_are_ordered_by_unit_then_value(
     connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Items: an item's sizes are listed by unit, in the fixed list's order,
+    then by value.
+    """
     ten_litres = add_size(connection, milk, "10", "L", archived=True)
     two_litres = add_size(connection, milk, "2", "L")
     half_litre = add_size(connection, milk, "500", "mL", archived=True)
@@ -473,6 +523,9 @@ def test_list_sizes_are_ordered_by_unit_then_value(
 def test_linked_tags_are_ordered_by_name_ignoring_case(
     connection: Connection, item_repo: SQLItemRepository, milk: UUID, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: nested lists, such as an item's tags, are ordered
+    case-insensitively by name, then id.
+    """
     dairy = add_tag(connection, dummy_user, "dairy")
     basics = add_tag(connection, dummy_user, "Basics")
     tag_item(connection, milk, dairy)
@@ -491,6 +544,9 @@ def test_linked_tags_are_ordered_by_name_ignoring_case(
 def test_list_sorted_by_item_category_orders_by_category_then_item_name_ignoring_case(
     connection: Connection, item_repo: SQLItemRepository, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: ?sort=itemCategory orders case-insensitively by item
+    category name, then item name.
+    """
     page, expected_rows = listed_by_item_category(
         connection, item_repo, dummy_user, SortOrder.ASC
     )
@@ -502,6 +558,7 @@ def test_list_sorted_by_item_category_orders_by_category_then_item_name_ignoring
 def test_list_sorted_by_item_category_in_descending_order_reverses_both_keys(
     connection: Connection, item_repo: SQLItemRepository, dummy_user: UUID
 ) -> None:
+    """DESIGN.md Lookup Resources: lists take ?order=asc|desc."""
     page, expected_rows = listed_by_item_category(
         connection, item_repo, dummy_user, SortOrder.DESC
     )
@@ -522,6 +579,9 @@ def test_archive_sizes_archives_the_active_sizes_at_the_time_given(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: records archived by a cascade get the same
+    archive time as the record that started it.
+    """
     half_litre = add_size(connection, milk, "500", "mL")
     archive_size(connection, half_litre, EARLIER)
     archive_item(connection, milk)
@@ -538,6 +598,7 @@ def test_archive_sizes_leaves_another_users_item_unchanged(
     alice: World,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     item_repo.archive_sizes(dummy_user, alice.item, ARCHIVED_AT)
     assert item_size_rows(connection, alice.item) == {(alice.item_size, None)}
 
@@ -549,6 +610,9 @@ def test_unarchive_sizes_restores_only_the_sizes_archived_at_the_time_given(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: unarchiving restores what was archived with
+    it.
+    """
     half_litre = add_size(connection, milk, "500", "mL")
     archive_size(connection, half_litre, EARLIER)
     archive_size(connection, two_litres_of_milk)
@@ -567,6 +631,7 @@ def test_unarchive_sizes_leaves_another_users_item_unchanged(
     alice: World,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     archive_size(connection, alice.item_size)
     archive_item(connection, alice.item)
     item_repo.unarchive_sizes(dummy_user, alice.item, ARCHIVED_AT)
@@ -581,6 +646,9 @@ def test_unarchive_leaves_an_item_archived_while_its_item_category_is_archived(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be unarchived while its item
+    category is archived.
+    """
     archive_size(connection, two_litres_of_milk)
     archive_item(connection, milk)
     archive_item_category(connection, drinks)
@@ -596,6 +664,9 @@ def test_unarchive_returns_none_for_an_item_whose_item_category_is_archived(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be unarchived while its item
+    category is archived.
+    """
     archive_size(connection, two_litres_of_milk)
     archive_item(connection, milk)
     archive_item_category(connection, drinks)
@@ -605,6 +676,9 @@ def test_unarchive_returns_none_for_an_item_whose_item_category_is_archived(
 def test_unarchive_leaves_an_item_archived_if_its_category_is_archived_concurrently(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be unarchived while its item
+    category is archived, enforced in Data access.
+    """
     # The item is unarchived while its item category's archive isn't committed
     # yet, so it must wait and then see the item category as archived, rather
     # than unarchive the item into it.
@@ -629,6 +703,9 @@ def test_unarchive_leaves_an_item_archived_if_its_category_is_archived_concurren
 def test_an_item_category_archived_while_an_item_is_unarchived_archives_the_item(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archiving cascades down from item categories to
+    items to item sizes.
+    """
     # The item category is archived while the item's unarchive isn't committed
     # yet, so the archive must wait and then archive the item and its sizes
     # with the item category, rather than miss the restored sizes.
@@ -665,6 +742,9 @@ def test_an_item_category_archived_while_an_item_is_unarchived_archives_the_item
 def test_archive_keeps_its_archive_time_if_its_item_category_is_archived_concurrently(
     engine: Engine, carol: World
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an archived record keeps the time it was
+    archived.
+    """
     # The item category is archived while the item's archive isn't committed
     # yet, so the item category's archive must wait for it, rather than both
     # holding locks the other is waiting for.
@@ -705,6 +785,9 @@ def test_archive_in_category_archives_the_active_items_and_sizes_at_the_time_giv
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archiving cascades from item categories to
+    items to item sizes, with the same archive time.
+    """
     item_repo.archive_in_category(dummy_user, drinks, ARCHIVED_AT)
     assert table_archive_time(ITEMS, connection, milk) == ARCHIVED_AT
     assert item_size_rows(connection, milk) == {(two_litres_of_milk, ARCHIVED_AT)}
@@ -718,6 +801,9 @@ def test_archive_in_category_leaves_archived_items_and_sizes_with_their_archive_
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: an archived record keeps the time it was
+    archived.
+    """
     half_litre = add_size(connection, milk, "500", "mL")
     archive_size(connection, half_litre, EARLIER)
     juice = add_item(connection, dummy_user, drinks, "Juice")
@@ -742,6 +828,9 @@ def test_archive_in_category_leaves_other_categories_items_active(
     snacks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: archiving cascades down from an item category
+    to its own items.
+    """
     item_repo.archive_in_category(dummy_user, snacks, ARCHIVED_AT)
     assert table_archive_time(ITEMS, connection, milk) is None
     assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
@@ -753,6 +842,7 @@ def test_archive_in_category_leaves_another_users_items_unchanged(
     alice: World,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     item_repo.archive_in_category(dummy_user, alice.item_category, ARCHIVED_AT)
     assert table_archive_time(ITEMS, connection, alice.item) is None
     assert item_size_rows(connection, alice.item) == {(alice.item_size, None)}
@@ -766,6 +856,9 @@ def test_unarchive_in_category_restores_the_items_and_sizes_archived_at_the_time
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: unarchiving restores what was archived with
+    it.
+    """
     archive_size(connection, two_litres_of_milk)
     archive_item(connection, milk)
     item_repo.unarchive_in_category(dummy_user, drinks, ARCHIVED_AT)
@@ -781,6 +874,9 @@ def test_unarchive_in_category_leaves_items_and_sizes_archived_at_another_time(
     two_litres_of_milk: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: unarchiving restores only what was archived
+    with it.
+    """
     half_litre = add_size(connection, milk, "500", "mL")
     archive_size(connection, half_litre, EARLIER)
     juice = add_item(connection, dummy_user, drinks, "Juice")
@@ -807,6 +903,9 @@ def test_unarchive_in_category_leaves_other_categories_items_archived(
     snacks: UUID,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Archiving and Deleting: unarchiving restores what was archived with the
+    item category itself.
+    """
     archive_size(connection, two_litres_of_milk)
     archive_item(connection, milk)
     item_repo.unarchive_in_category(dummy_user, snacks, ARCHIVED_AT)
@@ -820,6 +919,7 @@ def test_unarchive_in_category_leaves_another_users_items_unchanged(
     alice: World,
     dummy_user: UUID,
 ) -> None:
+    """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     archive_size(connection, alice.item_size)
     archive_item(connection, alice.item)
     item_repo.unarchive_in_category(dummy_user, alice.item_category, ARCHIVED_AT)

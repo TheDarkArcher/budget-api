@@ -141,6 +141,7 @@ def probe_client(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_name_is_trimmed(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: names are trimmed of surrounding whitespace."""
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "name": "  Corner Store \t"}
     )
@@ -159,6 +160,7 @@ def test_name_is_trimmed(probe_client: TestClient) -> None:
 def test_name_within_its_length_is_accepted(
     probe_client: TestClient, sent: str, expected: str
 ) -> None:
+    """DESIGN.md Conventions: names are 1 to 100 characters long after trimming."""
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "name": sent}
     )
@@ -178,6 +180,7 @@ def test_name_within_its_length_is_accepted(
 def test_name_outside_its_length_after_trimming_returns_validation_problem(
     probe_client: TestClient, sent: str
 ) -> None:
+    """DESIGN.md Conventions: names are 1 to 100 characters long after trimming."""
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "name": sent}
     )
@@ -191,6 +194,7 @@ def test_name_outside_its_length_after_trimming_returns_validation_problem(
 def test_name_with_a_nul_character_returns_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: names can't contain a NUL character."""
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "name": "Corner\x00Store"}
     )
@@ -219,6 +223,7 @@ def test_name_with_a_nul_character_returns_validation_problem(
     ],
 )
 def test_notes_are_trimmed(probe_client: TestClient, sent: str, expected: str) -> None:
+    """DESIGN.md Conventions: notes are trimmed of surrounding whitespace."""
     response = probe_client.post("/api/v1/test/notes", json={"notes": sent})
     assert response.status_code == 200
     assert response.json() == {"notes": expected}
@@ -235,6 +240,7 @@ def test_notes_are_trimmed(probe_client: TestClient, sent: str, expected: str) -
 def test_notes_empty_after_trimming_are_null(
     probe_client: TestClient, notes: str
 ) -> None:
+    """DESIGN.md Conventions: a note that is empty after trimming is saved as null."""
     response = probe_client.post("/api/v1/test/notes", json={"notes": notes})
     assert response.status_code == 200
     assert response.json() == {"notes": None}
@@ -251,6 +257,7 @@ def test_notes_empty_after_trimming_are_null(
 def test_notes_within_their_length_are_accepted(
     probe_client: TestClient, sent: str, expected: str
 ) -> None:
+    """DESIGN.md Conventions: notes are at most 1000 characters long."""
     response = probe_client.post("/api/v1/test/notes", json={"notes": sent})
     assert response.status_code == 200
     assert response.json() == {"notes": expected}
@@ -258,6 +265,7 @@ def test_notes_within_their_length_are_accepted(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_notes_too_long_returns_validation_problem(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: notes are at most 1000 characters long."""
     response = probe_client.post("/api/v1/test/notes", json={"notes": "x" * 1001})
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -269,6 +277,7 @@ def test_notes_too_long_returns_validation_problem(probe_client: TestClient) -> 
 def test_notes_with_a_nul_character_returns_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: notes can't contain a NUL character."""
     response = probe_client.post(
         "/api/v1/test/notes", json={"notes": "loose\x00change"}
     )
@@ -285,6 +294,9 @@ def test_notes_with_a_nul_character_returns_validation_problem(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_decimal_string_is_trimmed(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: a request's decimal string is trimmed of surrounding
+    whitespace.
+    """
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "value": " \t12.5 "}
     )
@@ -306,6 +318,9 @@ def test_decimal_string_is_trimmed(probe_client: TestClient) -> None:
 def test_decimal_string_is_returned_without_trailing_zeros(
     probe_client: TestClient, sent: str, expected: str
 ) -> None:
+    """DESIGN.md Conventions: responses drop trailing zeros from decimal numbers other
+    than money.
+    """
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "value": sent}
     )
@@ -317,6 +332,7 @@ def test_decimal_string_is_returned_without_trailing_zeros(
 def test_decimal_string_is_returned_without_leading_zeros(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: responses drop leading zeros from every decimal number."""
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "value": "007"}
     )
@@ -328,6 +344,9 @@ def test_decimal_string_is_returned_without_leading_zeros(
 def test_stored_decimal_is_returned_as_a_string_without_trailing_zeros(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: responses drop trailing zeros from all other decimal
+    numbers, such as "500".
+    """
     response = probe_client.get("/api/v1/test/fields")
     assert response.status_code == 200
     assert response.json() == {**VALID_BODY, "value": "500"}
@@ -357,6 +376,9 @@ def test_stored_decimal_is_returned_as_a_string_without_trailing_zeros(
 def test_decimal_that_is_not_a_plain_decimal_string_returns_validation_problem(
     probe_client: TestClient, sent: Any
 ) -> None:
+    """DESIGN.md Conventions: a decimal is a JSON string holding only digits and an
+    optional decimal point with a digit on each side.
+    """
     response = probe_client.post(
         "/api/v1/test/fields", json={**VALID_BODY, "value": sent}
     )
@@ -385,6 +407,7 @@ def test_decimal_that_is_not_a_plain_decimal_string_returns_validation_problem(
 def test_money_is_returned_with_two_decimal_places(
     probe_client: TestClient, stored: str, expected: str
 ) -> None:
+    """DESIGN.md Conventions: responses always format money with 2 decimal places."""
     response = probe_client.get("/api/v1/test/money", params={"value": stored})
     assert response.status_code == 200
     assert response.json() == {"amount": expected}
@@ -407,6 +430,9 @@ def test_money_is_returned_with_two_decimal_places(
 def test_quantity_is_returned_without_trailing_zeros(
     probe_client: TestClient, sent: str, expected: str
 ) -> None:
+    """DESIGN.md Conventions: responses drop trailing zeros from decimal numbers other
+    than money, such as quantities.
+    """
     response = probe_client.post(
         "/api/v1/test/transaction-lines",
         json={**VALID_TRANSACTION_LINE, "quantity": sent},
@@ -417,12 +443,16 @@ def test_quantity_is_returned_without_trailing_zeros(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_quantity_with_3_decimal_places_is_accepted(probe_client: TestClient) -> None:
+    """DESIGN.md Line Items: quantity has at most 3 decimal places."""
     body = accepted_line_body(probe_client, "quantity", "0.001")
     assert body == {**VALID_TRANSACTION_LINE, "quantity": "0.001"}
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_quantity_with_12_digits_is_accepted(probe_client: TestClient) -> None:
+    """DESIGN.md Line Items: quantity has at most 12 digits, 3 of them decimal
+    places.
+    """
     body = accepted_line_body(probe_client, "quantity", "999999999.999")
     assert body == {**VALID_TRANSACTION_LINE, "quantity": "999999999.999"}
 
@@ -438,6 +468,7 @@ def test_quantity_with_12_digits_is_accepted(probe_client: TestClient) -> None:
 def test_quantity_that_isnt_positive_returns_validation_problem(
     probe_client: TestClient, sent: str
 ) -> None:
+    """DESIGN.md Line Items: quantity is always positive."""
     problem_body = refused_line_problem(probe_client, "quantity", sent)
     assert problem_body == expected_body_validation_problem("/quantity")
 
@@ -453,6 +484,7 @@ def test_quantity_that_isnt_positive_returns_validation_problem(
 def test_quantity_with_more_than_3_decimal_places_returns_validation_problem(
     probe_client: TestClient, sent: str
 ) -> None:
+    """DESIGN.md Line Items: quantity has at most 3 decimal places."""
     problem_body = refused_line_problem(probe_client, "quantity", sent)
     assert problem_body == expected_body_validation_problem("/quantity")
 
@@ -461,6 +493,9 @@ def test_quantity_with_more_than_3_decimal_places_returns_validation_problem(
 def test_quantity_with_more_than_12_digits_returns_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Line Items: quantity has at most 12 digits, 3 of them decimal
+    places.
+    """
     problem_body = refused_line_problem(probe_client, "quantity", "1000000000")
     assert problem_body == expected_body_validation_problem("/quantity")
 
@@ -482,6 +517,9 @@ def test_quantity_with_more_than_12_digits_returns_validation_problem(
 def test_line_total_is_returned_with_two_decimal_places(
     probe_client: TestClient, sent: str, expected: str
 ) -> None:
+    """DESIGN.md Conventions: responses always format money, such as a line total, with
+    2 decimal places.
+    """
     response = probe_client.post(
         "/api/v1/test/transaction-lines",
         json={**VALID_TRANSACTION_LINE, "lineTotal": sent},
@@ -492,12 +530,18 @@ def test_line_total_is_returned_with_two_decimal_places(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_line_total_of_zero_is_accepted(probe_client: TestClient) -> None:
+    """DESIGN.md Line Items: a line total is zero or more, so a free item can be
+    recorded.
+    """
     body = accepted_line_body(probe_client, "lineTotal", "0.00")
     assert body == {**VALID_TRANSACTION_LINE, "lineTotal": "0.00"}
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_line_total_with_12_digits_is_accepted(probe_client: TestClient) -> None:
+    """DESIGN.md Line Items: a line total has at most 12 digits, 2 of them decimal
+    places.
+    """
     body = accepted_line_body(probe_client, "lineTotal", "9999999999.99")
     assert body == {**VALID_TRANSACTION_LINE, "lineTotal": "9999999999.99"}
 
@@ -513,6 +557,7 @@ def test_line_total_with_12_digits_is_accepted(probe_client: TestClient) -> None
 def test_line_total_with_more_than_2_decimal_places_returns_validation_problem(
     probe_client: TestClient, sent: str
 ) -> None:
+    """DESIGN.md Line Items: a line total has at most 2 decimal places."""
     problem_body = refused_line_problem(probe_client, "lineTotal", sent)
     assert problem_body == expected_body_validation_problem("/lineTotal")
 
@@ -521,6 +566,9 @@ def test_line_total_with_more_than_2_decimal_places_returns_validation_problem(
 def test_line_total_with_more_than_12_digits_returns_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Line Items: a line total has at most 12 digits, 2 of them decimal
+    places.
+    """
     problem_body = refused_line_problem(probe_client, "lineTotal", "10000000000")
     assert problem_body == expected_body_validation_problem("/lineTotal")
 
@@ -532,6 +580,9 @@ def test_line_total_with_more_than_12_digits_returns_validation_problem(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_reference_carries_id_name_and_archive_time(probe_client: TestClient) -> None:
+    """DESIGN.md Lookup Resources: related records are nested as references, objects
+    with id, name and archivedAt.
+    """
     response = probe_client.get("/api/v1/test/references")
     assert response.status_code == 200
     assert response.json() == [

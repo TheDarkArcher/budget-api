@@ -66,6 +66,9 @@ def probe_client(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_body_with_only_declared_fields_is_accepted(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: a body with a field the endpoint doesn't declare is
+    refused.
+    """
     body = {"name": "Milk", "sizes": [{"value": "2"}]}
     response = probe_client.post("/api/v1/test/bodies", json=body)
     assert response.status_code == 200
@@ -76,6 +79,9 @@ def test_body_with_only_declared_fields_is_accepted(probe_client: TestClient) ->
 def test_undeclared_field_returns_body_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: a body with a field the endpoint doesn't declare is
+    refused, with an errors entry pointing at the field.
+    """
     body = {"name": "Milk", "archivedAt": None}
     response = probe_client.post("/api/v1/test/bodies", json=body)
     problem_body = assert_problem(response, 422)
@@ -88,6 +94,9 @@ def test_undeclared_field_returns_body_validation_problem(
 def test_undeclared_field_in_a_nested_object_returns_body_validation_problem(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: a body with a field the endpoint doesn't declare, in an
+    object nested in it, is refused.
+    """
     body = {"name": "Milk", "sizes": [{"value": "2"}, {"value": "1", "id": "x"}]}
     response = probe_client.post("/api/v1/test/bodies", json=body)
     problem_body = assert_problem(response, 422)
@@ -100,6 +109,9 @@ def test_undeclared_field_in_a_nested_object_returns_body_validation_problem(
 def test_each_undeclared_field_has_its_own_errors_entry(
     probe_client: TestClient,
 ) -> None:
+    """DESIGN.md Conventions: a body with undeclared fields is refused, with an errors
+    entry pointing at each such field.
+    """
     body = {"name": "Milk", "id": "x", "archivedAt": None}
     response = probe_client.post("/api/v1/test/bodies", json=body)
     problem_body = assert_problem(response, 422)
@@ -115,6 +127,9 @@ def test_each_undeclared_field_has_its_own_errors_entry(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_undeclared_query_parameter_is_ignored(probe_client: TestClient) -> None:
+    """DESIGN.md Conventions: a query parameter the endpoint doesn't declare is
+    ignored.
+    """
     response = probe_client.get(
         "/api/v1/test/parameters", params={"q": "milk", "serach": "milk"}
     )
