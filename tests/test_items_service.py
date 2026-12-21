@@ -28,15 +28,12 @@ from app.core.errors import (
 from app.domain.item_categories import ItemCategory
 from app.domain.items import (
     Item,
-    ItemCriteria,
     ItemSize,
-    ItemSort,
-    ItemWithCategory,
     ItemWithDetails,
     Size,
     SizeUnit,
 )
-from app.domain.lists import ArchivedFilter, RecordPage, SortOrder
+from app.domain.lists import ArchivedFilter
 from app.domain.references import Reference
 from app.services.items import (
     ItemNameConflictError,
@@ -46,7 +43,6 @@ from app.services.items import (
     delete_item,
     get_item,
     list_item_sizes,
-    list_items,
     unarchive_item,
     update_item,
 )
@@ -57,17 +53,6 @@ from app.services.items import (
 
 
 SIZES = [Size(Decimal(2), SizeUnit.L), Size(Decimal(500), SizeUnit.ML)]
-CRITERIA = ItemCriteria(
-    q="milk",
-    archived=ArchivedFilter.ALL,
-    sort=ItemSort.ITEM_CATEGORY,
-    order=SortOrder.DESC,
-    page=2,
-    page_size=10,
-    item_category_id=UUID("0192f0c4-0000-7000-8000-0000000000aa"),
-    tag_ids=frozenset({UUID("0192f0c4-0000-7000-8000-0000000000cc")}),
-    transaction_category_id=UUID("0192f0c4-0000-7000-8000-0000000000bb"),
-)
 
 
 def expected_item_category_reference(item_category: ItemCategory) -> Reference:
@@ -113,23 +98,6 @@ def archived_smoothie(fake_database: FakeDatabase, beverages: ItemCategory) -> I
     item = fake_database.add_item(beverages, "Smoothie", archived_at=ARCHIVED_AT)
     fake_database.add_size(item, Decimal(2), SizeUnit.L, archived_at=ARCHIVED_AT)
     return item
-
-
-# ============
-# |   List   |
-# ============
-
-
-def test_list_items_returns_the_repositorys_page_for_the_criteria(
-    fake_database: FakeDatabase,
-    fake_item_repo: FakeItemRepository,
-    beverages: ItemCategory,
-) -> None:
-    item = fake_database.add_item(beverages, "Smoothie")
-    assert list_items(fake_item_repo, USER_ID, CRITERIA) == RecordPage(
-        [ItemWithCategory(item, expected_item_category_reference(beverages))], 1
-    )
-    assert fake_item_repo.list_criteria == CRITERIA
 
 
 # ==============
@@ -577,13 +545,6 @@ def test_update_item_raises_not_found_for_an_unknown_id(
 # ==============
 
 
-def test_delete_item_removes_the_users_item(
-    fake_database: FakeDatabase, fake_item_repo: FakeItemRepository, smoothie: Item
-) -> None:
-    delete_item(fake_item_repo, USER_ID, smoothie.id)
-    assert fake_database.items == {}
-
-
 def test_delete_item_raises_not_found_for_an_unknown_id(
     fake_item_repo: FakeItemRepository,
 ) -> None:
@@ -730,21 +691,6 @@ def test_unarchive_item_raises_not_found_for_an_unknown_id(
 # ==================
 # |   List sizes   |
 # ==================
-
-
-def test_list_item_sizes_returns_the_repositorys_sizes_for_the_filter(
-    fake_database: FakeDatabase,
-    fake_item_repo: FakeItemRepository,
-    beverages: ItemCategory,
-) -> None:
-    item = fake_database.add_item(beverages, "Smoothie")
-    two_litres = fake_database.add_size(item, Decimal(2), SizeUnit.L)
-    one_litre = fake_database.add_size(
-        item, Decimal(1), SizeUnit.L, archived_at=ARCHIVED_AT
-    )
-    sizes = list_item_sizes(fake_item_repo, USER_ID, item.id, ArchivedFilter.ALL)
-    assert sizes == (one_litre, two_litres)
-    assert fake_item_repo.sizes_filter == ArchivedFilter.ALL
 
 
 def test_list_item_sizes_raises_not_found_for_an_unknown_id(

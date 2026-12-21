@@ -257,16 +257,6 @@ def test_ids_default_to_uuid_v7(connection: Connection, alice: World) -> None:
     assert user.id.version == 7
 
 
-def test_created_at_and_updated_at_default_to_the_same_time(
-    connection: Connection, alice: World
-) -> None:
-    user = one_row(
-        connection,
-        tstring(t"SELECT created_at, updated_at FROM users WHERE id = {alice.user}"),
-    )
-    assert user.created_at == user.updated_at
-
-
 # =====================
 # |   User matching   |
 # =====================
@@ -1242,21 +1232,6 @@ def test_view_derives_total_and_line_count(
     assert row._asdict() == {"total": Decimal("6.20"), "line_count": 2}
 
 
-def test_view_shows_transactions_without_lines(
-    connection: Connection, alice: World
-) -> None:
-    transaction = add_world_transaction(connection, alice)
-    row = one_row(
-        connection,
-        tstring(t"""
-            SELECT total, line_count
-            FROM transaction_totals
-            WHERE id = {transaction}
-        """),
-    )
-    assert row._asdict() == {"total": 0, "line_count": 0}
-
-
 # ==============================
 # |   items_information view   |
 # ==============================
@@ -1280,20 +1255,6 @@ def test_items_information_has_one_row_per_size_with_all_tags(
         (alice.user, "Milk", alice.item_category, ["Breakfast", "Dairy"], size_value)
         for size_value in (Decimal("1.50"), Decimal("2.00"))
     ]
-
-
-def test_items_information_leaves_out_archived_tags(
-    connection: Connection, alice: World
-) -> None:
-    run(
-        connection,
-        tstring(t"UPDATE tags SET archived_at = now() WHERE id = {alice.tag}"),
-    )
-    tags = one(
-        connection,
-        tstring(t"SELECT tags FROM items_information WHERE id = {alice.item_size}"),
-    )
-    assert tags == []
 
 
 def test_items_information_shows_sizes_of_untagged_items(

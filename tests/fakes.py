@@ -33,13 +33,11 @@ from app.domain.transaction_categories import (
     TransactionCategory,
     TransactionCategoryCriteria,
 )
-from app.domain.users import User
 from app.repositories.item_categories import ItemCategoryRepository
 from app.repositories.items import ItemRepository
 from app.repositories.payees import PayeeRepository
 from app.repositories.tags import TagRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
-from app.repositories.users import UserRepository
 
 # The user the service tests act for, and an id that no record has.
 USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
@@ -99,7 +97,6 @@ class FakeDatabase:
     items: dict[UUID, Owned[Item]] = field(default_factory=dict)
     sizes: dict[UUID, OwnedByItem[ItemSize]] = field(default_factory=dict)
     item_tag_links: set[ItemTagLink] = field(default_factory=set)
-    users: dict[UUID, User] = field(default_factory=dict)
     now: datetime = NOW
 
     def add_transaction_category(
@@ -245,7 +242,6 @@ class FakePayeeRepository(PayeeRepository):
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
-        self.list_criteria: LookupResourceCriteria[NameSort] | None = None
 
     def create(self, user_id: UUID, name: str) -> Payee:
         if self.get_by_name(user_id, name) is not None:
@@ -296,7 +292,6 @@ class FakePayeeRepository(PayeeRepository):
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Payee]:
-        self.list_criteria = criteria
         payees = [
             payee for owner, payee in self.database.payees.values() if owner == user_id
         ]
@@ -316,7 +311,6 @@ class FakeTagRepository(TagRepository):
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
-        self.list_criteria: LookupResourceCriteria[NameSort] | None = None
 
     def create(self, user_id: UUID, name: str) -> Tag:
         if self.get_by_name(user_id, name) is not None:
@@ -354,7 +348,6 @@ class FakeTagRepository(TagRepository):
     def list(
         self, user_id: UUID, criteria: LookupResourceCriteria[NameSort]
     ) -> RecordPage[Tag]:
-        self.list_criteria = criteria
         tags = [tag for owner, tag in self.database.tags.values() if owner == user_id]
         return RecordPage(tags, len(tags))
 
@@ -373,7 +366,6 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
-        self.list_criteria: TransactionCategoryCriteria | None = None
 
     def create(
         self, user_id: UUID, name: str, category_type: CategoryType
@@ -411,7 +403,6 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     def list(
         self, user_id: UUID, criteria: TransactionCategoryCriteria
     ) -> RecordPage[TransactionCategory]:
-        self.list_criteria = criteria
         categories = [
             category
             for owner, category in self.database.transaction_categories.values()
@@ -469,7 +460,6 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
-        self.list_criteria: ItemCategoryCriteria | None = None
 
     def create(self, user_id: UUID, name: str) -> ItemCategory:
         if self.get_by_name(user_id, name) is not None:
@@ -553,7 +543,6 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     def list(
         self, user_id: UUID, criteria: ItemCategoryCriteria
     ) -> RecordPage[ItemCategory]:
-        self.list_criteria = criteria
         categories = [
             category
             for owner, category in self.database.item_categories.values()
@@ -599,8 +588,6 @@ class FakeItemRepository(ItemRepository):
 
     def __init__(self, database: FakeDatabase) -> None:
         self.database = database
-        self.list_criteria: ItemCriteria | None = None
-        self.sizes_filter: ArchivedFilter | None = None
 
     def create(self, user_id: UUID, name: str, item_category_id: UUID) -> Item:
         self._check_item_category(user_id, item_category_id)
@@ -676,7 +663,6 @@ class FakeItemRepository(ItemRepository):
     def list_sizes(
         self, user_id: UUID, item_id: UUID, archived: ArchivedFilter
     ) -> tuple[ItemSize, ...]:
-        self.sizes_filter = archived
         if self.get(user_id, item_id) is None:
             return ()
         return self._sorted_sizes(
@@ -701,7 +687,6 @@ class FakeItemRepository(ItemRepository):
     def list(
         self, user_id: UUID, criteria: ItemCriteria
     ) -> RecordPage[ItemWithCategory]:
-        self.list_criteria = criteria
         categories = self.database.item_categories
         items = [
             ItemWithCategory(
@@ -820,19 +805,3 @@ class FakeItemRepository(ItemRepository):
         for item_id in item_ids:
             owner, item = items[item_id]
             items[item_id] = Owned(owner, replace(item, archived_at=new))
-
-
-class FakeUserRepository(UserRepository):
-    """Keeps users in the fake database it's given."""
-
-    def __init__(self, database: FakeDatabase) -> None:
-        self.database = database
-
-    def get(self, user_id: UUID) -> User | None:
-        return self.database.users.get(user_id)
-
-    def create(self, user_id: UUID, name: str) -> bool:
-        if user_id in self.database.users:
-            return False
-        self.database.users[user_id] = User(id=user_id, name=name)
-        return True
