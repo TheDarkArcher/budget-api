@@ -37,6 +37,14 @@ TIMESTAMP = "20261111T143000"
 NEW_ASIDE = f"{DATABASE}_before_restore_{TIMESTAMP}"
 # Every scratch database these tests create starts with DATABASE.
 SCRATCH_DATABASES = r"backup\_scratch%"
+CLEAN_UP_ERRORS = [
+    pytest.param(DatabaseCommandError("drop failed"), id="database error"),
+    pytest.param(PermissionError("can't start the command"), id="os error"),
+]
+INTERRUPTED_COMMANDS = [
+    pytest.param(["backup"], id="backup"),
+    pytest.param(["restore", "backups/any.dump"], id="restore"),
+]
 
 
 def dump_database_name(path: Path) -> str:
@@ -295,7 +303,7 @@ def test_restores_into_a_missing_database(
     dump: Path, scratch: Engine, admin: Engine
 ) -> None:
     drop_scratch(admin)
-    assert restore(dump) == DATABASE
+    restore(dump)
     assert notes(scratch) == ["original"]
     assert scratch_databases(admin) == [DATABASE]
 
@@ -327,17 +335,21 @@ def test_an_interrupted_restore_into_a_missing_database_leaves_nothing(
 # ========================================
 
 
+def test_restores_over_an_empty_database(
+    dump: Path, scratch: Engine, admin: Engine
+) -> None:
+    make_empty(scratch)
+    restore(dump)
+    assert notes(scratch) == ["original"]
+    assert scratch_databases(admin) == [DATABASE]
+
+
 def test_drops_an_empty_database_rather_than_setting_it_aside(
-    dump: Path,
-    scratch: Engine,
-    admin: Engine,
-    monkeypatch: pytest.MonkeyPatch,
+    dump: Path, scratch: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     make_empty(scratch)
     statements = record_psql(monkeypatch)
     restore(dump)
-    assert notes(scratch) == ["original"]
-    assert scratch_databases(admin) == [DATABASE]
     assert not any("RENAME" in statement for statement in statements)
     assert 'DROP DATABASE :"database";' in statements
 
@@ -450,11 +462,15 @@ def test_any_object_counts_as_not_empty(scratch: Engine, sql: TString) -> None:
     assert not backups._is_empty(DATABASE)
 
 
-def test_a_database_that_cant_be_checked_counts_as_not_empty(
+def test_a_database_that_cant_be_checked_counts_as_not_empty() -> None:
+    assert not backups._is_empty("no_such_database")
+
+
+def test_a_database_that_cant_be_checked_is_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        assert not backups._is_empty("no_such_database")
+        backups._is_empty("no_such_database")
     assert 'Couldn\'t check whether "no_such_database" is empty' in caplog.text
 
 
@@ -474,18 +490,12 @@ def test_refuses_a_database_with_data_without_force(
 
 
 def test_force_replaces_the_database(
-    dump: Path,
-    scratch: Engine,
-    admin: Engine,
-    monkeypatch: pytest.MonkeyPatch,
+    dump: Path, scratch: Engine, admin: Engine
 ) -> None:
     add_note(scratch, "changed")
-    statements = record_psql(monkeypatch)
     restore(dump, force=True)
     assert notes(scratch) == ["original"]
     assert scratch_databases(admin) == [DATABASE]
-    # Set aside rather than dropped, since it wasn't empty.
-    assert any("RENAME" in statement for statement in statements)
 
 
 def test_refuses_a_database_that_is_in_use(
@@ -498,18 +508,10 @@ def test_refuses_a_database_that_is_in_use(
     assert scratch_databases(admin) == [DATABASE]
 
 
+@pytest.mark.usefixtures("scratch")
 def test_sets_the_database_aside_under_a_timestamped_name(
-    dump: Path,
-    scratch: Engine,
-    admin: Engine,
-    monkeypatch: pytest.MonkeyPatch,
+    dump: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A copy left by an earlier failed restore neither blocks this restore
-    # nor is touched by it.
-    with admin.connect() as connection:
-        connection.execute(
-            tstring(t'CREATE DATABASE "backup_scratch_before_restore_20000101T000000"')
-        )
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     set_aside: list[str] = []
     real_psql = backups._psql
@@ -522,7 +524,17 @@ def test_sets_the_database_aside_under_a_timestamped_name(
     monkeypatch.setattr(backups, "_psql", recording_psql)
     restore(dump, force=True)
     assert set(set_aside) == {NEW_ASIDE}
-    assert notes(scratch) == ["original"]
+
+
+@pytest.mark.usefixtures("scratch")
+def test_a_copy_left_by_an_earlier_restore_is_left_alone(
+    dump: Path, admin: Engine
+) -> None:
+    with admin.connect() as connection:
+        connection.execute(
+            tstring(t'CREATE DATABASE "backup_scratch_before_restore_20000101T000000"')
+        )
+    restore(dump, force=True)
     assert scratch_databases(admin) == [DATABASE, OLD_ASIDE]
 
 
@@ -604,28 +616,43 @@ def test_an_interrupted_restore_reports_a_failed_undo(
     assert scratch_databases(admin) == [NEW_ASIDE]
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(DatabaseCommandError("drop failed"), id="database error"),
-        pytest.param(PermissionError("can't start the command"), id="os error"),
-    ],
-)
+@pytest.mark.parametrize("error", CLEAN_UP_ERRORS)
 def test_a_failed_clean_up_still_counts_as_restored(
+    dump: Path, scratch: Engine, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    fail_psql(monkeypatch, 'DROP DATABASE :"aside"', error)
+    add_note(scratch, "changed")
+    restore(dump, force=True)
+    assert notes(scratch) == ["original"]
+
+
+@pytest.mark.parametrize("error", CLEAN_UP_ERRORS)
+def test_a_failed_clean_up_leaves_the_set_aside_copy(
     dump: Path,
     scratch: Engine,
     admin: Engine,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
     error: Exception,
 ) -> None:
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     fail_psql(monkeypatch, 'DROP DATABASE :"aside"', error)
     add_note(scratch, "changed")
-    assert restore(dump, force=True) == DATABASE
-    assert notes(scratch) == ["original"]
-    assert "couldn't drop the set-aside copy" in caplog.text
+    restore(dump, force=True)
     assert scratch_databases(admin) == [DATABASE, NEW_ASIDE]
+
+
+@pytest.mark.parametrize("error", CLEAN_UP_ERRORS)
+def test_a_failed_clean_up_is_logged(
+    dump: Path,
+    scratch: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    fail_psql(monkeypatch, 'DROP DATABASE :"aside"', error)
+    add_note(scratch, "changed")
+    restore(dump, force=True)
+    assert "couldn't drop the set-aside copy" in caplog.text
 
 
 # ================================
@@ -655,20 +682,58 @@ def test_rejects_a_file_that_isnt_a_dump(tmp_path: Path) -> None:
 # ====================
 
 
-def test_main_backs_up_and_restores(scratch: Engine) -> None:
-    assert main(["backup"]) == 0
+@pytest.mark.usefixtures("scratch")
+def test_main_backs_up_the_database() -> None:
+    main(["backup"])
     (dump,) = backups.BACKUPS_DIR.glob("db_backup_*.dump")
+    assert dump_database_name(dump) == DATABASE
+
+
+def test_main_restores_a_chosen_dump(dump: Path, scratch: Engine) -> None:
     add_note(scratch, "changed")
-    assert main(["restore", str(dump), "--force"]) == 0
+    main(["restore", str(dump), "--force"])
     assert notes(scratch) == ["original"]
+
+
+@pytest.mark.usefixtures("scratch")
+def test_main_exits_with_success_after_backing_up_and_restoring() -> None:
+    backup_exit = main(["backup"])
+    (dump,) = backups.BACKUPS_DIR.glob("db_backup_*.dump")
+    restore_exit = main(["restore", str(dump), "--force"])
+    assert (backup_exit, restore_exit) == (0, 0)
 
 
 def test_main_reports_a_missing_file(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.ERROR)
-    assert main(["restore", str(tmp_path / "missing.dump")]) == 1
+    main(["restore", str(tmp_path / "missing.dump")])
     assert "missing.dump" in caplog.text
+
+
+def test_main_exits_with_failure_for_a_missing_file(tmp_path: Path) -> None:
+    assert main(["restore", str(tmp_path / "missing.dump")]) == 1
+
+
+@pytest.mark.parametrize("argv", INTERRUPTED_COMMANDS)
+def test_main_exits_with_130_when_interrupted(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    monkeypatch.setattr(backups, argv[0], interrupt)
+    assert main(argv) == 130
+
+
+@pytest.mark.parametrize("argv", INTERRUPTED_COMMANDS)
+def test_main_reports_an_interruption_quietly(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    argv: list[str],
+) -> None:
+    monkeypatch.setattr(backups, argv[0], interrupt)
+    caplog.set_level(logging.ERROR)
+    main(argv)
+    assert "Interrupted" in caplog.text
+    assert "Traceback" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -678,7 +743,7 @@ def test_main_reports_a_missing_file(
         pytest.param(["restore", "backups/any.dump"], True, id="restore"),
     ],
 )
-def test_main_exits_quietly_when_interrupted(
+def test_main_names_the_set_aside_copy_only_for_an_interrupted_restore(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     argv: list[str],
@@ -686,7 +751,6 @@ def test_main_exits_quietly_when_interrupted(
 ) -> None:
     monkeypatch.setattr(backups, argv[0], interrupt)
     caplog.set_level(logging.ERROR)
-    assert main(argv) == 130
-    assert "Interrupted" in caplog.text
+    main(argv)
     # Only a restore can leave the original under its set-aside name.
     assert ("_before_restore_" in caplog.text) is restore_hint

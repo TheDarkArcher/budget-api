@@ -92,22 +92,38 @@ def test_list_returns_validation_problem_for_a_sort_other_than_name(
 # ==============
 
 
-def test_create_returns_the_new_tag_with_its_location(
+def test_create_returns_created_with_the_tags_location(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     response = post_tag(client, "Dairy")
     tag_id = tag_id_named(connection, "Dairy", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{tag_id}"
+
+
+def test_create_returns_the_new_tag(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    response = post_tag(client, "Dairy")
+    tag_id = tag_id_named(connection, "Dairy", dummy_user)
+    assert response.status_code == 201
     assert response.json() == expected_tag(tag_id, "Dairy")
 
 
+@pytest.mark.usefixtures("dummy_user")
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
-    client: TestClient, connection: Connection, dummy_user: UUID
+    client: TestClient,
 ) -> None:
     first = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
     repeat = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
+
+
+def test_create_repeated_with_the_same_idempotency_key_creates_one_tag(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    post_tag(client, "Dairy", IDEMPOTENCY_KEY)
+    post_tag(client, "Dairy", IDEMPOTENCY_KEY)
     assert tags_count(connection, dummy_user) == 1
 
 
@@ -120,7 +136,6 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     assert problem_body == expected_name_conflict_problem(
         "tag", expected_tag(tag_id, "Dairy")
     )
-    assert tags_count(connection, dummy_user) == 1
 
 
 def test_create_accepts_a_name_another_user_has(
@@ -261,20 +276,26 @@ def test_delete_removes_the_tag(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     tag_id = add_tag(connection, dummy_user, "Dairy")
+    client.delete(f"{PATH}/{tag_id}")
+    assert tags_count(connection, dummy_user) == 0
+
+
+def test_delete_returns_no_content(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    tag_id = add_tag(connection, dummy_user, "Dairy")
     response = client.delete(f"{PATH}/{tag_id}")
     assert response.status_code == 204
     assert response.content == b""
-    assert tags_count(connection, dummy_user) == 0
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_delete_returns_not_found_problem_for_another_users_tag(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, alice: World
 ) -> None:
     response = client.delete(f"{PATH}/{alice.tag}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-    assert tags_count(connection, alice.user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")

@@ -94,6 +94,45 @@ def item_tag_rows(connection: Connection, item: UUID) -> set[tuple[Any, ...]]:
     )
 
 
+def listed_by_item_category(
+    connection: Connection, item_repo: SQLItemRepository, user: UUID, order: SortOrder
+) -> tuple[RecordPage[ItemWithCategory], dict[str, ItemWithCategory]]:
+    """List three items in two item categories, sorted by item category in the order.
+
+    Returns the page and the row expected for each item, by item name.
+    """
+    pantry = add_item_category(connection, user, "Pantry")
+    dairy = add_item_category(connection, user, "dairy")
+    expected_rows = {
+        name: ItemWithCategory(
+            item=Item(
+                id=add_item(connection, user, category, name),
+                name=name,
+                item_category_id=category,
+                archived_at=None,
+            ),
+            item_category=Reference(id=category, name=category_name, archived_at=None),
+        )
+        for name, category, category_name in [
+            ("Zest", pantry, "Pantry"),
+            ("apple", pantry, "Pantry"),
+            ("Milk", dairy, "dairy"),
+        ]
+    }
+    criteria = ItemCriteria(
+        q="",
+        archived=ArchivedFilter.FALSE,
+        sort=ItemSort.ITEM_CATEGORY,
+        order=order,
+        page=1,
+        page_size=10,
+        item_category_id=None,
+        tag_ids=frozenset(),
+        transaction_category_id=None,
+    )
+    return item_repo.list(user, criteria), expected_rows
+
+
 @pytest.fixture
 def item_repo(connection: Connection) -> SQLItemRepository:
     return SQLItemRepository(connection)
@@ -449,51 +488,25 @@ def test_linked_tags_are_ordered_by_name_ignoring_case(
 # ==========
 
 
-@pytest.mark.parametrize(
-    ("order", "expected_names"),
-    [
-        pytest.param(SortOrder.ASC, ["Milk", "apple", "Zest"], id="asc"),
-        pytest.param(SortOrder.DESC, ["Zest", "apple", "Milk"], id="desc"),
-    ],
-)
 def test_list_sorted_by_item_category_orders_by_category_then_item_name_ignoring_case(
-    connection: Connection,
-    item_repo: SQLItemRepository,
-    order: SortOrder,
-    expected_names: list[str],
-    dummy_user: UUID,
+    connection: Connection, item_repo: SQLItemRepository, dummy_user: UUID
 ) -> None:
-    pantry = add_item_category(connection, dummy_user, "Pantry")
-    dairy = add_item_category(connection, dummy_user, "dairy")
-    expected_rows_by_name = {
-        name: ItemWithCategory(
-            item=Item(
-                id=add_item(connection, dummy_user, category, name),
-                name=name,
-                item_category_id=category,
-                archived_at=None,
-            ),
-            item_category=Reference(id=category, name=category_name, archived_at=None),
-        )
-        for name, category, category_name in [
-            ("Zest", pantry, "Pantry"),
-            ("apple", pantry, "Pantry"),
-            ("Milk", dairy, "dairy"),
-        ]
-    }
-    criteria = ItemCriteria(
-        q="",
-        archived=ArchivedFilter.FALSE,
-        sort=ItemSort.ITEM_CATEGORY,
-        order=order,
-        page=1,
-        page_size=10,
-        item_category_id=None,
-        tag_ids=frozenset(),
-        transaction_category_id=None,
+    page, expected_rows = listed_by_item_category(
+        connection, item_repo, dummy_user, SortOrder.ASC
     )
-    assert item_repo.list(dummy_user, criteria) == RecordPage(
-        [expected_rows_by_name[name] for name in expected_names], 3
+    assert page == RecordPage(
+        [expected_rows[name] for name in ["Milk", "apple", "Zest"]], 3
+    )
+
+
+def test_list_sorted_by_item_category_in_descending_order_reverses_both_keys(
+    connection: Connection, item_repo: SQLItemRepository, dummy_user: UUID
+) -> None:
+    page, expected_rows = listed_by_item_category(
+        connection, item_repo, dummy_user, SortOrder.DESC
+    )
+    assert page == RecordPage(
+        [expected_rows[name] for name in ["Zest", "apple", "Milk"]], 3
     )
 
 
@@ -571,9 +584,22 @@ def test_unarchive_leaves_an_item_archived_while_its_item_category_is_archived(
     archive_size(connection, two_litres_of_milk)
     archive_item(connection, milk)
     archive_item_category(connection, drinks)
-    unarchived = item_repo.unarchive(dummy_user, milk)
-    assert unarchived is None
+    item_repo.unarchive(dummy_user, milk)
     assert table_archive_time(ITEMS, connection, milk) == ARCHIVED_AT
+
+
+def test_unarchive_returns_none_for_an_item_whose_item_category_is_archived(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    drinks: UUID,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    archive_size(connection, two_litres_of_milk)
+    archive_item(connection, milk)
+    archive_item_category(connection, drinks)
+    assert item_repo.unarchive(dummy_user, milk) is None
 
 
 def test_unarchive_leaves_an_item_archived_if_its_category_is_archived_concurrently(

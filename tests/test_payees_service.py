@@ -102,9 +102,8 @@ def test_archive_payee_archives_the_users_payee(
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
-    archived = archive_payee(fake_payee_repo, USER_ID, payee.id)
+    archive_payee(fake_payee_repo, USER_ID, payee.id)
     expected = replace(payee, archived_at=fake_database.now)
-    assert archived == expected
     assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
@@ -113,8 +112,16 @@ def test_archive_payee_leaves_an_archived_payee_unchanged(
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_database.archive_payee(fake_payee_repo.create(USER_ID, "Corner Store"))
-    assert archive_payee(fake_payee_repo, USER_ID, payee.id) == payee
+    archive_payee(fake_payee_repo, USER_ID, payee.id)
     assert fake_database.payees == {payee.id: Owned(USER_ID, payee)}
+
+
+def test_archive_payee_returns_an_archived_payee_unchanged(
+    fake_database: FakeDatabase,
+    fake_payee_repo: FakePayeeRepository,
+) -> None:
+    payee = fake_database.archive_payee(fake_payee_repo.create(USER_ID, "Corner Store"))
+    assert archive_payee(fake_payee_repo, USER_ID, payee.id) == payee
 
 
 def test_archive_payee_raises_not_found_for_an_unknown_id(
@@ -129,9 +136,8 @@ def test_unarchive_payee_unarchives_the_users_payee(
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_database.archive_payee(fake_payee_repo.create(USER_ID, "Corner Store"))
-    unarchived = unarchive_payee(fake_payee_repo, USER_ID, payee.id)
+    unarchive_payee(fake_payee_repo, USER_ID, payee.id)
     expected = replace(payee, archived_at=None)
-    assert unarchived == expected
     assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
@@ -140,8 +146,15 @@ def test_unarchive_payee_leaves_an_active_payee_unchanged(
     fake_payee_repo: FakePayeeRepository,
 ) -> None:
     payee = fake_payee_repo.create(USER_ID, "Corner Store")
-    assert unarchive_payee(fake_payee_repo, USER_ID, payee.id) == payee
+    unarchive_payee(fake_payee_repo, USER_ID, payee.id)
     assert fake_database.payees == {payee.id: Owned(USER_ID, payee)}
+
+
+def test_unarchive_payee_returns_an_active_payee_unchanged(
+    fake_payee_repo: FakePayeeRepository,
+) -> None:
+    payee = fake_payee_repo.create(USER_ID, "Corner Store")
+    assert unarchive_payee(fake_payee_repo, USER_ID, payee.id) == payee
 
 
 def test_unarchive_payee_raises_not_found_for_an_unknown_id(

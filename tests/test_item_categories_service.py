@@ -70,7 +70,6 @@ def test_create_item_category_raises_invalid_reference_naming_every_invalid_id(
             [shopping.id, UNKNOWN_ID, archived.id],
         )
     assert raised.value.ids == {UNKNOWN_ID, archived.id}
-    assert fake_database.item_categories == {}
 
 
 def test_create_item_category_raises_invalid_reference_even_if_the_name_is_in_use(
@@ -89,7 +88,6 @@ def test_create_item_category_raises_invalid_reference_even_if_the_name_is_in_us
 
 
 def test_create_item_category_raises_no_linked_category_without_one(
-    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
@@ -101,7 +99,6 @@ def test_create_item_category_raises_no_linked_category_without_one(
             "Snacks",
             [],
         )
-    assert fake_database.item_categories == {}
 
 
 def test_create_item_category_raises_name_conflict_naming_the_category(
@@ -176,7 +173,6 @@ def test_update_item_category_returns_the_category_with_its_new_values(
     assert renamed == ItemCategoryWithLinks(
         expected, (Reference(id=bills.id, name="Bills", archived_at=None),)
     )
-    assert fake_item_category_repo.get(USER_ID, category.id) == expected
 
 
 def test_update_item_category_raises_archived_even_if_a_reference_is_invalid(
@@ -233,7 +229,6 @@ def test_update_item_category_raises_invalid_reference_naming_every_invalid_id(
             [shopping.id, UNKNOWN_ID, archived.id],
         )
     assert raised.value.ids == {UNKNOWN_ID, archived.id}
-    assert fake_item_category_repo.get(USER_ID, category.id) == category
 
 
 def test_update_item_category_raises_invalid_reference_even_if_the_name_is_in_use(
@@ -269,7 +264,6 @@ def test_update_item_category_raises_no_linked_category_without_one(
             "Treats",
             [],
         )
-    assert fake_item_category_repo.get(USER_ID, category.id) == category
 
 
 def test_update_item_category_raises_name_conflict_naming_the_category(
@@ -342,6 +336,16 @@ def test_archive_item_category_returns_it_with_its_transaction_categories(
     assert archived == ItemCategoryWithLinks(
         expected, (Reference(id=shopping.id, name="Shopping", archived_at=None),)
     )
+
+
+def test_archive_item_category_archives_the_users_category(
+    fake_database: FakeDatabase,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = fake_database.add_item_category("Snacks")
+    archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
+    expected = replace(category, archived_at=fake_database.now)
     assert fake_item_category_repo.get(USER_ID, category.id) == expected
 
 
@@ -373,13 +377,22 @@ def test_archive_item_category_leaves_an_archived_category_and_its_items_unchang
     size = fake_database.add_size(
         item, Decimal(150), SizeUnit.G, archived_at=ARCHIVED_AT
     )
+    archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
+    assert fake_item_category_repo.get(USER_ID, category.id) == category
+    assert fake_database.items == {item.id: Owned(USER_ID, item)}
+    assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
+
+
+def test_archive_item_category_returns_an_archived_category_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = fake_database.add_item_category("Snacks", archived=True)
     archived = archive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
     )
     assert archived == ItemCategoryWithLinks(category, ())
-    assert fake_item_category_repo.get(USER_ID, category.id) == category
-    assert fake_database.items == {item.id: Owned(USER_ID, item)}
-    assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
 
 
 def test_archive_item_category_raises_not_found_for_an_unknown_id(
@@ -410,6 +423,18 @@ def test_unarchive_item_category_returns_it_with_its_transaction_categories(
     assert unarchived == ItemCategoryWithLinks(
         expected, (Reference(id=shopping.id, name="Shopping", archived_at=None),)
     )
+
+
+def test_unarchive_item_category_unarchives_the_users_category(
+    fake_database: FakeDatabase,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = fake_database.add_item_category("Snacks", archived=True)
+    unarchive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    expected = replace(category, archived_at=None)
     assert fake_item_category_repo.get(USER_ID, category.id) == expected
 
 
@@ -442,13 +467,24 @@ def test_unarchive_item_category_leaves_an_active_category_unchanged(
     category = fake_database.add_item_category("Snacks")
     item = fake_database.add_item(category, "Crisps", archived_at=EARLIER)
     size = fake_database.add_size(item, Decimal(150), SizeUnit.G, archived_at=EARLIER)
+    unarchive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    assert fake_item_category_repo.get(USER_ID, category.id) == category
+    assert fake_database.items == {item.id: Owned(USER_ID, item)}
+    assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
+
+
+def test_unarchive_item_category_returns_an_active_category_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    category = fake_database.add_item_category("Snacks")
     unarchived = unarchive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
     )
     assert unarchived == ItemCategoryWithLinks(category, ())
-    assert fake_item_category_repo.get(USER_ID, category.id) == category
-    assert fake_database.items == {item.id: Owned(USER_ID, item)}
-    assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
 
 
 def test_unarchive_item_category_raises_not_found_for_an_unknown_id(

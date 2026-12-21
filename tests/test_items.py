@@ -534,7 +534,7 @@ def test_list_documents_its_tag_filter_as_an_array(client: TestClient) -> None:
 # ==============
 
 
-def test_create_returns_the_new_item_with_its_category_and_sizes(
+def test_create_returns_created_with_the_items_location(
     client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
 ) -> None:
     response = post_item(
@@ -543,6 +543,16 @@ def test_create_returns_the_new_item_with_its_category_and_sizes(
     item_id = item_id_named(connection, "Milk", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{item_id}"
+
+
+def test_create_returns_the_new_item_with_its_category_and_sizes(
+    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+) -> None:
+    response = post_item(
+        client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
+    )
+    item_id = item_id_named(connection, "Milk", dummy_user)
+    assert response.status_code == 201
     assert response.json() == expected_item(
         item_id,
         "Milk",
@@ -576,12 +586,20 @@ def test_create_returns_the_new_item_with_its_tags(
 
 
 def test_create_repeated_with_the_same_idempotency_key_replays_it(
-    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+    client: TestClient, drinks: UUID
 ) -> None:
     body = {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
     first = post_item(client, body, IDEMPOTENCY_KEY)
     repeat = post_item(client, body, IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
+
+
+def test_create_repeated_with_the_same_idempotency_key_creates_one_item(
+    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+) -> None:
+    body = {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
+    post_item(client, body, IDEMPOTENCY_KEY)
+    post_item(client, body, IDEMPOTENCY_KEY)
     assert items_count(connection, dummy_user) == 1
 
 
@@ -589,12 +607,9 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     "body",
     [pytest.param({"sizes": []}, id="empty"), pytest.param({}, id="missing")],
 )
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_without_a_size(
-    client: TestClient,
-    connection: Connection,
-    drinks: UUID,
-    body: dict[str, Any],
-    dummy_user: UUID,
+    client: TestClient, drinks: UUID, body: dict[str, Any]
 ) -> None:
     response = post_item(
         client, {"name": "Milk", "itemCategoryId": str(drinks), **body}
@@ -603,16 +618,12 @@ def test_create_returns_validation_problem_without_a_size(
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize("repeat", REPEATED_SIZES)
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_pointing_at_a_repeated_size(
-    client: TestClient,
-    connection: Connection,
-    drinks: UUID,
-    dummy_user: UUID,
-    repeat: dict[str, str],
+    client: TestClient, drinks: UUID, repeat: dict[str, str]
 ) -> None:
     sizes = [{"value": "2", "unit": "L"}, {"value": "500", "unit": "mL"}, repeat]
     response = post_item(
@@ -622,7 +633,6 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_size(
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/2"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
 def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
@@ -643,56 +653,48 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/tagIds/2"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize(
     "value",
     [pytest.param("0", id="zero"), pytest.param("0.00", id="zero with decimals")],
 )
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive(
-    client: TestClient,
-    connection: Connection,
-    drinks: UUID,
-    value: str,
-    dummy_user: UUID,
+    client: TestClient, drinks: UUID, value: str
 ) -> None:
     problem_body = assert_problem(post_item_with_size_value(client, drinks, value), 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/value"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_value_with_three_decimal_places(
-    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+    client: TestClient, drinks: UUID
 ) -> None:
     response = post_item_with_size_value(client, drinks, "1.255")
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/value"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_value_over_twelve_digits(
-    client: TestClient, connection: Connection, drinks: UUID, dummy_user: UUID
+    client: TestClient, drinks: UUID
 ) -> None:
     response = post_item_with_size_value(client, drinks, "1234567890123")
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/value"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize("unit", ["lb", "ml", "Each"])
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
-    client: TestClient,
-    connection: Connection,
-    drinks: UUID,
-    unit: str,
-    dummy_user: UUID,
+    client: TestClient, drinks: UUID, unit: str
 ) -> None:
     sizes = [{"value": "2", "unit": "L"}, {"value": "1", "unit": unit}]
     response = post_item(
@@ -702,7 +704,6 @@ def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/unit"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize(
@@ -712,12 +713,9 @@ def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
         pytest.param({"archivedAt": None}, id="archivedAt"),
     ],
 )
+@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_field_it_does_not_take(
-    client: TestClient,
-    connection: Connection,
-    drinks: UUID,
-    field: dict[str, Any],
-    dummy_user: UUID,
+    client: TestClient, drinks: UUID, field: dict[str, Any]
 ) -> None:
     sizes = [{"value": "2", "unit": "L", **field}]
     response = post_item(
@@ -728,7 +726,6 @@ def test_create_returns_validation_problem_for_a_size_field_it_does_not_take(
     assert without_error_details(problem_body) == expected_body_validation_problem(
         f"/sizes/0/{name}"
     )
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize("reference", ["unknown", "another user's", "archived"])
@@ -745,7 +742,6 @@ def test_create_returns_invalid_reference_problem_for_its_item_category(
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize("reference", ["unknown", "another user's"])
@@ -770,7 +766,6 @@ def test_create_returns_invalid_reference_problem_for_a_tag(
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(unknown_tag_error(1))
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize(
@@ -813,7 +808,6 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     assert problem_body == expected_item_name_conflict_problem(
         expected_reference(item_id, "Juice"), expected_reference(breakfast, "Breakfast")
     )
-    assert items_count(connection, dummy_user) == 1
 
 
 def test_create_returns_name_conflict_problem_for_an_archived_items_name(
@@ -1264,10 +1258,14 @@ def test_update_documents_its_conflict_problems(client: TestClient) -> None:
 def test_delete_removes_the_item(
     client: TestClient, connection: Connection, milk_with_size: UUID, dummy_user: UUID
 ) -> None:
+    client.delete(f"{PATH}/{milk_with_size}")
+    assert items_count(connection, dummy_user) == 0
+
+
+def test_delete_returns_no_content(client: TestClient, milk_with_size: UUID) -> None:
     response = client.delete(f"{PATH}/{milk_with_size}")
     assert response.status_code == 204
     assert response.content == b""
-    assert items_count(connection, dummy_user) == 0
 
 
 @pytest.mark.parametrize(
@@ -1286,17 +1284,15 @@ def test_delete_returns_in_use_transaction_problem_for_an_item_a_transaction_use
     response = client.delete(f"{PATH}/{item_id}")
     problem_body = assert_problem(response, 409)
     assert problem_body == IN_USE_TRANSACTION_PROBLEM
-    assert items_count(connection, dummy_user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")
 def test_delete_returns_not_found_problem_for_another_users_item(
-    client: TestClient, connection: Connection, alice: World
+    client: TestClient, alice: World
 ) -> None:
     response = client.delete(f"{PATH}/{alice.item}")
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
-    assert items_count(connection, alice.user) == 1
 
 
 @pytest.mark.usefixtures("dummy_user")

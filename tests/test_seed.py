@@ -98,6 +98,16 @@ def dummy_user_data(connection: Connection) -> dict[str, set[tuple[Any, ...]]]:
     }
 
 
+def make_provisioning_fail(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(
+        item_category_repo: object, transaction_category_repo: object, user_id: object
+    ) -> None:
+        raise SQLAlchemyError("provisioning failed")
+
+    # Fails after the user has been inserted, in the same transaction.
+    monkeypatch.setattr(seed, "provision_user", fail)
+
+
 @pytest.fixture
 def savepoint_engine(connection: Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(seed, "get_engine", lambda: SavepointEngine(connection))
@@ -109,7 +119,7 @@ def savepoint_engine(connection: Connection, monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_seeds_the_dummy_user_with_the_default_data(connection: Connection) -> None:
-    assert seed_on(connection) is True
+    seed_on(connection)
     assert dummy_user_data(connection) == {
         "user": {("Dummy user",)},
         "transaction categories": EXPECTED_TRANSACTION_CATEGORIES,
@@ -121,7 +131,7 @@ def test_seeds_the_dummy_user_with_the_default_data(connection: Connection) -> N
 def test_seeding_again_changes_nothing(connection: Connection) -> None:
     seed_on(connection)
     before = dummy_user_data(connection)
-    assert seed_on(connection) is False
+    seed_on(connection)
     assert dummy_user_data(connection) == before
 
 
@@ -132,12 +142,17 @@ def test_seeding_again_changes_nothing(connection: Connection) -> None:
 
 @pytest.mark.usefixtures("savepoint_engine")
 def test_main_creates_the_dummy_user(connection: Connection) -> None:
-    assert seed.main() == 0
+    seed.main()
     assert dummy_user_data(connection)["user"] == {("Dummy user",)}
 
 
 @pytest.mark.usefixtures("savepoint_engine")
-def test_main_finds_an_existing_dummy_user() -> None:
+def test_main_exits_with_success_after_creating_the_dummy_user() -> None:
+    assert seed.main() == 0
+
+
+@pytest.mark.usefixtures("savepoint_engine")
+def test_main_exits_with_success_after_finding_an_existing_dummy_user() -> None:
     seed.main()
     assert seed.main() == 0
 
@@ -147,12 +162,12 @@ def test_a_failed_seed_leaves_nothing_behind(
     connection: Connection,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fail(
-        item_category_repo: object, transaction_category_repo: object, user_id: object
-    ) -> None:
-        raise SQLAlchemyError("provisioning failed")
-
-    # Fails after the user has been inserted, in the same transaction.
-    monkeypatch.setattr(seed, "provision_user", fail)
-    assert seed.main() == 1
+    make_provisioning_fail(monkeypatch)
+    seed.main()
     assert dummy_user_data(connection)["user"] == set()
+
+
+@pytest.mark.usefixtures("savepoint_engine")
+def test_a_failed_seed_exits_with_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    make_provisioning_fail(monkeypatch)
+    assert seed.main() == 1

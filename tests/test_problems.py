@@ -343,14 +343,21 @@ def test_well_formed_path_id_returns_validation_problem_for_the_body(
 
 @pytest.mark.usefixtures("dummy_user")
 def test_unexpected_error_returns_internal_error_problem_without_internals(
-    probe_client: TestClient, caplog: pytest.LogCaptureFixture
+    probe_client: TestClient,
 ) -> None:
-    with caplog.at_level(logging.ERROR):
-        response = probe_client.get("/api/v1/test/fail")
+    response = probe_client.get("/api/v1/test/fail")
     problem_body = assert_problem(response, 500)
     assert problem_body == INTERNAL_ERROR_PROBLEM
     assert "secret" not in response.text
     assert "Traceback" not in response.text
+
+
+@pytest.mark.usefixtures("dummy_user")
+def test_unexpected_error_is_logged(
+    probe_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.ERROR):
+        probe_client.get("/api/v1/test/fail")
     assert_exception_logged(caplog, INTERNAL_DETAIL)
 
 

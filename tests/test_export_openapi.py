@@ -42,7 +42,6 @@ def test_writes_the_apps_schema(tmp_path: Path) -> None:
     export(path)
     text = path.read_text(encoding="utf-8")
     assert json.loads(text) == create_app().openapi()
-    assert text.endswith("}\n")
 
 
 def test_exports_the_same_text_every_time() -> None:

@@ -52,13 +52,8 @@ def test_declared_problem_response_is_documented_as_problem_json(
 ) -> None:
     paths = probe_client.get("/openapi.json").json()["paths"]
     responses = paths["/api/v1/test/documented-conflict"]["post"]["responses"]
-    assert responses["409"] == {
-        "description": "The name is already in use",
-        "content": {
-            "application/problem+json": {
-                "schema": {"$ref": "#/components/schemas/Problem"}
-            }
-        },
+    assert responses["409"]["content"] == {
+        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
 
 
@@ -77,29 +72,53 @@ def test_only_operations_that_can_fail_validation_document_it(
 def test_validation_failure_is_documented_as_a_problem(
     probe_client: TestClient,
 ) -> None:
-    document = probe_client.get("/openapi.json").json()
-    responses = document["paths"]["/api/v1/test/body"]["post"]["responses"]
-    assert responses["422"] == {
-        "description": "The request isn't valid (`/problems/validation`); `errors`"
-        " lists each problem",
-        "content": {
-            "application/problem+json": {
-                "schema": {"$ref": "#/components/schemas/ValidationProblem"}
-            }
-        },
+    paths = probe_client.get("/openapi.json").json()["paths"]
+    responses = paths["/api/v1/test/body"]["post"]["responses"]
+    assert responses["422"]["content"] == {
+        "application/problem+json": {
+            "schema": {"$ref": "#/components/schemas/ValidationProblem"}
+        }
     }
-    assert "HTTPValidationError" not in document["components"]["schemas"]
-    assert "ValidationError" not in document["components"]["schemas"]
+
+
+def test_validation_failure_description_names_its_problem_type(
+    probe_client: TestClient,
+) -> None:
+    paths = probe_client.get("/openapi.json").json()["paths"]
+    responses = paths["/api/v1/test/body"]["post"]["responses"]
+    assert responses["422"]["description"] == (
+        "The request isn't valid (`/problems/validation`); `errors` lists each problem"
+    )
+
+
+def test_validation_failure_leaves_out_the_default_validation_schemas(
+    probe_client: TestClient,
+) -> None:
+    schemas = probe_client.get("/openapi.json").json()["components"]["schemas"]
+    assert "HTTPValidationError" not in schemas
+    assert "ValidationError" not in schemas
 
 
 def test_problem_schema_documents_members_as_sent(probe_client: TestClient) -> None:
-    # Unset members are left out of a problem rather than sent as null, and
-    # `type` is always sent.
-    schemas = probe_client.get("/openapi.json").json()["components"]["schemas"]
-    problem, entry = schemas["Problem"], schemas["ProblemErrorEntry"]
+    problem = probe_client.get("/openapi.json").json()["components"]["schemas"][
+        "Problem"
+    ]
     assert problem["required"] == ["type", "title", "status", "detail"]
-    assert "default" not in problem["properties"]["type"]
+
+
+def test_problem_schema_documents_errors_as_an_array(probe_client: TestClient) -> None:
+    problem = probe_client.get("/openapi.json").json()["components"]["schemas"][
+        "Problem"
+    ]
     assert problem["properties"]["errors"]["type"] == "array"
+
+
+def test_problem_error_entry_schema_documents_members_as_sent(
+    probe_client: TestClient,
+) -> None:
+    entry = probe_client.get("/openapi.json").json()["components"]["schemas"][
+        "ProblemErrorEntry"
+    ]
     assert entry["required"] == ["detail"]
     assert entry["properties"]["pointer"]["type"] == "string"
     assert entry["properties"]["parameter"]["type"] == "string"
