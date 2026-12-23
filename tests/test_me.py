@@ -1,13 +1,19 @@
 """Tests for the ``/api/v1/me`` endpoint."""
 
+from typing import Any
 from uuid import UUID
 
 import pytest
+from api_calls import EXPECTED_DUMMY_USER
 from fastapi.testclient import TestClient
-from problems import FORBIDDEN_PROBLEM, assert_problem
+from problems import (
+    FORBIDDEN_PROBLEM,
+    assert_problem,
+    documented_problem_content,
+    expected_problem_content,
+)
 from sqlalchemy import Connection
 
-from app.core.dummy_user import DUMMY_USER_ID, DUMMY_USER_NAME
 from app.repositories.users import SQLUserRepository
 
 PATH = "/api/v1/me"
@@ -28,7 +34,7 @@ def test_returns_the_dummy_user(client: TestClient) -> None:
     """DESIGN.md Other: GET /me returns the current user, the Milestone 1 stub."""
     response = client.get(PATH)
     assert response.status_code == 200
-    assert response.json() == {"id": str(DUMMY_USER_ID), "name": DUMMY_USER_NAME}
+    assert response.json() == EXPECTED_DUMMY_USER
 
 
 def test_returns_forbidden_problem_without_the_dummy_user(client: TestClient) -> None:
@@ -38,11 +44,9 @@ def test_returns_forbidden_problem_without_the_dummy_user(client: TestClient) ->
     assert problem_body == FORBIDDEN_PROBLEM
 
 
-def test_documents_its_forbidden_problem(client: TestClient) -> None:
+def test_documents_its_forbidden_problem(openapi_document: dict[str, Any]) -> None:
     """DESIGN.md OpenAPI: each operation's response for a status references the schema
     of the problem type it can return with that status.
     """
-    operation = client.get("/openapi.json").json()["paths"][PATH]["get"]
-    assert operation["responses"]["403"]["content"] == {
-        "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
-    }
+    content = documented_problem_content(openapi_document, PATH, "get", "403")
+    assert content == expected_problem_content(("about:blank", "Problem"))

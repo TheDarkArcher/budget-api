@@ -15,6 +15,7 @@ from fakes import (
     Owned,
     OwnedByItem,
 )
+from service_helpers import expected_record_reference
 
 from app.core.errors import (
     ArchivedError,
@@ -27,7 +28,6 @@ from app.domain.item_categories import (
     ItemCategoryWithLinks,
 )
 from app.domain.items import SizeUnit
-from app.domain.references import Reference
 from app.domain.transaction_categories import TransactionCategory
 from app.services.item_categories import (
     ItemCategoryNameConflictError,
@@ -76,11 +76,12 @@ def test_create_item_category_raises_invalid_reference_naming_every_invalid_id(
 
 
 def test_create_item_category_raises_invalid_reference_even_if_the_name_is_in_use(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     """DESIGN.md Errors: references come before name conflicts in the error order."""
-    fake_item_category_repo.create(USER_ID, "Sweets")
+    fake_database.add_item_category("Sweets")
     with pytest.raises(InvalidReferenceError):
         create_item_category(
             fake_item_category_repo,
@@ -109,6 +110,7 @@ def test_create_item_category_raises_no_linked_category_without_one(
 
 
 def test_create_item_category_raises_name_conflict_naming_the_category(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
     shopping: TransactionCategory,
@@ -116,7 +118,7 @@ def test_create_item_category_raises_name_conflict_naming_the_category(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_item_category_repo.create(USER_ID, "Sweets")
+    existing = fake_database.add_item_category("Sweets")
     with pytest.raises(ItemCategoryNameConflictError) as raised:
         create_item_category(
             fake_item_category_repo,
@@ -134,21 +136,20 @@ def test_create_item_category_raises_name_conflict_naming_the_category(
 
 
 def test_get_item_category_returns_the_users_category(
+    fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
     shopping: TransactionCategory,
 ) -> None:
     """DESIGN.md Lookup Resources: item categories return their linked
     transactionCategories.
     """
-    created = fake_item_category_repo.create(USER_ID, "Snacks")
+    created = fake_database.add_item_category("Snacks")
     fake_item_category_repo.set_transaction_categories(
         USER_ID, created.id, [shopping.id]
     )
     assert get_item_category(
         fake_item_category_repo, USER_ID, created.id
-    ) == ItemCategoryWithLinks(
-        created, (Reference(id=shopping.id, name="Shopping", archived_at=None),)
-    )
+    ) == ItemCategoryWithLinks(created, (expected_record_reference(shopping),))
 
 
 def test_get_item_category_raises_not_found_for_an_unknown_id(
@@ -188,7 +189,7 @@ def test_update_item_category_returns_the_category_with_its_new_values(
     )
     expected = ItemCategory(id=category.id, name="Treats", archived_at=None)
     assert renamed == ItemCategoryWithLinks(
-        expected, (Reference(id=bills.id, name="Bills", archived_at=None),)
+        expected, (expected_record_reference(bills),)
     )
 
 
@@ -372,7 +373,7 @@ def test_archive_item_category_returns_it_with_its_transaction_categories(
     )
     expected = replace(category, archived_at=fake_database.now)
     assert archived == ItemCategoryWithLinks(
-        expected, (Reference(id=shopping.id, name="Shopping", archived_at=None),)
+        expected, (expected_record_reference(shopping),)
     )
 
 
@@ -471,7 +472,7 @@ def test_unarchive_item_category_returns_it_with_its_transaction_categories(
     )
     expected = replace(category, archived_at=None)
     assert unarchived == ItemCategoryWithLinks(
-        expected, (Reference(id=shopping.id, name="Shopping", archived_at=None),)
+        expected, (expected_record_reference(shopping),)
     )
 
 

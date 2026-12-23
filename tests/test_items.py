@@ -1,20 +1,35 @@
 """Tests for the ``/api/v1/items`` endpoints."""
 
 from datetime import datetime
-from decimal import Decimal
 from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from api_calls import (
+    expected_page,
+    expected_reference,
+    expected_tag,
+    post_record,
+    put_record,
+    response_parts,
+    with_parsed_archive_time,
+    with_parsed_page_archive_times,
+)
 from constants import ARCHIVED_AT, EARLIER, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
+    ARCHIVED_TYPE,
     IN_USE_TRANSACTION_PROBLEM,
+    IN_USE_TRANSACTION_TYPE,
+    NAME_CONFLICT_TYPE,
     NOT_FOUND_PROBLEM,
+    PARENT_ARCHIVED_ITEM_CATEGORY_TYPE,
+    assert_documents_problem_schema,
     assert_problem,
+    documented_problem_content,
     expected_body_validation_problem,
     expected_invalid_reference_problem,
     expected_name_conflict_problem,
@@ -38,23 +53,14 @@ from records import (
     archive_size,
     archive_transaction_category,
     link_categories,
+    size_id_of,
     table_id_named,
     table_rows_count,
     tag_item,
     use_size,
 )
-from responses import (
-    expected_page,
-    expected_reference,
-    expected_tag,
-    response_parts,
-    with_parsed_archive_time,
-    with_parsed_page_archive_times,
-)
-from sql import one, transaction_time
-from sqlalchemy import Connection, tstring
-
-from app.domain.items import SizeUnit
+from sql import transaction_time
+from sqlalchemy import Connection
 
 # ============================
 # |   Helpers and fixtures   |
@@ -67,9 +73,11 @@ UNKNOWN_CATEGORY_ERROR = {
     "pointer": "/itemCategoryId",
 }
 UNKNOWN_TAG_DETAIL = "There is no tag with this id."
-SIZES = [{"value": "2", "unit": "L"}]
+# A size that takes up two litres, and the sizes of most new items.
+TWO_LITRES_BODY = {"value": "2", "unit": "L"}
+SIZES = [TWO_LITRES_BODY]
 REPEATED_SIZES = [
-    pytest.param({"value": "2", "unit": "L"}, id="same value"),
+    pytest.param(TWO_LITRES_BODY, id="same value"),
     pytest.param({"value": "2.00", "unit": "L"}, id="trailing zeros"),
 ]
 
@@ -77,27 +85,34 @@ item_id_named = partial(table_id_named, ITEMS)
 items_count = partial(table_rows_count, ITEMS)
 
 
-def post_item(
-    client: TestClient, body: dict[str, Any], key: str | None = None
-) -> httpx2.Response:
-    headers = {} if key is None else {"Idempotency-Key": key}
-    return client.post(PATH, json=body, headers=headers)
+post_item = partial(post_record, PATH)
+
+
+def item_body(name: str, item_category: UUID | str, **fields: Any) -> dict[str, Any]:
+    """An item's request body with the name, item category and other fields given."""
+    return {"name": name, "itemCategoryId": str(item_category), **fields}
 
 
 def post_item_with_size_value(
     client: TestClient, item_category: UUID, value: str
 ) -> httpx2.Response:
     """Create a Milk item whose second size has the value given."""
-    sizes = [{"value": "2", "unit": "L"}, {"value": value, "unit": "L"}]
-    return post_item(
-        client, {"name": "Milk", "itemCategoryId": str(item_category), "sizes": sizes}
-    )
+    sizes = [TWO_LITRES_BODY, {"value": value, "unit": "L"}]
+    return post_item(client, item_body("Milk", item_category, sizes=sizes))
 
 
-def put_item(
-    client: TestClient, item_id: UUID | str, body: dict[str, Any]
-) -> httpx2.Response:
-    return client.put(f"{PATH}/{item_id}", json=body)
+def refused_size_value_problem(
+    client: TestClient, item_category: UUID, value: str
+) -> dict[str, Any]:
+    """Create an item with a size of the value given and return the problem it got.
+
+    The problem is checked to be a 422 and returned without Pydantic's details.
+    """
+    response = post_item_with_size_value(client, item_category, value)
+    return without_error_details(assert_problem(response, 422))
+
+
+put_item = partial(put_record, PATH)
 
 
 def add_item_with_size(
@@ -107,20 +122,6 @@ def add_item_with_size(
     item = add_item(connection, user, item_category, name)
     add_size(connection, item, "2", "L")
     return item
-
-
-def size_id_of(connection: Connection, item: UUID, value: str, unit: str) -> UUID:
-    size: UUID = one(
-        connection,
-        tstring(t"""
-            SELECT id
-            FROM item_sizes
-            WHERE item_id = {item}
-                AND size_value = {Decimal(value)}
-                AND size_unit = {SizeUnit(unit)}
-        """),
-    )
-    return size
 
 
 def expected_item(
@@ -150,7 +151,7 @@ def expected_size(
 
 def expected_parent_archived_problem(item_category: dict[str, Any]) -> dict[str, Any]:
     return {
-        "type": "/problems/parent-archived/item-category",
+        "type": PARENT_ARCHIVED_ITEM_CATEGORY_TYPE,
         "title": "Item category archived",
         "status": 409,
         "detail": f"The item category '{item_category['name']}' is archived;"
@@ -540,11 +541,13 @@ def test_list_returns_validation_problem_for_a_malformed_filter_id(
     )
 
 
-def test_list_documents_its_tag_filter_as_an_array(client: TestClient) -> None:
+def test_list_documents_its_tag_filter_as_an_array(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a parameter's schema carries the constraints it can express,
     such as ?tagId= being repeatable.
     """
-    operation = client.get("/openapi.json").json()["paths"][PATH]["get"]
+    operation = openapi_document["paths"][PATH]["get"]
     (parameter,) = [
         parameter
         for parameter in operation["parameters"]
@@ -565,9 +568,7 @@ def test_create_returns_created_with_the_items_location(
     """DESIGN.md Status Codes: 201 for created, with a Location header holding the new
     record's path.
     """
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
-    )
+    response = post_item(client, item_body("Milk", drinks, sizes=SIZES))
     item_id = item_id_named(connection, "Milk", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{item_id}"
@@ -579,9 +580,7 @@ def test_create_returns_the_new_item_with_its_category_and_sizes(
     """DESIGN.md Lookup Resources: POST returns the whole item, as GET /items/{itemId}
     does.
     """
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
-    )
+    response = post_item(client, item_body("Milk", drinks, sizes=SIZES))
     item_id = item_id_named(connection, "Milk", dummy_user)
     assert response.status_code == 201
     assert response.json() == expected_item(
@@ -599,12 +598,7 @@ def test_create_returns_the_new_item_with_its_tags(
     dairy = add_tag(connection, dummy_user, "Dairy")
     response = post_item(
         client,
-        {
-            "name": "Milk",
-            "itemCategoryId": str(drinks),
-            "sizes": SIZES,
-            "tagIds": [str(dairy)],
-        },
+        item_body("Milk", drinks, sizes=SIZES, tagIds=[str(dairy)]),
     )
     item_id = item_id_named(connection, "Milk", dummy_user)
     assert response.status_code == 201
@@ -623,7 +617,7 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request returns
     the original response.
     """
-    body = {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
+    body = item_body("Milk", drinks, sizes=SIZES)
     first = post_item(client, body, IDEMPOTENCY_KEY)
     repeat = post_item(client, body, IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
@@ -635,7 +629,7 @@ def test_create_repeated_with_the_same_idempotency_key_creates_one_item(
     """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request creates
     no second record.
     """
-    body = {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES}
+    body = item_body("Milk", drinks, sizes=SIZES)
     post_item(client, body, IDEMPOTENCY_KEY)
     post_item(client, body, IDEMPOTENCY_KEY)
     assert items_count(connection, dummy_user) == 1
@@ -652,9 +646,7 @@ def test_create_returns_validation_problem_without_a_size(
     """DESIGN.md Items: an item has one or more sizes, checked first in HTTP
     handlers.
     """
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(drinks), **body}
-    )
+    response = post_item(client, item_body("Milk", drinks, **body))
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes"
@@ -669,10 +661,8 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_size(
     """DESIGN.md Errors: /problems/validation is used for a repeated size in a lookup
     body.
     """
-    sizes = [{"value": "2", "unit": "L"}, {"value": "500", "unit": "mL"}, repeat]
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
-    )
+    sizes = [TWO_LITRES_BODY, {"value": "500", "unit": "mL"}, repeat]
+    response = post_item(client, item_body("Milk", drinks, sizes=sizes))
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/2"
@@ -689,12 +679,9 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
     basics = add_tag(connection, dummy_user, "Basics")
     response = post_item(
         client,
-        {
-            "name": "Milk",
-            "itemCategoryId": str(drinks),
-            "sizes": SIZES,
-            "tagIds": [str(dairy), str(basics), str(dairy)],
-        },
+        item_body(
+            "Milk", drinks, sizes=SIZES, tagIds=[str(dairy), str(basics), str(dairy)]
+        ),
     )
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -713,10 +700,8 @@ def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive
     """DESIGN.md Items: each size is a positive number, checked first in HTTP
     handlers.
     """
-    problem_body = assert_problem(post_item_with_size_value(client, drinks, value), 422)
-    assert without_error_details(problem_body) == expected_body_validation_problem(
-        "/sizes/1/value"
-    )
+    problem_body = refused_size_value_problem(client, drinks, value)
+    assert problem_body == expected_body_validation_problem("/sizes/1/value")
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -726,11 +711,8 @@ def test_create_returns_validation_problem_for_a_size_value_with_three_decimal_p
     """DESIGN.md Items: a size has at most 2 decimal places, checked first in HTTP
     handlers.
     """
-    response = post_item_with_size_value(client, drinks, "1.255")
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_body_validation_problem(
-        "/sizes/1/value"
-    )
+    problem_body = refused_size_value_problem(client, drinks, "1.255")
+    assert problem_body == expected_body_validation_problem("/sizes/1/value")
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -740,11 +722,8 @@ def test_create_returns_validation_problem_for_a_size_value_over_twelve_digits(
     """DESIGN.md Items: a size has at most 12 digits, 2 of them decimal places, checked
     first in HTTP handlers.
     """
-    response = post_item_with_size_value(client, drinks, "1234567890123")
-    problem_body = assert_problem(response, 422)
-    assert without_error_details(problem_body) == expected_body_validation_problem(
-        "/sizes/1/value"
-    )
+    problem_body = refused_size_value_problem(client, drinks, "1234567890123")
+    assert problem_body == expected_body_validation_problem("/sizes/1/value")
 
 
 @pytest.mark.parametrize("unit", ["lb", "ml", "Each"])
@@ -753,10 +732,8 @@ def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
     client: TestClient, drinks: UUID, unit: str
 ) -> None:
     """DESIGN.md Items: units are a fixed list, checked first in HTTP handlers."""
-    sizes = [{"value": "2", "unit": "L"}, {"value": "1", "unit": unit}]
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
-    )
+    sizes = [TWO_LITRES_BODY, {"value": "1", "unit": unit}]
+    response = post_item(client, item_body("Milk", drinks, sizes=sizes))
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes/1/unit"
@@ -777,10 +754,8 @@ def test_create_returns_validation_problem_for_a_size_field_it_does_not_take(
     """DESIGN.md Conventions: a body with a field the endpoint doesn't declare, in an
     object nested in it, is refused.
     """
-    sizes = [{"value": "2", "unit": "L", **field}]
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes}
-    )
+    sizes = [{**TWO_LITRES_BODY, **field}]
+    response = post_item(client, item_body("Milk", drinks, sizes=sizes))
     problem_body = assert_problem(response, 422)
     (name,) = field
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -800,9 +775,7 @@ def test_create_returns_invalid_reference_problem_for_its_item_category(
     id in a request body.
     """
     category_id = invalid_item_category_id(connection, dummy_user, alice, reference)
-    response = post_item(
-        client, {"name": "Milk", "itemCategoryId": str(category_id), "sizes": SIZES}
-    )
+    response = post_item(client, item_body("Milk", category_id, sizes=SIZES))
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
 
@@ -823,12 +796,7 @@ def test_create_returns_invalid_reference_problem_for_a_tag(
     tag_id = invalid_tag_id(alice, reference)
     response = post_item(
         client,
-        {
-            "name": "Milk",
-            "itemCategoryId": str(drinks),
-            "sizes": SIZES,
-            "tagIds": [str(dairy), str(tag_id)],
-        },
+        item_body("Milk", drinks, sizes=SIZES, tagIds=[str(dairy), str(tag_id)]),
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(unknown_tag_error(1))
@@ -857,7 +825,7 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     add_item(connection, dummy_user, drinks, "Juice")
     response = post_item(
         client,
-        {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES, **references},
+        item_body("Juice", drinks, sizes=SIZES, **references),
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(error)
@@ -871,9 +839,7 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     """
     breakfast = add_item_category(connection, dummy_user, "Breakfast")
     item_id = add_item(connection, dummy_user, breakfast, "Juice")
-    response = post_item(
-        client, {"name": "JUICE", "itemCategoryId": str(drinks), "sizes": SIZES}
-    )
+    response = post_item(client, item_body("JUICE", drinks, sizes=SIZES))
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_item_name_conflict_problem(
         expected_reference(item_id, "Juice"), expected_reference(breakfast, "Breakfast")
@@ -887,9 +853,7 @@ def test_create_returns_name_conflict_problem_for_an_archived_items_name(
     you unarchive rather than create a duplicate.
     """
     juice = add_item(connection, dummy_user, drinks, "Juice", archived=True)
-    response = post_item(
-        client, {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES}
-    )
+    response = post_item(client, item_body("Juice", drinks, sizes=SIZES))
     problem_body = with_parsed_existing_archive_time(assert_problem(response, 409))
     assert problem_body == expected_item_name_conflict_problem(
         expected_reference(juice, "Juice", ARCHIVED_AT),
@@ -906,9 +870,7 @@ def test_create_accepts_a_name_another_user_has(
 ) -> None:
     """DESIGN.md Archiving and Deleting: names are unique per user."""
     add_item(connection, alice.user, alice.item_category, "Juice")
-    response = post_item(
-        client, {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES}
-    )
+    response = post_item(client, item_body("Juice", drinks, sizes=SIZES))
     item_id = item_id_named(connection, "Juice", dummy_user)
     assert response.status_code == 201
     assert response.json() == expected_item(
@@ -919,23 +881,19 @@ def test_create_accepts_a_name_another_user_has(
     )
 
 
-def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
+def test_create_documents_its_name_conflict_problem(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a problem type with extension members has a schema for each
     resource that returns it.
     """
-    document = client.get("/openapi.json").json()
-    operation = document["paths"][PATH]["post"]
-    schemas = document["components"]["schemas"]
-    conflict = operation["responses"]["409"]["content"]["application/problem+json"]
-    assert conflict["schema"] == {
-        "$ref": "#/components/schemas/ItemNameConflictProblem"
-    }
-    properties = schemas["ItemNameConflictProblem"]["properties"]
-    assert properties["type"]["const"] == "/problems/name-conflict"
-    assert properties["existing"]["$ref"] == "#/components/schemas/ItemReference"
-    assert (
-        properties["itemCategory"]["$ref"]
-        == "#/components/schemas/ItemCategoryReference"
+    assert_documents_problem_schema(
+        openapi_document,
+        PATH,
+        "post",
+        NAME_CONFLICT_TYPE,
+        "ItemNameConflictProblem",
+        {"existing": "ItemReference", "itemCategory": "ItemCategoryReference"},
     )
 
 
@@ -1034,12 +992,12 @@ def test_update_returns_the_item_with_its_new_values(
     response = put_item(
         client,
         milk_with_size,
-        {
-            "name": "Yoghurt",
-            "itemCategoryId": str(dairy),
-            "sizes": [{"value": "500", "unit": "g"}],
-            "tagIds": [str(treats)],
-        },
+        item_body(
+            "Yoghurt",
+            dairy,
+            sizes=[{"value": "500", "unit": "g"}],
+            tagIds=[str(treats)],
+        ),
     )
     assert response.status_code == 200
     assert response.json() == expected_item(
@@ -1065,7 +1023,7 @@ def test_update_without_tag_ids_clears_the_tags(
     response = put_item(
         client,
         milk_with_size,
-        {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES},
+        item_body("Milk", drinks, sizes=SIZES),
     )
     assert response.status_code == 200
     assert response.json() == expected_item(
@@ -1091,7 +1049,7 @@ def test_update_accepts_the_items_own_name_in_any_case(
     response = put_item(
         client,
         juice,
-        {"name": name, "itemCategoryId": str(drinks), "sizes": SIZES},
+        item_body(name, drinks, sizes=SIZES),
     )
     assert response.status_code == 200
     assert response.json() == expected_item(
@@ -1108,12 +1066,7 @@ def test_update_returns_validation_problem_for_archived_at_in_the_body(
     """DESIGN.md Conventions: a body with a field the endpoint doesn't declare is
     refused.
     """
-    body = {
-        "name": "Milk",
-        "itemCategoryId": str(drinks),
-        "sizes": SIZES,
-        "archivedAt": "2026-11-01T00:00:00Z",
-    }
+    body = item_body("Milk", drinks, sizes=SIZES, archivedAt="2026-11-01T00:00:00Z")
     response = put_item(client, milk_with_size, body)
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -1131,9 +1084,7 @@ def test_update_returns_validation_problem_without_a_size(
     """DESIGN.md Items: an item has one or more sizes, checked first in HTTP
     handlers.
     """
-    response = put_item(
-        client, milk_with_size, {"name": "Milk", "itemCategoryId": str(drinks), **body}
-    )
+    response = put_item(client, milk_with_size, item_body("Milk", drinks, **body))
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/sizes"
@@ -1151,7 +1102,7 @@ def test_update_returns_validation_problem_pointing_at_a_repeated_size(
     response = put_item(
         client,
         milk_with_size,
-        {"name": "Milk", "itemCategoryId": str(drinks), "sizes": sizes},
+        item_body("Milk", drinks, sizes=sizes),
     )
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -1173,12 +1124,7 @@ def test_update_returns_validation_problem_pointing_at_a_repeated_tag_id(
     response = put_item(
         client,
         milk_with_size,
-        {
-            "name": "Milk",
-            "itemCategoryId": str(drinks),
-            "sizes": SIZES,
-            "tagIds": [str(dairy), str(dairy)],
-        },
+        item_body("Milk", drinks, sizes=SIZES, tagIds=[str(dairy), str(dairy)]),
     )
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -1202,7 +1148,7 @@ def test_update_returns_invalid_reference_problem_for_its_item_category(
     response = put_item(
         client,
         milk_with_size,
-        {"name": "Milk", "itemCategoryId": str(category_id), "sizes": SIZES},
+        item_body("Milk", category_id, sizes=SIZES),
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(UNKNOWN_CATEGORY_ERROR)
@@ -1226,12 +1172,7 @@ def test_update_returns_invalid_reference_problem_for_a_tag(
     response = put_item(
         client,
         milk_with_size,
-        {
-            "name": "Milk",
-            "itemCategoryId": str(drinks),
-            "sizes": SIZES,
-            "tagIds": [str(dairy), str(tag_id)],
-        },
+        item_body("Milk", drinks, sizes=SIZES, tagIds=[str(dairy), str(tag_id)]),
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(unknown_tag_error(1))
@@ -1262,7 +1203,7 @@ def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     response = put_item(
         client,
         milk_with_size,
-        {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES, **references},
+        item_body("Juice", drinks, sizes=SIZES, **references),
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(error)
@@ -1283,7 +1224,7 @@ def test_update_returns_name_conflict_problem_for_another_items_name(
     response = put_item(
         client,
         milk_with_size,
-        {"name": "juice", "itemCategoryId": str(drinks), "sizes": SIZES},
+        item_body("juice", drinks, sizes=SIZES),
     )
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_item_name_conflict_problem(
@@ -1300,7 +1241,7 @@ def test_update_returns_archived_problem_even_if_a_reference_is_invalid(
     response = put_item(
         client,
         archived_milk,
-        {"name": "Milk", "itemCategoryId": str(uuid4()), "sizes": SIZES},
+        item_body("Milk", uuid4(), sizes=SIZES),
     )
     problem_body = assert_problem(response, 409)
     assert problem_body == ARCHIVED_PROBLEM
@@ -1320,7 +1261,7 @@ def test_update_returns_archived_problem_even_if_the_name_is_in_use(
     response = put_item(
         client,
         archived_milk,
-        {"name": "Juice", "itemCategoryId": str(drinks), "sizes": SIZES},
+        item_body("Juice", drinks, sizes=SIZES),
     )
     problem_body = assert_problem(response, 409)
     assert problem_body == ARCHIVED_PROBLEM
@@ -1335,7 +1276,7 @@ def test_update_returns_validation_problem_even_if_the_item_is_archived(
     response = put_item(
         client,
         archived_milk,
-        {"name": " ", "itemCategoryId": str(drinks), "sizes": SIZES},
+        item_body(" ", drinks, sizes=SIZES),
     )
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -1350,7 +1291,7 @@ def test_update_returns_not_found_problem_for_another_users_item(
     response = put_item(
         client,
         alice.item,
-        {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES},
+        item_body("Milk", drinks, sizes=SIZES),
     )
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -1363,21 +1304,24 @@ def test_update_returns_not_found_problem_for_a_malformed_id(
     response = put_item(
         client,
         "not-an-id",
-        {"name": "Milk", "itemCategoryId": str(drinks), "sizes": SIZES},
+        item_body("Milk", drinks, sizes=SIZES),
     )
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-def test_update_documents_its_conflict_problems(client: TestClient) -> None:
+def test_update_documents_its_conflict_problems(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a response that can return several problem types lists their
     schemas in a oneOf with a discriminator on type.
     """
-    paths = client.get("/openapi.json").json()["paths"]
-    conflict = paths[f"{PATH}/{{itemId}}"]["put"]["responses"]["409"]
-    assert conflict["content"] == expected_problem_content(
-        ("/problems/archived", "ArchivedProblem"),
-        ("/problems/name-conflict", "ItemNameConflictProblem"),
+    content = documented_problem_content(
+        openapi_document, f"{PATH}/{{itemId}}", "put", "409"
+    )
+    assert content == expected_problem_content(
+        (ARCHIVED_TYPE, "ArchivedProblem"),
+        (NAME_CONFLICT_TYPE, "ItemNameConflictProblem"),
     )
 
 
@@ -1442,14 +1386,15 @@ def test_delete_returns_not_found_problem_for_a_malformed_id(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
+def test_delete_documents_its_in_use_problem(openapi_document: dict[str, Any]) -> None:
     """DESIGN.md OpenAPI: each operation's response for a status references the schema
     of the problem type it can return.
     """
-    paths = client.get("/openapi.json").json()["paths"]
-    conflict = paths[f"{PATH}/{{itemId}}"]["delete"]["responses"]["409"]
-    assert conflict["content"] == expected_problem_content(
-        ("/problems/in-use/transaction", "InUseTransactionProblem"),
+    content = documented_problem_content(
+        openapi_document, f"{PATH}/{{itemId}}", "delete", "409"
+    )
+    assert content == expected_problem_content(
+        (IN_USE_TRANSACTION_TYPE, "InUseTransactionProblem"),
     )
 
 
@@ -1560,22 +1505,19 @@ def test_archive_actions_return_not_found_problem_for_a_malformed_id(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-def test_unarchive_documents_its_parent_archived_problem(client: TestClient) -> None:
+def test_unarchive_documents_its_parent_archived_problem(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a problem type with extension members has a schema for each
     resource that returns it.
     """
-    document = client.get("/openapi.json").json()
-    operation = document["paths"][f"{PATH}/{{itemId}}/unarchive"]["post"]
-    schemas = document["components"]["schemas"]
-    conflict = operation["responses"]["409"]["content"]["application/problem+json"]
-    assert conflict["schema"] == {
-        "$ref": "#/components/schemas/ItemParentArchivedProblem"
-    }
-    properties = schemas["ItemParentArchivedProblem"]["properties"]
-    assert properties["type"]["const"] == "/problems/parent-archived/item-category"
-    assert (
-        properties["itemCategory"]["$ref"]
-        == "#/components/schemas/ItemCategoryReference"
+    assert_documents_problem_schema(
+        openapi_document,
+        f"{PATH}/{{itemId}}/unarchive",
+        "post",
+        PARENT_ARCHIVED_ITEM_CATEGORY_TYPE,
+        "ItemParentArchivedProblem",
+        {"itemCategory": "ItemCategoryReference"},
     )
 
 

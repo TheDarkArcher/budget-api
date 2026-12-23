@@ -10,8 +10,8 @@ from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from problems import (
     NOT_FOUND_PROBLEM,
-    VALIDATION_PROBLEM,
     assert_problem,
+    expected_parameter_sent_twice_problem,
     expected_parameter_validation_problem,
     without_error_details,
 )
@@ -87,12 +87,7 @@ def test_parameter_sent_twice_returns_validation_problem(
     """
     response = probe_client.get(f"/api/v1/test/things?{query}")
     problem_body = assert_problem(response, 422)
-    assert problem_body == {
-        **VALIDATION_PROBLEM,
-        "errors": [
-            {"detail": "Send this parameter only once.", "parameter": parameter}
-        ],
-    }
+    assert problem_body == expected_parameter_sent_twice_problem(parameter)
 
 
 @pytest.mark.usefixtures("dummy_user")

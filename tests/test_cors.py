@@ -24,11 +24,12 @@ def preflight(
     origin: str,
     method: str = "GET",
     request_headers: str | None = None,
+    path: str = "/health/live",
 ) -> Response:
     headers = {"Origin": origin, "Access-Control-Request-Method": method}
     if request_headers is not None:
         headers["Access-Control-Request-Headers"] = request_headers
-    return client.options("/health/live", headers=headers)
+    return client.options(path, headers=headers)
 
 
 @pytest.fixture
@@ -66,10 +67,7 @@ def test_preflight_to_the_api_needs_no_current_user(cors_client: TestClient) -> 
     """DESIGN.md Architecture: CORS preflight requests are answered before the
     current-user resolver.
     """
-    response = cors_client.options(
-        "/api/v1/me",
-        headers={"Origin": ALLOWED_ORIGIN, "Access-Control-Request-Method": "GET"},
-    )
+    response = preflight(cors_client, ALLOWED_ORIGIN, path="/api/v1/me")
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
 

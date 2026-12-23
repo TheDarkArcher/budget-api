@@ -1,6 +1,11 @@
 """Tests for the user business rules, with fake data access."""
 
 import pytest
+from constants import (
+    EXPECTED_DEFAULT_CATEGORY_LINKS,
+    EXPECTED_DEFAULT_ITEM_CATEGORIES,
+    EXPECTED_DEFAULT_TRANSACTION_CATEGORIES,
+)
 from fakes import (
     USER_ID,
     FakeDatabase,
@@ -24,12 +29,8 @@ def test_creates_the_default_transaction_categories(
         for owner, category in fake_database.transaction_categories.values()
     ]
     assert sorted(created) == sorted(
-        [
-            (USER_ID, "Salary", "income"),
-            (USER_ID, "Groceries", "expense"),
-            (USER_ID, "Rent", "expense"),
-            (USER_ID, "Bills", "expense"),
-        ]
+        (USER_ID, name, category_type)
+        for name, category_type in EXPECTED_DEFAULT_TRANSACTION_CATEGORIES
     )
 
 
@@ -45,12 +46,7 @@ def test_creates_the_default_item_categories(
         for owner, category in fake_database.item_categories.values()
     ]
     assert sorted(created) == sorted(
-        [
-            (USER_ID, "Food & Drink"),
-            (USER_ID, "Household"),
-            (USER_ID, "Personal Care"),
-            (USER_ID, "General / Other"),
-        ]
+        (USER_ID, name) for name in EXPECTED_DEFAULT_ITEM_CATEGORIES
     )
 
 
@@ -72,17 +68,7 @@ def test_links_the_default_categories(
         )
         for link in fake_database.category_links
     ]
-    assert sorted(links) == sorted(
-        [
-            ("Salary", "General / Other"),
-            ("Groceries", "Food & Drink"),
-            ("Groceries", "Household"),
-            ("Groceries", "Personal Care"),
-            ("Rent", "General / Other"),
-            ("Bills", "Household"),
-            ("Bills", "General / Other"),
-        ]
-    )
+    assert sorted(links) == sorted(EXPECTED_DEFAULT_CATEGORY_LINKS)
 
 
 def test_a_misspelt_item_category_link_fails_instead_of_adding_a_category(

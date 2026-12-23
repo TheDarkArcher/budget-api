@@ -5,16 +5,29 @@ from functools import partial
 from typing import Any
 from uuid import UUID
 
-import httpx2
 import pytest
+from api_calls import (
+    expected_page,
+    expected_reference,
+    post_record,
+    put_record,
+    response_parts,
+    with_parsed_archive_time,
+)
 from constants import ARCHIVED_AT, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
+    ARCHIVED_TYPE,
     IN_USE_ITEM_CATEGORY_PROBLEM,
+    IN_USE_ITEM_CATEGORY_TYPE,
     IN_USE_TRANSACTION_PROBLEM,
+    IN_USE_TRANSACTION_TYPE,
+    NAME_CONFLICT_TYPE,
     NOT_FOUND_PROBLEM,
+    assert_documents_problem_schema,
     assert_problem,
+    documented_problem_content,
     expected_body_validation_problem,
     expected_name_conflict_problem,
     expected_parameter_validation_problem,
@@ -35,12 +48,6 @@ from records import (
     table_id_named,
     table_rows_count,
 )
-from responses import (
-    expected_page,
-    expected_reference,
-    response_parts,
-    with_parsed_archive_time,
-)
 from sql import transaction_time
 from sqlalchemy import Connection
 
@@ -52,17 +59,15 @@ from sqlalchemy import Connection
 PATH = "/api/v1/transaction-categories"
 
 
-def post_category(
-    client: TestClient, body: dict[str, Any], key: str | None = None
-) -> httpx2.Response:
-    headers = {} if key is None else {"Idempotency-Key": key}
-    return client.post(PATH, json=body, headers=headers)
+post_category = partial(post_record, PATH)
 
 
-def put_category(
-    client: TestClient, category_id: UUID | str, body: dict[str, str]
-) -> httpx2.Response:
-    return client.put(f"{PATH}/{category_id}", json=body)
+put_category = partial(put_record, PATH)
+
+
+def category_body(name: str, category_type: str) -> dict[str, str]:
+    """A transaction category's request body."""
+    return {"name": name, "type": category_type}
 
 
 category_id_named = partial(table_id_named, TRANSACTION_CATEGORIES)
@@ -184,7 +189,7 @@ def test_create_returns_created_with_the_categorys_location(
     """DESIGN.md Status Codes: 201 for created, with a Location header holding the new
     record's path.
     """
-    response = post_category(client, {"name": "Gifts", "type": "income"})
+    response = post_category(client, category_body("Gifts", "income"))
     category_id = category_id_named(connection, "Gifts", dummy_user)
     assert response.status_code == 201
     assert response.headers["location"] == f"{PATH}/{category_id}"
@@ -195,7 +200,7 @@ def test_create_returns_the_new_category_with_its_type(
     client: TestClient, connection: Connection, category_type: str, dummy_user: UUID
 ) -> None:
     """DESIGN.md Lookup Resources: a transaction category's type is set on create."""
-    response = post_category(client, {"name": "Gifts", "type": category_type})
+    response = post_category(client, category_body("Gifts", category_type))
     category_id = category_id_named(connection, "Gifts", dummy_user)
     assert response.status_code == 201
     assert response.json() == expected_category(category_id, "Gifts", category_type)
@@ -208,7 +213,7 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request returns
     the original response.
     """
-    body = {"name": "Gifts", "type": "expense"}
+    body = category_body("Gifts", "expense")
     first = post_category(client, body, IDEMPOTENCY_KEY)
     repeat = post_category(client, body, IDEMPOTENCY_KEY)
     assert response_parts(repeat) == response_parts(first)
@@ -220,7 +225,7 @@ def test_create_repeated_with_the_same_idempotency_key_creates_one_category(
     """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request creates
     no second record.
     """
-    body = {"name": "Gifts", "type": "expense"}
+    body = category_body("Gifts", "expense")
     post_category(client, body, IDEMPOTENCY_KEY)
     post_category(client, body, IDEMPOTENCY_KEY)
     assert categories_count(connection, dummy_user) == 1
@@ -233,7 +238,7 @@ def test_create_returns_validation_problem_for_a_type_other_than_income_or_expen
     """DESIGN.md Categories: transaction categories are either income or expense,
     checked first in HTTP handlers.
     """
-    response = post_category(client, {"name": "Gifts", "type": "transfer"})
+    response = post_category(client, category_body("Gifts", "transfer"))
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
         "/type"
@@ -257,7 +262,7 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     ignoring case.
     """
     category_id = add_transaction_category(connection, dummy_user, "Gifts")
-    response = post_category(client, {"name": "GIFTS", "type": "income"})
+    response = post_category(client, category_body("GIFTS", "income"))
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
         "transaction category", expected_reference(category_id, "Gifts")
@@ -273,7 +278,7 @@ def test_create_returns_name_conflict_problem_for_an_archived_categorys_name(
     category_id = add_transaction_category(
         connection, dummy_user, "Gifts", archived=True
     )
-    response = post_category(client, {"name": "Gifts", "type": "expense"})
+    response = post_category(client, category_body("Gifts", "expense"))
     problem_body = with_parsed_existing_archive_time(assert_problem(response, 409))
     assert problem_body == expected_name_conflict_problem(
         "transaction category", expected_reference(category_id, "Gifts", ARCHIVED_AT)
@@ -285,28 +290,25 @@ def test_create_accepts_a_name_another_user_has(
 ) -> None:
     """DESIGN.md Archiving and Deleting: names are unique per user."""
     add_transaction_category(connection, alice.user, "Gifts")
-    response = post_category(client, {"name": "Gifts", "type": "expense"})
+    response = post_category(client, category_body("Gifts", "expense"))
     category_id = category_id_named(connection, "Gifts", dummy_user)
     assert response.status_code == 201
     assert response.json() == expected_category(category_id, "Gifts", "expense")
 
 
-def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
+def test_create_documents_its_name_conflict_problem(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a problem type with extension members has a schema for each
     resource that returns it.
     """
-    document = client.get("/openapi.json").json()
-    operation = document["paths"][PATH]["post"]
-    schemas = document["components"]["schemas"]
-    conflict = operation["responses"]["409"]["content"]["application/problem+json"]
-    assert conflict["schema"] == {
-        "$ref": "#/components/schemas/TransactionCategoryNameConflictProblem"
-    }
-    properties = schemas["TransactionCategoryNameConflictProblem"]["properties"]
-    assert properties["type"]["const"] == "/problems/name-conflict"
-    assert (
-        properties["existing"]["$ref"]
-        == "#/components/schemas/TransactionCategoryReference"
+    assert_documents_problem_schema(
+        openapi_document,
+        PATH,
+        "post",
+        NAME_CONFLICT_TYPE,
+        "TransactionCategoryNameConflictProblem",
+        {"existing": "TransactionCategoryReference"},
     )
 
 
@@ -414,7 +416,7 @@ def test_update_returns_validation_problem_for_type_in_the_body(
     PUT.
     """
     category_id = add_transaction_category(connection, dummy_user, "Gifts")
-    body = {"name": "Presents", "type": category_type}
+    body = category_body("Presents", category_type)
     response = put_category(client, category_id, body)
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_body_validation_problem(
@@ -488,15 +490,18 @@ def test_update_returns_not_found_problem_for_a_malformed_id(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-def test_update_documents_its_conflict_problems(client: TestClient) -> None:
+def test_update_documents_its_conflict_problems(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a response that can return several problem types lists their
     schemas in a oneOf with a discriminator on type.
     """
-    paths = client.get("/openapi.json").json()["paths"]
-    conflict = paths[f"{PATH}/{{transactionCategoryId}}"]["put"]["responses"]["409"]
-    assert conflict["content"] == expected_problem_content(
-        ("/problems/archived", "ArchivedProblem"),
-        ("/problems/name-conflict", "TransactionCategoryNameConflictProblem"),
+    content = documented_problem_content(
+        openapi_document, f"{PATH}/{{transactionCategoryId}}", "put", "409"
+    )
+    assert content == expected_problem_content(
+        (ARCHIVED_TYPE, "ArchivedProblem"),
+        (NAME_CONFLICT_TYPE, "TransactionCategoryNameConflictProblem"),
     )
 
 
@@ -598,15 +603,16 @@ def test_delete_returns_not_found_problem_for_a_malformed_id(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-def test_delete_documents_its_in_use_problems(client: TestClient) -> None:
+def test_delete_documents_its_in_use_problems(openapi_document: dict[str, Any]) -> None:
     """DESIGN.md OpenAPI: a response that can return several problem types lists their
     schemas in a oneOf with a discriminator on type.
     """
-    paths = client.get("/openapi.json").json()["paths"]
-    conflict = paths[f"{PATH}/{{transactionCategoryId}}"]["delete"]["responses"]["409"]
-    assert conflict["content"] == expected_problem_content(
-        ("/problems/in-use/transaction", "InUseTransactionProblem"),
-        ("/problems/in-use/item-category", "InUseItemCategoryProblem"),
+    content = documented_problem_content(
+        openapi_document, f"{PATH}/{{transactionCategoryId}}", "delete", "409"
+    )
+    assert content == expected_problem_content(
+        (IN_USE_TRANSACTION_TYPE, "InUseTransactionProblem"),
+        (IN_USE_ITEM_CATEGORY_TYPE, "InUseItemCategoryProblem"),
     )
 
 

@@ -1,4 +1,4 @@
-"""Helpers shared by tests of the API's success responses."""
+"""Helpers for tests that call the API: sending requests and checking responses."""
 
 from collections.abc import Callable
 from datetime import datetime
@@ -6,6 +6,27 @@ from typing import Any
 from uuid import UUID
 
 import httpx2
+from fastapi.testclient import TestClient
+
+from app.core.dummy_user import DUMMY_USER_ID, DUMMY_USER_NAME
+
+# The dummy user as a response carries it.
+EXPECTED_DUMMY_USER = {"id": str(DUMMY_USER_ID), "name": DUMMY_USER_NAME}
+
+
+def post_record(
+    path: str, client: TestClient, body: dict[str, Any], key: str | None = None
+) -> httpx2.Response:
+    """Create a record at a collection path, sending ``key`` as its Idempotency-Key."""
+    headers = {} if key is None else {"Idempotency-Key": key}
+    return client.post(path, json=body, headers=headers)
+
+
+def put_record(
+    path: str, client: TestClient, record_id: UUID | str, body: dict[str, Any]
+) -> httpx2.Response:
+    """Replace the record with the id given under a collection path."""
+    return client.put(f"{path}/{record_id}", json=body)
 
 
 def response_parts(response: httpx2.Response) -> tuple[int, str, bytes]:

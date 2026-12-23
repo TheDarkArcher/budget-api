@@ -5,7 +5,7 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytest
-from constants import ARCHIVED_AT
+from constants import ARCHIVED_AT, HALF_LITRE, TWO_LITRES
 from fakes import (
     NOW,
     UNKNOWN_ID,
@@ -16,8 +16,8 @@ from fakes import (
     FakeTagRepository,
     ItemTagLink,
     Owned,
-    stored_sizes,
 )
+from service_helpers import expected_record_reference
 
 from app.core.errors import (
     ArchivedError,
@@ -34,7 +34,6 @@ from app.domain.items import (
     SizeUnit,
 )
 from app.domain.lists import ArchivedFilter
-from app.domain.references import Reference
 from app.services.items import (
     ItemNameConflictError,
     ItemParentArchivedError,
@@ -52,15 +51,7 @@ from app.services.items import (
 # ============================
 
 
-SIZES = [Size(Decimal(2), SizeUnit.L), Size(Decimal(500), SizeUnit.ML)]
-
-
-def expected_item_category_reference(item_category: ItemCategory) -> Reference:
-    return Reference(
-        id=item_category.id,
-        name=item_category.name,
-        archived_at=item_category.archived_at,
-    )
+SIZES = [TWO_LITRES, HALF_LITRE]
 
 
 def invalid_item_category_id(fake_database: FakeDatabase, reference: str) -> UUID:
@@ -125,9 +116,8 @@ def test_create_item_stores_its_sizes(
         SIZES,
         [],
     )
-    assert stored_sizes(fake_database) == {
-        (created.item.id, Size(Decimal(2), SizeUnit.L), None),
-        (created.item.id, Size(Decimal(500), SizeUnit.ML), None),
+    assert fake_database.stored_sizes() == {
+        (created.item.id, size, None) for size in SIZES
     }
 
 
@@ -274,7 +264,7 @@ def test_create_item_raises_name_conflict_naming_the_item_and_its_category(
         )
     assert (raised.value.existing, raised.value.item_category) == (
         existing,
-        expected_item_category_reference(dairy),
+        expected_record_reference(dairy),
     )
 
 
@@ -300,7 +290,7 @@ def test_get_item_returns_the_users_item_with_its_category_sizes_and_tags(
         fake_item_repo, fake_item_category_repo, USER_ID, item.id
     ) == ItemWithDetails(
         item,
-        expected_item_category_reference(beverages),
+        expected_record_reference(beverages),
         (ItemSize(id=size.id, value=Decimal(2), unit=SizeUnit.L, archived_at=None),),
         (dairy,),
     )
@@ -351,7 +341,7 @@ def test_update_item_returns_the_item_with_its_new_values(
     (size,) = updated.sizes
     assert updated == ItemWithDetails(
         expected,
-        expected_item_category_reference(dairy),
+        expected_record_reference(dairy),
         (ItemSize(id=size.id, value=Decimal(500), unit=SizeUnit.G, archived_at=None),),
         (treats,),
     )
@@ -540,7 +530,7 @@ def test_update_item_raises_name_conflict_naming_the_item_and_its_category(
         )
     assert (raised.value.existing, raised.value.item_category) == (
         existing,
-        expected_item_category_reference(breakfast),
+        expected_record_reference(breakfast),
     )
 
 
@@ -597,7 +587,7 @@ def test_archive_item_archives_its_sizes_at_its_archive_time(
     assert fake_database.items == {
         smoothie.id: Owned(USER_ID, replace(smoothie, archived_at=NOW))
     }
-    assert stored_sizes(fake_database) == {
+    assert fake_database.stored_sizes() == {
         (smoothie.id, Size(size.value, size.unit), NOW)
     }
 
@@ -617,7 +607,7 @@ def test_archive_item_returns_it_with_the_sizes_archived_with_it(
     )
     assert archived == ItemWithDetails(
         replace(smoothie, archived_at=NOW),
-        expected_item_category_reference(beverages),
+        expected_record_reference(beverages),
         (replace(size, archived_at=NOW),),
         (),
     )
@@ -652,7 +642,7 @@ def test_archive_item_returns_an_archived_item_unchanged(
         fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id
     )
     assert archived == ItemWithDetails(
-        archived_smoothie, expected_item_category_reference(beverages), (size,), ()
+        archived_smoothie, expected_record_reference(beverages), (size,), ()
     )
 
 
@@ -682,9 +672,7 @@ def test_unarchive_item_restores_the_sizes_archived_with_it(
             USER_ID, replace(archived_smoothie, archived_at=None)
         )
     }
-    assert stored_sizes(fake_database) == {
-        (archived_smoothie.id, Size(Decimal(2), SizeUnit.L), None)
-    }
+    assert fake_database.stored_sizes() == {(archived_smoothie.id, TWO_LITRES, None)}
 
 
 def test_unarchive_item_leaves_an_active_item_unchanged(
@@ -712,7 +700,7 @@ def test_unarchive_item_returns_an_active_item_unchanged(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
     )
     assert unarchived == ItemWithDetails(
-        smoothie, expected_item_category_reference(beverages), (size,), ()
+        smoothie, expected_record_reference(beverages), (size,), ()
     )
 
 
@@ -731,9 +719,7 @@ def test_unarchive_item_raises_parent_archived_naming_its_item_category(
         unarchive_item(
             fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id
         )
-    assert raised.value.item_category == expected_item_category_reference(
-        archived_beverages
-    )
+    assert raised.value.item_category == expected_record_reference(archived_beverages)
 
 
 def test_unarchive_item_raises_not_found_for_an_unknown_id(

@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 from uuid import UUID
 
 import pytest
+from api_calls import EXPECTED_DUMMY_USER
 from constants import ALLOWED_ORIGIN, WRITTEN_USER_ID
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
@@ -20,7 +21,7 @@ from sqlalchemy import Connection, tstring
 from app.api import current_user
 from app.api.dependencies import ConnectionDep, CurrentUserDep
 from app.core.config import get_settings
-from app.core.dummy_user import DUMMY_USER_ID, DUMMY_USER_NAME
+from app.core.dummy_user import DUMMY_USER_ID
 from app.core.errors import ArchivedError
 from app.domain.users import User
 from app.repositories.users import UserRepository
@@ -80,7 +81,7 @@ def test_requests_act_as_the_dummy_user(probe_client: TestClient) -> None:
     """
     response = probe_client.get("/api/v1/test/whoami")
     assert response.status_code == 200
-    assert response.json() == {"id": str(DUMMY_USER_ID), "name": DUMMY_USER_NAME}
+    assert response.json() == EXPECTED_DUMMY_USER
 
 
 @pytest.mark.usefixtures("dummy_user")

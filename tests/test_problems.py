@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import partial
 from http import HTTPStatus
 from typing import Annotated, Any
@@ -10,21 +10,27 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from api_calls import expected_reference
+from constants import ARCHIVED_AT
 from fastapi import APIRouter, FastAPI, Query, Response
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
     FORBIDDEN_PROBLEM,
+    IDEMPOTENCY_KEY_MISMATCH_TYPE,
     IN_USE_ITEM_CATEGORY_PROBLEM,
     IN_USE_ITEM_PROBLEM,
     IN_USE_TRANSACTION_PROBLEM,
     INTERNAL_ERROR_PROBLEM,
+    INVALID_REFERENCE_TYPE,
+    NAME_CONFLICT_TYPE,
     NOT_FOUND_PROBLEM,
     VALIDATION_PROBLEM,
     assert_exception_logged,
     assert_problem,
     expected_body_validation_problem,
     expected_parameter_validation_problem,
+    with_parsed_item_category_archive_time,
     without_error_details,
 )
 
@@ -52,6 +58,14 @@ from app.schemas.problems import ProblemErrorEntry
 
 
 INTERNAL_DETAIL = "connection string postgresql://secret"
+# A path whose thing id is malformed, and a body ProbeBody accepts.
+MALFORMED_THING_PATH = "/api/v1/test/things/not-an-id"
+VALID_BODY = {"pageSize": 1, "sizes": []}
+# Request options whose page size parameter and Idempotency-Key are both invalid.
+INVALID_PARAMETERS: dict[str, Any] = {
+    "params": {"pageSize": "many"},
+    "headers": {"Idempotency-Key": "k" * 256},
+}
 EXISTING_ID = UUID("00000000-0000-7000-8000-00000000000a")
 THING_ID = UUID("00000000-0000-7000-8000-00000000000b")
 # A problem type whose errors entries carry extension members.
@@ -62,7 +76,6 @@ ENTRY_MEMBERS_PROBLEM = ProblemType(
 )
 ITEM_CATEGORY_ID = UUID("00000000-0000-7000-8000-00000000000c")
 TRANSACTION_CATEGORY_ID = UUID("00000000-0000-7000-8000-00000000000d")
-ITEM_CATEGORY_ARCHIVED_AT = datetime(2026, 11, 24, 9, 30, tzinfo=UTC)
 # Each domain error the API reports, keyed by the probe route's ``kind``.
 DOMAIN_ERRORS: dict[str, Callable[[], DomainError]] = {
     "in-use-transaction": partial(InUseError, Blocker.TRANSACTION),
@@ -136,7 +149,7 @@ def entry_members_problem() -> None:
         item_category=ProbeReference(
             id=ITEM_CATEGORY_ID,
             name="Household",
-            archived_at=ITEM_CATEGORY_ARCHIVED_AT,
+            archived_at=ARCHIVED_AT,
         ),
         transaction_category=ProbeReference(
             id=TRANSACTION_CATEGORY_ID, name="Groceries", archived_at=None
@@ -304,9 +317,8 @@ def test_invalid_parameters_are_named_in_the_validation_problem(
     """
     response = probe_client.post(
         "/api/v1/test/things",
-        params={"pageSize": "many"},
-        json={"pageSize": 1, "sizes": []},
-        headers={"Idempotency-Key": "k" * 256},
+        json=VALID_BODY,
+        **INVALID_PARAMETERS,
     )
     problem_body = assert_problem(response, 422)
     assert without_error_details(problem_body) == expected_parameter_validation_problem(
@@ -323,8 +335,8 @@ def test_invalid_parameters_are_named_in_the_validation_problem(
 def test_malformed_path_id_returns_not_found_problem(probe_client: TestClient) -> None:
     """DESIGN.md Status Codes: 404 for a malformed id in the path."""
     response = probe_client.put(
-        "/api/v1/test/things/not-an-id",
-        json={"pageSize": 1, "sizes": []},
+        MALFORMED_THING_PATH,
+        json=VALID_BODY,
     )
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
@@ -337,7 +349,7 @@ def test_malformed_path_id_returns_not_found_problem_even_if_the_body_is_invalid
     """DESIGN.md Errors: a malformed path id comes before request validation in the
     error order.
     """
-    response = probe_client.put("/api/v1/test/things/not-an-id", json={})
+    response = probe_client.put(MALFORMED_THING_PATH, json={})
     problem_body = assert_problem(response, 404)
     assert problem_body == NOT_FOUND_PROBLEM
 
@@ -398,15 +410,11 @@ def test_named_problem_has_its_type_title_and_extension_members(
     response = probe_client.post("/api/v1/test/conflict")
     problem_body = assert_problem(response, 409)
     assert problem_body == {
-        "type": "/problems/name-conflict",
+        "type": NAME_CONFLICT_TYPE,
         "title": "Name already in use",
         "status": 409,
         "detail": "A payee named 'Corner Store' exists.",
-        "existing": {
-            "id": str(EXISTING_ID),
-            "name": "Corner Store",
-            "archivedAt": None,
-        },
+        "existing": expected_reference(EXISTING_ID, "Corner Store"),
     }
 
 
@@ -418,7 +426,7 @@ def test_named_problem_carries_its_errors_entries(probe_client: TestClient) -> N
     response = probe_client.post("/api/v1/test/invalid-reference")
     problem_body = assert_problem(response, 422)
     assert problem_body == {
-        "type": "/problems/invalid-reference",
+        "type": INVALID_REFERENCE_TYPE,
         "title": "Invalid reference",
         "status": 422,
         "detail": "The request refers to records that can't be used.",
@@ -435,7 +443,9 @@ def test_named_problem_errors_entries_carry_their_extension_members(
     """
     response = probe_client.post("/api/v1/test/entry-members-problem")
     problem_body = assert_problem(response, 422)
-    assert problem_body == {
+    [entry] = problem_body["errors"]
+    errors = [with_parsed_item_category_archive_time(entry)]
+    assert {**problem_body, "errors": errors} == {
         "type": "/problems/probe-entry-members",
         "title": "Probe entry members problem",
         "status": 422,
@@ -444,16 +454,12 @@ def test_named_problem_errors_entries_carry_their_extension_members(
             {
                 "detail": "Household isn't linked to Groceries.",
                 "pointer": "/lines/1/itemSizeId",
-                "itemCategory": {
-                    "id": str(ITEM_CATEGORY_ID),
-                    "name": "Household",
-                    "archivedAt": "2026-11-24T09:30:00Z",
-                },
-                "transactionCategory": {
-                    "id": str(TRANSACTION_CATEGORY_ID),
-                    "name": "Groceries",
-                    "archivedAt": None,
-                },
+                "itemCategory": expected_reference(
+                    ITEM_CATEGORY_ID, "Household", ARCHIVED_AT
+                ),
+                "transactionCategory": expected_reference(
+                    TRANSACTION_CATEGORY_ID, "Groceries"
+                ),
             }
         ],
     }
@@ -532,12 +538,10 @@ def test_domain_error_returns_its_problem(
         pytest.param(
             "POST",
             "/api/v1/test/things",
-            {"params": {"pageSize": "many"}, "headers": {"Idempotency-Key": "k" * 256}},
+            INVALID_PARAMETERS,
             id="parameters",
         ),
-        pytest.param(
-            "PUT", "/api/v1/test/things/not-an-id", {"json": {}}, id="path id"
-        ),
+        pytest.param("PUT", MALFORMED_THING_PATH, {"json": {}}, id="path id"),
     ],
 )
 def test_missing_current_user_returns_forbidden_problem_even_if_the_request_is_invalid(
@@ -599,7 +603,7 @@ def test_reused_key_returns_mismatch_problem_even_if_the_create_would_be_refused
     response = post_thing(probe_client, "key", name="kg", refuse=refuse)
     problem_body = assert_problem(response, 422)
     assert problem_body == {
-        "type": "/problems/idempotency-key-mismatch",
+        "type": IDEMPOTENCY_KEY_MISMATCH_TYPE,
         "title": "Idempotency key reused",
         "status": 422,
         "detail": "The Idempotency-Key was already used with a different request.",

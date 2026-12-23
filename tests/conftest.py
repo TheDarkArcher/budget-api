@@ -3,6 +3,7 @@
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -27,7 +28,8 @@ from records import (
     delete_world,
     make_world,
 )
-from sqlalchemy import Connection, Engine
+from sqlalchemy import Connection, Engine, create_engine, make_url
+from sqlalchemy.pool import NullPool
 from testcontainers.community.postgres import PostgresContainer
 
 from app.api import v1
@@ -84,6 +86,19 @@ def engine(postgres: PostgresContainer) -> Iterator[Engine]:
         yield engine
         engine.dispose()
     clear_caches()
+
+
+@pytest.fixture
+def admin(postgres: PostgresContainer) -> Iterator[Engine]:
+    """An engine on the container's default database, for creating databases.
+
+    Each statement commits on its own, as ``CREATE DATABASE`` and ``DROP DATABASE``
+    can't run in a transaction.
+    """
+    url = make_url(postgres.get_connection_url()).set(drivername="postgresql+psycopg")
+    engine = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture
@@ -167,6 +182,13 @@ def app(make_app: Callable[[], FastAPI]) -> FastAPI:
 def client(app: FastAPI) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def openapi_document(client: TestClient) -> dict[str, Any]:
+    """The OpenAPI document the app serves at ``/openapi.json``."""
+    document: dict[str, Any] = client.get("/openapi.json").json()
+    return document
 
 
 @pytest.fixture

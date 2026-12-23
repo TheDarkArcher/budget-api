@@ -6,6 +6,19 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from problems import (
+    ARCHIVED_TYPE,
+    IDEMPOTENCY_KEY_MISMATCH_TYPE,
+    IN_USE_ITEM_CATEGORY_TYPE,
+    IN_USE_ITEM_TYPE,
+    IN_USE_TRANSACTION_TYPE,
+    INVALID_REFERENCE_TYPE,
+    NAME_CONFLICT_TYPE,
+    PARENT_ARCHIVED_ITEM_CATEGORY_TYPE,
+    PROBLEM_JSON,
+    SCHEMA_REF_PREFIX,
+    VALIDATION_TYPE,
+)
 
 from export_openapi import OPENAPI_PATH
 
@@ -42,44 +55,33 @@ CAMEL_CASE = re.compile(r"^[a-z][a-zA-Z0-9]*$")
 # and at case changes, keeping acronyms such as URL whole.
 TITLE_WORD_BOUNDARIES = re.compile(r"-|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-PROBLEM_MEDIA_TYPE = "application/problem+json"
-SCHEMA_REF_PREFIX = "#/components/schemas/"
 # Words a title keeps as they're written, such as units.
 WORDS_AS_WRITTEN = {"ms"}
 # Names that aren't words, with titles saying what they hold.
 TITLES_BY_HAND = {"q": "Search"}
 
-NAME_CONFLICT = "/problems/name-conflict"
-ARCHIVED = "/problems/archived"
-PARENT_ARCHIVED_ITEM_CATEGORY = "/problems/parent-archived/item-category"
-IN_USE_TRANSACTION = "/problems/in-use/transaction"
-IN_USE_ITEM_CATEGORY = "/problems/in-use/item-category"
-IN_USE_ITEM = "/problems/in-use/item"
-VALIDATION = "/problems/validation"
-INVALID_REFERENCE = "/problems/invalid-reference"
-IDEMPOTENCY_KEY_MISMATCH = "/problems/idempotency-key-mismatch"
 # The 409 problem types from the Problems column of Lookup Resources that
 # depend on the resource.
 IN_USE_TYPES = {
-    "payees": {IN_USE_TRANSACTION},
+    "payees": {IN_USE_TRANSACTION_TYPE},
     "tags": set(),
-    "transaction-categories": {IN_USE_TRANSACTION, IN_USE_ITEM_CATEGORY},
-    "item-categories": {IN_USE_ITEM},
-    "items": {IN_USE_TRANSACTION},
+    "transaction-categories": {IN_USE_TRANSACTION_TYPE, IN_USE_ITEM_CATEGORY_TYPE},
+    "item-categories": {IN_USE_ITEM_TYPE},
+    "items": {IN_USE_TRANSACTION_TYPE},
 }
-UNARCHIVE_TYPES = {"items": {PARENT_ARCHIVED_ITEM_CATEGORY}}
+UNARCHIVE_TYPES = {"items": {PARENT_ARCHIVED_ITEM_CATEGORY_TYPE}}
 # Resources deleted rather than archived, so never archived when updated.
 NEVER_ARCHIVED = {"tags"}
 # Problem types by their `errors` column in the Problem types table.
-TYPES_WITH_ERRORS = [VALIDATION, INVALID_REFERENCE]
+TYPES_WITH_ERRORS = [VALIDATION_TYPE, INVALID_REFERENCE_TYPE]
 TYPES_WITHOUT_ERRORS = [
-    NAME_CONFLICT,
-    ARCHIVED,
-    PARENT_ARCHIVED_ITEM_CATEGORY,
-    IN_USE_TRANSACTION,
-    IN_USE_ITEM_CATEGORY,
-    IN_USE_ITEM,
-    IDEMPOTENCY_KEY_MISMATCH,
+    NAME_CONFLICT_TYPE,
+    ARCHIVED_TYPE,
+    PARENT_ARCHIVED_ITEM_CATEGORY_TYPE,
+    IN_USE_TRANSACTION_TYPE,
+    IN_USE_ITEM_CATEGORY_TYPE,
+    IN_USE_ITEM_TYPE,
+    IDEMPOTENCY_KEY_MISMATCH_TYPE,
 ]
 # The advice each problem schema's `type` description gives.
 UNKNOWN_TYPE_ADVICE = "as a plain problem, from its `status`, `title` and `detail`"
@@ -91,17 +93,20 @@ PROBLEM_SCHEMAS = {
     for name, schema in SCHEMAS.items()
     if {"type", "status"} <= set(schema.get("properties", {}))
 }
-OPERATIONS = [
-    pytest.param(method, path, operation, id=f"{method} {path}")
+# Every operation, as its method, path and operation object.
+DOCUMENTED_OPERATIONS = [
+    (method, path, operation)
     for path, path_item in DOCUMENT["paths"].items()
     for method, operation in path_item.items()
     if method in HTTP_METHODS
 ]
+OPERATIONS = [
+    pytest.param(method, path, operation, id=f"{method} {path}")
+    for method, path, operation in DOCUMENTED_OPERATIONS
+]
 OPERATION_TAGS = {
     tag
-    for path_item in DOCUMENT["paths"].values()
-    for method, operation in path_item.items()
-    if method in HTTP_METHODS
+    for _, _, operation in DOCUMENTED_OPERATIONS
     for tag in operation.get("tags", [])
 }
 DECLARED_TAGS = {tag["name"] for tag in DOCUMENT.get("tags", [])}
@@ -117,9 +122,7 @@ NAMED_REQUEST_SCHEMAS = [
 ]
 SEARCH_PATTERNS = [
     pytest.param(parameter["schema"].get("pattern", ""), id=f"{method} {path}")
-    for path, path_item in DOCUMENT["paths"].items()
-    for method, operation in path_item.items()
-    if method in HTTP_METHODS
+    for method, path, operation in DOCUMENTED_OPERATIONS
     for parameter in operation.get("parameters", [])
     if parameter["name"] == "q"
 ]
@@ -226,19 +229,19 @@ def expected_problem_types(
     if status == "422":
         if "422" not in expected_problem_statuses(path, operation):
             return set()
-        expected = {VALIDATION}
+        expected = {VALIDATION_TYPE}
         body = operation.get("requestBody", {}).get("content", {})
         if any(holds_ids(media["schema"]) for media in body.values()):
-            expected.add(INVALID_REFERENCE)
+            expected.add(INVALID_REFERENCE_TYPE)
         if method == "post" and not rest:
-            expected.add(IDEMPOTENCY_KEY_MISMATCH)
+            expected.add(IDEMPOTENCY_KEY_MISMATCH_TYPE)
         return expected
     match rest, method:
         case [], "post":
-            return {NAME_CONFLICT}
+            return {NAME_CONFLICT_TYPE}
         case [_], "put":
-            return {NAME_CONFLICT} | (
-                set() if resource in NEVER_ARCHIVED else {ARCHIVED}
+            return {NAME_CONFLICT_TYPE} | (
+                set() if resource in NEVER_ARCHIVED else {ARCHIVED_TYPE}
             )
         case [_], "delete":
             return IN_USE_TYPES[resource]
@@ -267,7 +270,7 @@ def documented_problem_types(response: dict[str, Any]) -> set[str]:
     A single type is referenced directly; several are listed in a ``oneOf``
     with a discriminator on ``type``.
     """
-    schema = response["content"][PROBLEM_MEDIA_TYPE]["schema"]
+    schema = response["content"][PROBLEM_JSON]["schema"]
     if "$ref" in schema:
         return {problem_type_of(schema["$ref"])}
     refs = [branch["$ref"] for branch in schema["oneOf"]]
@@ -305,15 +308,12 @@ def titles() -> Iterator[tuple[str, str, str]]:
         for name, member in schema.get("properties", {}).items():
             if "title" in member:
                 yield f"{schema_name}.{name}", name, member["title"]
-    for path, path_item in DOCUMENT["paths"].items():
-        for method, operation in path_item.items():
-            if method not in HTTP_METHODS:
-                continue
-            for parameter in operation.get("parameters", []):
-                name = parameter["name"]
-                if "title" in parameter["schema"]:
-                    location = f"{method} {path} {name}"
-                    yield location, name, parameter["schema"]["title"]
+    for method, path, operation in DOCUMENTED_OPERATIONS:
+        for parameter in operation.get("parameters", []):
+            name = parameter["name"]
+            if "title" in parameter["schema"]:
+                location = f"{method} {path} {name}"
+                yield location, name, parameter["schema"]["title"]
 
 
 def pattern_of(schema_name: str, member: str) -> str:
@@ -412,7 +412,7 @@ def test_operation_declares_its_problem_responses(
     responses = operation["responses"]
     for status in expected_problem_statuses(path, operation):
         content = responses.get(status, {}).get("content", {})
-        assert content.keys() == {PROBLEM_MEDIA_TYPE}, status
+        assert content.keys() == {PROBLEM_JSON}, status
 
 
 @pytest.mark.parametrize(("method", "path", "operation", "status"), problem_responses())
@@ -455,13 +455,13 @@ def test_problem_type_without_extension_members_has_one_schema() -> None:
         if name != "Problem" and set(schema["properties"]) <= members
     ]
     expected = [
-        ARCHIVED,
-        IN_USE_TRANSACTION,
-        IN_USE_ITEM_CATEGORY,
-        IN_USE_ITEM,
-        VALIDATION,
-        INVALID_REFERENCE,
-        IDEMPOTENCY_KEY_MISMATCH,
+        ARCHIVED_TYPE,
+        IN_USE_TRANSACTION_TYPE,
+        IN_USE_ITEM_CATEGORY_TYPE,
+        IN_USE_ITEM_TYPE,
+        VALIDATION_TYPE,
+        INVALID_REFERENCE_TYPE,
+        IDEMPOTENCY_KEY_MISMATCH_TYPE,
     ]
     assert sorted(plain_types) == sorted(expected)
 

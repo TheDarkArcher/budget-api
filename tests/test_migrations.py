@@ -6,9 +6,9 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, Engine, create_engine, make_url, tstring
+from sql import rows, run
+from sqlalchemy import Connection, Engine, create_engine, tstring
 from sqlalchemy.pool import NullPool
-from testcontainers.community.postgres import PostgresContainer
 
 # Everything a migration can create in the public schema, apart from Alembic's
 # own table. Indexes, constraints and triggers go with their tables.
@@ -26,17 +26,24 @@ SCHEMA_OBJECTS = tstring(t"""
 """)
 
 
+def migration_version(connection: Connection) -> str | None:
+    """Return the migration the database is at, or ``None`` at base."""
+    # No helper in sql allows an empty result, which base gives.
+    version: str | None = connection.execute(
+        tstring(t"SELECT version_num FROM alembic_version")
+    ).scalar_one_or_none()
+    return version
+
+
 @pytest.fixture
-def scratch_engine(postgres: PostgresContainer) -> Iterator[Engine]:
-    url = make_url(postgres.get_connection_url()).set(drivername="postgresql+psycopg")
-    admin = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+def scratch_engine(admin: Engine) -> Iterator[Engine]:
     with admin.connect() as connection:
-        connection.execute(tstring(t"CREATE DATABASE round_trip"))
-    engine = create_engine(url.set(database="round_trip"), poolclass=NullPool)
+        run(connection, tstring(t"CREATE DATABASE round_trip"))
+    engine = create_engine(admin.url.set(database="round_trip"), poolclass=NullPool)
     yield engine
     engine.dispose()
     with admin.connect() as connection:
-        connection.execute(tstring(t"DROP DATABASE round_trip WITH (FORCE)"))
+        run(connection, tstring(t"DROP DATABASE round_trip WITH (FORCE)"))
 
 
 def test_round_trip(
@@ -48,13 +55,12 @@ def test_round_trip(
     with scratch_engine.begin() as connection:
         config = alembic_config(connection)
         head = ScriptDirectory.from_config(config).get_current_head()
-        version = tstring(t"SELECT version_num FROM alembic_version")
 
         command.upgrade(config, "head")
-        assert connection.execute(version).scalar() == head
-        assert connection.execute(SCHEMA_OBJECTS).scalars().all()
+        assert migration_version(connection) == head
+        assert rows(connection, SCHEMA_OBJECTS)
         command.downgrade(config, "base")
-        assert connection.execute(version).scalar() is None
-        assert connection.execute(SCHEMA_OBJECTS).scalars().all() == []
+        assert migration_version(connection) is None
+        assert rows(connection, SCHEMA_OBJECTS) == set()
         command.upgrade(config, "head")
-        assert connection.execute(version).scalar() == head
+        assert migration_version(connection) == head
