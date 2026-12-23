@@ -224,7 +224,7 @@ def test_create_item_raises_invalid_reference_even_if_the_name_is_in_use(
     reference: str,
 ) -> None:
     """DESIGN.md Errors: references come before name conflicts in the error order."""
-    fake_database.add_item(beverages, "Smoothie")
+    fake_database.add_item(beverages, "Lassi")
     category_id, tag_ids = references_with_an_unknown_one(beverages, reference)
     with pytest.raises(InvalidReferenceError):
         create_item(
@@ -232,7 +232,7 @@ def test_create_item_raises_invalid_reference_even_if_the_name_is_in_use(
             fake_item_category_repo,
             fake_tag_repo,
             USER_ID,
-            "Smoothie",
+            "Lassi",
             category_id,
             SIZES,
             tag_ids,
@@ -250,20 +250,20 @@ def test_create_item_raises_name_conflict_naming_the_item_and_its_category(
     and for an item also itemCategory, its item category.
     """
     dairy = fake_database.add_item_category("Dairy")
-    existing = fake_database.add_item(dairy, "Smoothie")
+    expected_existing = fake_database.add_item(dairy, "Lassi")
     with pytest.raises(ItemNameConflictError) as raised:
         create_item(
             fake_item_repo,
             fake_item_category_repo,
             fake_tag_repo,
             USER_ID,
-            "SMOOTHIE",
+            "LASSI",
             beverages.id,
             SIZES,
             [],
         )
     assert (raised.value.existing, raised.value.item_category) == (
-        existing,
+        expected_existing,
         expected_record_reference(dairy),
     )
 
@@ -335,14 +335,24 @@ def test_update_item_returns_the_item_with_its_new_values(
         [Size(Decimal(500), SizeUnit.G)],
         [treats.id],
     )
-    expected = Item(
-        id=smoothie.id, name="Yoghurt", item_category_id=dairy.id, archived_at=None
-    )
-    (size,) = updated.sizes
+    (expected_size_id,) = [
+        size_id
+        for size_id, (_, size) in fake_database.sizes.items()
+        if size.unit == SizeUnit.G
+    ]
     assert updated == ItemWithDetails(
-        expected,
+        Item(
+            id=smoothie.id, name="Yoghurt", item_category_id=dairy.id, archived_at=None
+        ),
         expected_record_reference(dairy),
-        (ItemSize(id=size.id, value=Decimal(500), unit=SizeUnit.G, archived_at=None),),
+        (
+            ItemSize(
+                id=expected_size_id,
+                value=Decimal(500),
+                unit=SizeUnit.G,
+                archived_at=None,
+            ),
+        ),
         (treats,),
     )
 
@@ -514,8 +524,8 @@ def test_update_item_raises_name_conflict_naming_the_item_and_its_category(
     and for an item also itemCategory, its item category.
     """
     breakfast = fake_database.add_item_category("Breakfast")
-    existing = fake_database.add_item(breakfast, "Juice")
-    fake_database.add_size(existing, Decimal(2), SizeUnit.L)
+    expected_existing = fake_database.add_item(breakfast, "Juice")
+    fake_database.add_size(expected_existing, Decimal(2), SizeUnit.L)
     with pytest.raises(ItemNameConflictError) as raised:
         update_item(
             fake_item_repo,
@@ -529,7 +539,7 @@ def test_update_item_raises_name_conflict_naming_the_item_and_its_category(
             [],
         )
     assert (raised.value.existing, raised.value.item_category) == (
-        existing,
+        expected_existing,
         expected_record_reference(breakfast),
     )
 
@@ -620,12 +630,12 @@ def test_archive_item_leaves_an_archived_item_unchanged(
     archived_smoothie: Item,
 ) -> None:
     """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
-    sizes = dict(fake_database.sizes)
+    expected_sizes = dict(fake_database.sizes)
     archive_item(fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id)
     assert fake_database.items == {
         archived_smoothie.id: Owned(USER_ID, archived_smoothie)
     }
-    assert fake_database.sizes == sizes
+    assert fake_database.sizes == expected_sizes
 
 
 def test_archive_item_returns_an_archived_item_unchanged(
@@ -635,14 +645,14 @@ def test_archive_item_returns_an_archived_item_unchanged(
     archived_smoothie: Item,
 ) -> None:
     """DESIGN.md Lookup Resources: archiving returns the record."""
-    (size,) = fake_item_repo.list_sizes(
+    (expected_size,) = fake_item_repo.list_sizes(
         USER_ID, archived_smoothie.id, ArchivedFilter.ALL
     )
     archived = archive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id
     )
     assert archived == ItemWithDetails(
-        archived_smoothie, expected_record_reference(beverages), (size,), ()
+        archived_smoothie, expected_record_reference(beverages), (expected_size,), ()
     )
 
 
@@ -682,10 +692,10 @@ def test_unarchive_item_leaves_an_active_item_unchanged(
     smoothie: Item,
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
-    sizes = dict(fake_database.sizes)
+    expected_sizes = dict(fake_database.sizes)
     unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
     assert fake_database.items == {smoothie.id: Owned(USER_ID, smoothie)}
-    assert fake_database.sizes == sizes
+    assert fake_database.sizes == expected_sizes
 
 
 def test_unarchive_item_returns_an_active_item_unchanged(
@@ -695,12 +705,12 @@ def test_unarchive_item_returns_an_active_item_unchanged(
     smoothie: Item,
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving returns the record."""
-    (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
+    (expected_size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
     unarchived = unarchive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
     )
     assert unarchived == ItemWithDetails(
-        smoothie, expected_record_reference(beverages), (size,), ()
+        smoothie, expected_record_reference(beverages), (expected_size,), ()
     )
 
 

@@ -106,7 +106,7 @@ def test_undeclared_field_in_a_nested_object_returns_body_validation_problem(
 
 
 @pytest.mark.usefixtures("dummy_user")
-def test_each_undeclared_field_has_its_own_errors_entry(
+def test_undeclared_fields_return_body_validation_problem_with_an_entry_each(
     probe_client: TestClient,
 ) -> None:
     """DESIGN.md Conventions: a body with undeclared fields is refused, with an errors

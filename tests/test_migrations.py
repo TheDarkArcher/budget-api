@@ -54,13 +54,13 @@ def test_round_trip(
     """
     with scratch_engine.begin() as connection:
         config = alembic_config(connection)
-        head = ScriptDirectory.from_config(config).get_current_head()
+        expected_head = ScriptDirectory.from_config(config).get_current_head()
 
         command.upgrade(config, "head")
-        assert migration_version(connection) == head
+        assert migration_version(connection) == expected_head
         assert rows(connection, SCHEMA_OBJECTS)
         command.downgrade(config, "base")
         assert migration_version(connection) is None
         assert rows(connection, SCHEMA_OBJECTS) == set()
         command.upgrade(config, "head")
-        assert migration_version(connection) == head
+        assert migration_version(connection) == expected_head

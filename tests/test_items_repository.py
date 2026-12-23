@@ -91,30 +91,33 @@ def item_tag_rows(connection: Connection, item: UUID) -> set[tuple[Any, ...]]:
 
 
 def listed_by_item_category(
-    connection: Connection, item_repo: SQLItemRepository, user: UUID, order: SortOrder
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    user: UUID,
+    order: SortOrder,
+    items_by_category: dict[str, list[str]],
 ) -> tuple[RecordPage[ItemWithCategory], dict[str, ItemWithCategory]]:
-    """List three items in two item categories, sorted by item category in the order.
+    """List the items given, each in its item category, sorted by item category.
 
-    Returns the page and the row expected for each item, by item name.
+    ``items_by_category`` maps each item category's name to the names of its items.
+    Item names must be unique across all item categories. Returns the page and the
+    row expected for each item, by item name.
     """
-    pantry = add_item_category(connection, user, "Pantry")
-    dairy = add_item_category(connection, user, "dairy")
-    expected_rows = {
-        name: ItemWithCategory(
-            item=Item(
-                id=add_item(connection, user, category, name),
-                name=name,
-                item_category_id=category,
-                archived_at=None,
-            ),
-            item_category=Reference(id=category, name=category_name, archived_at=None),
-        )
-        for name, category, category_name in [
-            ("Zest", pantry, "Pantry"),
-            ("apple", pantry, "Pantry"),
-            ("Milk", dairy, "dairy"),
-        ]
-    }
+    expected_rows = {}
+    for category_name, item_names in items_by_category.items():
+        category = add_item_category(connection, user, category_name)
+        for name in item_names:
+            expected_rows[name] = ItemWithCategory(
+                item=Item(
+                    id=add_item(connection, user, category, name),
+                    name=name,
+                    item_category_id=category,
+                    archived_at=None,
+                ),
+                item_category=Reference(
+                    id=category, name=category_name, archived_at=None
+                ),
+            )
     criteria = ItemCriteria(
         q="",
         archived=ArchivedFilter.FALSE,
@@ -514,13 +517,13 @@ def test_linked_tags_are_ordered_by_name_ignoring_case(
     """DESIGN.md Lookup Resources: nested lists, such as an item's tags, are ordered
     case-insensitively by name, then id.
     """
-    dairy = add_tag(connection, dummy_user, "dairy")
-    basics = add_tag(connection, dummy_user, "Basics")
-    tag_item(connection, milk, dairy)
+    zesty = add_tag(connection, dummy_user, "Zesty")
+    basics = add_tag(connection, dummy_user, "basics")
+    tag_item(connection, milk, zesty)
     tag_item(connection, milk, basics)
     assert item_repo.linked_tags(dummy_user, milk) == (
-        Tag(basics, "Basics"),
-        Tag(dairy, "dairy"),
+        Tag(basics, "basics"),
+        Tag(zesty, "Zesty"),
     )
 
 
@@ -536,10 +539,14 @@ def test_list_sorted_by_item_category_orders_by_category_then_item_name_ignoring
     category name, then item name.
     """
     page, expected_rows = listed_by_item_category(
-        connection, item_repo, dummy_user, SortOrder.ASC
+        connection,
+        item_repo,
+        dummy_user,
+        SortOrder.ASC,
+        {"Pantry": ["Zest", "apple"], "bakery": ["Bread"]},
     )
     assert page == RecordPage(
-        [expected_rows[name] for name in ["Milk", "apple", "Zest"]], 3
+        [expected_rows[name] for name in ["Bread", "apple", "Zest"]], 3
     )
 
 
@@ -548,10 +555,14 @@ def test_list_sorted_by_item_category_in_descending_order_reverses_both_keys(
 ) -> None:
     """DESIGN.md Lookup Resources: lists take ?order=asc|desc."""
     page, expected_rows = listed_by_item_category(
-        connection, item_repo, dummy_user, SortOrder.DESC
+        connection,
+        item_repo,
+        dummy_user,
+        SortOrder.DESC,
+        {"Pantry": ["Zest", "apple"], "bakery": ["Bread"]},
     )
     assert page == RecordPage(
-        [expected_rows[name] for name in ["Zest", "apple", "Milk"]], 3
+        [expected_rows[name] for name in ["Zest", "apple", "Bread"]], 3
     )
 
 
@@ -722,9 +733,11 @@ def test_an_item_category_archived_while_an_item_is_unarchived_archives_the_item
         wait_until_blocked(watcher, "%item_categories%")
         unarchiver.commit()
         archiving.result(timeout=10)
-        archived_at = table_archive_time(ITEMS, watcher, carol.item)
-        assert archived_at is not None
-        assert item_size_rows(watcher, carol.item) == {(carol.item_size, archived_at)}
+        expected_archived_at = table_archive_time(ITEMS, watcher, carol.item)
+        assert expected_archived_at is not None
+        assert item_size_rows(watcher, carol.item) == {
+            (carol.item_size, expected_archived_at)
+        }
 
 
 def test_archive_keeps_its_archive_time_if_its_item_category_is_archived_concurrently(

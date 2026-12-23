@@ -209,12 +209,12 @@ def test_list_defaults_to_name_order_ignoring_case(
     """DESIGN.md Lookup Resources: lists are ordered case-insensitively by name,
     ascending, by default.
     """
-    for name in ("cherry", "Apple", "banana"):
+    for name in ("kiwifruit", "Grape", "fig"):
         add_payee(connection, dummy_user, name)
     response = probe_client.get("/api/v1/test/payees")
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(["Apple", "banana", "cherry"]), total_items=3, total_pages=1
+        expected_records(["fig", "Grape", "kiwifruit"]), total_items=3, total_pages=1
     )
 
 
@@ -442,16 +442,19 @@ def test_blank_q_is_ignored(probe_client: TestClient, q: str) -> None:
 # ===============
 
 
-@pytest.mark.usefixtures("payees")
-def test_order_desc_lists_names_in_reverse(probe_client: TestClient) -> None:
+def test_order_desc_lists_names_in_reverse(
+    probe_client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
     """DESIGN.md Lookup Resources: lists take ?sort= and ?order=asc|desc."""
+    for name in ("lime", "Mango", "nectarine"):
+        add_payee(connection, dummy_user, name)
     response = probe_client.get(
         "/api/v1/test/payees", params={"sort": "name", "order": "desc"}
     )
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(PAYEE_NAMES[::-1]),
-        total_items=5,
+        expected_records(["nectarine", "Mango", "lime"]),
+        total_items=3,
         total_pages=1,
     )
 
@@ -497,21 +500,21 @@ def test_order_reverses_every_key_of_a_sort(
     probe_client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     """DESIGN.md Lookup Resources: lists take ?order=asc|desc."""
-    for category, items in (("pantry", ("Zest", "rice")), ("Dairy", ("Milk",))):
+    for category, items in (("pantry", ("Zest", "rice")), ("Bakery", ("Bread",))):
         category_id = add_item_category(connection, dummy_user, category)
         for item in items:
             add_item(connection, dummy_user, category_id, item)
     ascending = probe_client.get("/api/v1/test/items", params={"sort": "itemCategory"})
     assert ascending.status_code == 200
     assert ascending.json() == expected_page(
-        expected_records(["Milk", "rice", "Zest"]), total_items=3, total_pages=1
+        expected_records(["Bread", "rice", "Zest"]), total_items=3, total_pages=1
     )
     descending = probe_client.get(
         "/api/v1/test/items", params={"sort": "itemCategory", "order": "desc"}
     )
     assert descending.status_code == 200
     assert descending.json() == expected_page(
-        expected_records(["Zest", "rice", "Milk"]), total_items=3, total_pages=1
+        expected_records(["Zest", "rice", "Bread"]), total_items=3, total_pages=1
     )
 
 

@@ -155,9 +155,9 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request returns
     the original response.
     """
-    first = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
+    original = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
     repeat = post_payee(client, "Corner Store", IDEMPOTENCY_KEY)
-    assert response_parts(repeat) == response_parts(first)
+    assert response_parts(repeat) == response_parts(original)
 
 
 def test_create_repeated_with_the_same_idempotency_key_creates_one_payee(
@@ -326,12 +326,12 @@ def test_update_returns_name_conflict_problem_for_another_payees_name(
     """DESIGN.md Archiving and Deleting: payee names are unique per user, ignoring
     case.
     """
-    supermarket_id = add_payee(connection, dummy_user, "Supermarket")
+    bakery_id = add_payee(connection, dummy_user, "Bakery")
     payee_id = add_payee(connection, dummy_user, "Corner Store")
-    response = put_payee(client, payee_id, {"name": "supermarket"})
+    response = put_payee(client, payee_id, {"name": "bakery"})
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
-        "payee", expected_reference(supermarket_id, "Supermarket")
+        "payee", expected_reference(bakery_id, "Bakery")
     )
 
 
@@ -341,9 +341,9 @@ def test_update_returns_archived_problem_even_if_the_name_is_in_use(
     """DESIGN.md Errors: editing an archived record comes before name conflicts in the
     error order.
     """
-    add_payee(connection, dummy_user, "Supermarket")
+    add_payee(connection, dummy_user, "Bakery")
     payee_id = add_payee(connection, dummy_user, "Corner Store", archived=True)
-    response = put_payee(client, payee_id, {"name": "Supermarket"})
+    response = put_payee(client, payee_id, {"name": "Bakery"})
     problem_body = assert_problem(response, 409)
     assert problem_body == ARCHIVED_PROBLEM
 

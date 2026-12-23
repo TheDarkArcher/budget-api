@@ -29,10 +29,10 @@ def test_create_tag_raises_name_conflict_naming_the_tag_with_the_name(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_tag("Dairy")
+    expected_existing = fake_database.add_tag("Vegan")
     with pytest.raises(TagNameConflictError) as raised:
-        create_tag(fake_tag_repo, USER_ID, "dairy")
-    assert raised.value.existing == existing
+        create_tag(fake_tag_repo, USER_ID, "vegan")
+    assert raised.value.existing == expected_existing
 
 
 # ===========
@@ -68,11 +68,11 @@ def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_tag("Organic")
+    expected_existing = fake_database.add_tag("Organic")
     tag = fake_database.add_tag("Dairy")
     with pytest.raises(TagNameConflictError) as raised:
         update_tag(fake_tag_repo, USER_ID, tag.id, "organic")
-    assert raised.value.existing == existing
+    assert raised.value.existing == expected_existing
 
 
 # ==============

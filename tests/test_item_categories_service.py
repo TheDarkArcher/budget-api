@@ -118,7 +118,7 @@ def test_create_item_category_raises_name_conflict_naming_the_category(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_item_category("Sweets")
+    expected_existing = fake_database.add_item_category("Sweets")
     with pytest.raises(ItemCategoryNameConflictError) as raised:
         create_item_category(
             fake_item_category_repo,
@@ -127,7 +127,7 @@ def test_create_item_category_raises_name_conflict_naming_the_category(
             "sweets",
             [shopping.id],
         )
-    assert raised.value.existing == existing
+    assert raised.value.existing == expected_existing
 
 
 # ===========
@@ -143,13 +143,12 @@ def test_get_item_category_returns_the_users_category(
     """DESIGN.md Lookup Resources: item categories return their linked
     transactionCategories.
     """
-    created = fake_database.add_item_category("Snacks")
+    category = fake_database.add_item_category("Snacks")
     fake_item_category_repo.set_transaction_categories(
-        USER_ID, created.id, [shopping.id]
+        USER_ID, category.id, [shopping.id]
     )
-    assert get_item_category(
-        fake_item_category_repo, USER_ID, created.id
-    ) == ItemCategoryWithLinks(created, (expected_record_reference(shopping),))
+    expected = ItemCategoryWithLinks(category, (expected_record_reference(shopping),))
+    assert get_item_category(fake_item_category_repo, USER_ID, category.id) == expected
 
 
 def test_get_item_category_raises_not_found_for_an_unknown_id(
@@ -179,7 +178,7 @@ def test_update_item_category_returns_the_category_with_its_new_values(
     fake_item_category_repo.set_transaction_categories(
         USER_ID, category.id, [shopping.id]
     )
-    renamed = update_item_category(
+    updated = update_item_category(
         fake_item_category_repo,
         fake_transaction_category_repo,
         USER_ID,
@@ -187,9 +186,9 @@ def test_update_item_category_returns_the_category_with_its_new_values(
         "Treats",
         [bills.id],
     )
-    expected = ItemCategory(id=category.id, name="Treats", archived_at=None)
-    assert renamed == ItemCategoryWithLinks(
-        expected, (expected_record_reference(bills),)
+    assert updated == ItemCategoryWithLinks(
+        ItemCategory(id=category.id, name="Treats", archived_at=None),
+        (expected_record_reference(bills),),
     )
 
 
@@ -306,7 +305,7 @@ def test_update_item_category_raises_name_conflict_naming_the_category(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_item_category("Treats")
+    expected_existing = fake_database.add_item_category("Treats")
     category = fake_database.add_item_category("Sweets")
     with pytest.raises(ItemCategoryNameConflictError) as raised:
         update_item_category(
@@ -317,7 +316,7 @@ def test_update_item_category_raises_name_conflict_naming_the_category(
             "treats",
             [shopping.id],
         )
-    assert raised.value.existing == existing
+    assert raised.value.existing == expected_existing
 
 
 def test_update_item_category_raises_not_found_for_an_unknown_id(
@@ -371,9 +370,9 @@ def test_archive_item_category_returns_it_with_its_transaction_categories(
     archived = archive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
     )
-    expected = replace(category, archived_at=fake_database.now)
     assert archived == ItemCategoryWithLinks(
-        expected, (expected_record_reference(shopping),)
+        replace(category, archived_at=fake_database.now),
+        (expected_record_reference(shopping),),
     )
 
 
@@ -470,9 +469,9 @@ def test_unarchive_item_category_returns_it_with_its_transaction_categories(
     unarchived = unarchive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
     )
-    expected = replace(category, archived_at=None)
     assert unarchived == ItemCategoryWithLinks(
-        expected, (expected_record_reference(shopping),)
+        replace(category, archived_at=None),
+        (expected_record_reference(shopping),),
     )
 
 

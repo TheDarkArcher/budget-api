@@ -91,7 +91,7 @@ def test_parameter_sent_twice_returns_validation_problem(
 
 
 @pytest.mark.usefixtures("dummy_user")
-def test_parameter_sent_twice_is_reported_with_the_other_errors(
+def test_parameter_sent_twice_returns_validation_problem_with_the_other_errors(
     probe_client: TestClient,
 ) -> None:
     """DESIGN.md Errors: a validation problem has an errors entry for each field-level

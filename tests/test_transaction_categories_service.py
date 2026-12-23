@@ -37,12 +37,12 @@ def test_create_transaction_category_raises_name_conflict_naming_the_category(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_transaction_category("Gifts")
+    expected_existing = fake_database.add_transaction_category("Gifts")
     with pytest.raises(TransactionCategoryNameConflictError) as raised:
         create_transaction_category(
             fake_transaction_category_repo, USER_ID, "gifts", CategoryType.INCOME
         )
-    assert raised.value.existing == existing
+    assert raised.value.existing == expected_existing
 
 
 # ===========
@@ -95,13 +95,13 @@ def test_update_transaction_category_raises_name_conflict_naming_the_category(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_transaction_category("Salary")
+    expected_existing = fake_database.add_transaction_category("Salary")
     category = fake_database.add_transaction_category("Gifts")
     with pytest.raises(TransactionCategoryNameConflictError) as raised:
         update_transaction_category(
             fake_transaction_category_repo, USER_ID, category.id, "salary"
         )
-    assert raised.value.existing == existing
+    assert raised.value.existing == expected_existing
 
 
 # ==============
