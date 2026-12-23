@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from constants import ARCHIVED_AT, EARLIER
+from constants import ARCHIVED_AT, EARLIER, HALF_LITRE, TWO_LITRES
 from records import (
     ITEM_SIZES,
     ITEMS,
@@ -49,10 +49,6 @@ from app.services import item_categories, items
 # ============================
 # |   Helpers and fixtures   |
 # ============================
-
-
-TWO_LITRES = Size(Decimal(2), SizeUnit.L)
-HALF_LITRE = Size(Decimal(500), SizeUnit.ML)
 
 
 def set_sizes(engine: Engine, user: UUID, item: UUID, sizes: Iterable[Size]) -> None:
@@ -428,15 +424,7 @@ def test_set_sizes_leaves_another_users_item_unchanged(
 ) -> None:
     """DESIGN.md Users (Skeleton): each user only ever sees their own data."""
     item_repo.set_sizes(dummy_user, alice.item, [Size(Decimal(1), SizeUnit.KG)])
-    stored_sizes = rows(
-        connection,
-        tstring(t"""
-            SELECT size_value, size_unit
-            FROM item_sizes
-            WHERE item_id = {alice.item}
-        """),
-    )
-    assert stored_sizes == {(Decimal(2), "L")}
+    assert item_size_rows(connection, alice.item) == {(alice.item_size, None)}
 
 
 # ================

@@ -12,3 +12,4 @@
 - [Cascade tests by layer](project_cascade_tests_by_layer.md) — item category cascade and link tests live in the service and repository test modules; API tests check responses only
 - [Test rule docstrings](project_test_rule_docstrings.md) — `DESIGN.md <heading>: <rule>.` per test; ambiguous headings, how to audit, recurring mismatches
 - [Split audit outcomes](project_test_split_audit.md) — kept on purpose: status before a success body, page totals in whole-body compares
+- [Shared test helper modules](project_shared_test_helper_modules.md) — api_calls, problems, common_database_writes, service_helpers; probe ids kept per module on purpose

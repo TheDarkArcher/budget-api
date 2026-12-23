@@ -7,13 +7,26 @@ from uuid import UUID
 
 import httpx2
 import pytest
+from api_calls import (
+    expected_page,
+    expected_reference,
+    post_record,
+    put_record,
+    response_parts,
+    with_parsed_archive_time,
+)
 from constants import ARCHIVED_AT, IDEMPOTENCY_KEY
 from fastapi.testclient import TestClient
 from problems import (
     ARCHIVED_PROBLEM,
+    ARCHIVED_TYPE,
     IN_USE_TRANSACTION_PROBLEM,
+    IN_USE_TRANSACTION_TYPE,
+    NAME_CONFLICT_TYPE,
     NOT_FOUND_PROBLEM,
+    assert_documents_problem_schema,
     assert_problem,
+    documented_problem_content,
     expected_body_validation_problem,
     expected_name_conflict_problem,
     expected_parameter_validation_problem,
@@ -29,12 +42,6 @@ from records import (
     table_id_named,
     table_rows_count,
 )
-from responses import (
-    expected_page,
-    expected_reference,
-    response_parts,
-    with_parsed_archive_time,
-)
 from sql import transaction_time
 from sqlalchemy import Connection
 
@@ -49,20 +56,19 @@ PATH = "/api/v1/payees"
 def post_payee(
     client: TestClient, name: str, key: str | None = None
 ) -> httpx2.Response:
-    headers = {} if key is None else {"Idempotency-Key": key}
-    return client.post(PATH, json={"name": name}, headers=headers)
+    return post_record(PATH, client, {"name": name}, key)
 
 
-def put_payee(
-    client: TestClient, payee_id: UUID | str, body: dict[str, str]
-) -> httpx2.Response:
-    return client.put(f"{PATH}/{payee_id}", json=body)
+put_payee = partial(put_record, PATH)
 
 
 payee_id_named = partial(table_id_named, PAYEES)
 payees_count = partial(table_rows_count, PAYEES)
 
 
+# A payee's fields match a reference's today, but a payee is a record, not a
+# reference, and either can change without the other, so don't replace this with
+# `expected_reference`.
 def expected_payee(
     payee_id: UUID, name: str, archived_at: datetime | None = None
 ) -> dict[str, Any]:
@@ -204,20 +210,20 @@ def test_create_accepts_a_name_another_user_has(
     assert response.json() == expected_payee(payee_id, "Corner Store")
 
 
-def test_create_documents_its_name_conflict_problem(client: TestClient) -> None:
+def test_create_documents_its_name_conflict_problem(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a problem type with extension members has a schema for each
     resource that returns it.
     """
-    document = client.get("/openapi.json").json()
-    operation = document["paths"][PATH]["post"]
-    schemas = document["components"]["schemas"]
-    conflict = operation["responses"]["409"]["content"]["application/problem+json"]
-    assert conflict["schema"] == {
-        "$ref": "#/components/schemas/PayeeNameConflictProblem"
-    }
-    properties = schemas["PayeeNameConflictProblem"]["properties"]
-    assert properties["type"]["const"] == "/problems/name-conflict"
-    assert properties["existing"]["$ref"] == "#/components/schemas/PayeeReference"
+    assert_documents_problem_schema(
+        openapi_document,
+        PATH,
+        "post",
+        NAME_CONFLICT_TYPE,
+        "PayeeNameConflictProblem",
+        {"existing": "PayeeReference"},
+    )
 
 
 # ===========
@@ -376,15 +382,18 @@ def test_update_returns_not_found_problem_for_a_malformed_id(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-def test_update_documents_its_conflict_problems(client: TestClient) -> None:
+def test_update_documents_its_conflict_problems(
+    openapi_document: dict[str, Any],
+) -> None:
     """DESIGN.md OpenAPI: a response that can return several problem types lists their
     schemas in a oneOf with a discriminator on type.
     """
-    operation = client.get("/openapi.json").json()["paths"][f"{PATH}/{{payeeId}}"]
-    conflict = operation["put"]["responses"]["409"]
-    assert conflict["content"] == expected_problem_content(
-        ("/problems/archived", "ArchivedProblem"),
-        ("/problems/name-conflict", "PayeeNameConflictProblem"),
+    content = documented_problem_content(
+        openapi_document, f"{PATH}/{{payeeId}}", "put", "409"
+    )
+    assert content == expected_problem_content(
+        (ARCHIVED_TYPE, "ArchivedProblem"),
+        (NAME_CONFLICT_TYPE, "PayeeNameConflictProblem"),
     )
 
 
@@ -445,14 +454,15 @@ def test_delete_returns_not_found_problem_for_a_malformed_id(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-def test_delete_documents_its_in_use_problem(client: TestClient) -> None:
+def test_delete_documents_its_in_use_problem(openapi_document: dict[str, Any]) -> None:
     """DESIGN.md OpenAPI: each operation's response for a status references the schema
     of the problem type it can return.
     """
-    operation = client.get("/openapi.json").json()["paths"][f"{PATH}/{{payeeId}}"]
-    conflict = operation["delete"]["responses"]["409"]
-    assert conflict["content"] == expected_problem_content(
-        ("/problems/in-use/transaction", "InUseTransactionProblem"),
+    content = documented_problem_content(
+        openapi_document, f"{PATH}/{{payeeId}}", "delete", "409"
+    )
+    assert content == expected_problem_content(
+        (IN_USE_TRANSACTION_TYPE, "InUseTransactionProblem"),
     )
 
 

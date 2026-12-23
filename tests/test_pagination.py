@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import pytest
+from api_calls import expected_page
 from fastapi import APIRouter, FastAPI, Query
 from fastapi.testclient import TestClient
 from problems import (
@@ -14,12 +15,17 @@ from problems import (
     without_error_details,
 )
 from records import add_item, add_item_category, add_payee, add_tag, add_user
-from responses import expected_page
 from sql import run
-from sqlalchemy import Connection, text, tstring
+from sqlalchemy import Connection, Row, text, tstring
 
 from app.api.dependencies import ConnectionDep, CurrentUserDep
-from app.domain.lists import ArchivedFilter, LookupResourceCriteria, NameSort, SortOrder
+from app.domain.lists import (
+    ArchivedFilter,
+    LookupResourceCriteria,
+    NameSort,
+    RecordPage,
+    SortOrder,
+)
 from app.repositories.sql_lists import (
     SQL_NAME_ORDER,
     SQL_NAME_SORTS,
@@ -30,6 +36,7 @@ from app.schemas.pagination import (
     ArchivableLookupResourceParameters,
     LookupResourceParameters,
     Page,
+    PageParameters,
 )
 
 # ===================
@@ -37,6 +44,8 @@ from app.schemas.pagination import (
 # ===================
 
 
+# The names of the active payees the payees fixture adds, in name order.
+PAYEE_NAMES = ["Apple", "banana", "cherry", "Damson", "Elder"]
 ITEM_CATEGORY_ORDER = {
     SortOrder.ASC: text("lower(item_category_name), lower(name), id"),
     SortOrder.DESC: text("lower(item_category_name) DESC, lower(name) DESC, id DESC"),
@@ -70,6 +79,14 @@ def lookup_resource_criteria[Sort: StrEnum](
     )
 
 
+def probe_page(
+    page: RecordPage[Row[Any]], parameters: PageParameters
+) -> Page[ProbeRecord]:
+    """Return a fetched page of rows as the probe's records."""
+    records = [ProbeRecord(record_name=row.name) for row in page.records]
+    return Page.build(records, parameters, page.total_items)
+
+
 def list_payees(
     connection: ConnectionDep,
     user: CurrentUserDep,
@@ -82,8 +99,7 @@ def list_payees(
     page = SQLLookupResourceLists(connection, SQL_NAME_SORTS).fetch_page(
         payees, criteria
     )
-    records = [ProbeRecord(record_name=row.name) for row in page.records]
-    return Page.build(records, parameters, page.total_items)
+    return probe_page(page, parameters)
 
 
 def list_tags(
@@ -96,8 +112,7 @@ def list_tags(
     )
     criteria = lookup_resource_criteria(parameters, ArchivedFilter.ALL)
     page = SQLLookupResourceLists(connection, SQL_NAME_SORTS).fetch_page(tags, criteria)
-    records = [ProbeRecord(record_name=row.name) for row in page.records]
-    return Page.build(records, parameters, page.total_items)
+    return probe_page(page, parameters)
 
 
 def list_items(
@@ -121,8 +136,7 @@ def list_items(
         ProbeItemSort.ITEM_CATEGORY: ITEM_CATEGORY_ORDER,
     }
     page = SQLLookupResourceLists(connection, sorts).fetch_page(items, criteria)
-    records = [ProbeRecord(record_name=row.name) for row in page.records]
-    return Page.build(records, parameters, page.total_items)
+    return probe_page(page, parameters)
 
 
 # ============================
@@ -280,7 +294,7 @@ def test_last_page_is_full_when_the_total_is_a_multiple_of_the_page_size(
     )
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(["Apple", "banana", "cherry", "Damson", "Elder"]),
+        expected_records(PAYEE_NAMES),
         page_size=5,
         total_items=5,
         total_pages=1,
@@ -304,9 +318,7 @@ def test_empty_result_has_no_pages(probe_client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("archived", "expected_names", "expected_total_items"),
     [
-        pytest.param(
-            "false", ["Apple", "banana", "cherry", "Damson", "Elder"], 5, id="false"
-        ),
+        pytest.param("false", PAYEE_NAMES, 5, id="false"),
         pytest.param("true", ["Archived"], 1, id="true"),
         pytest.param(
             "all",
@@ -419,7 +431,7 @@ def test_blank_q_is_ignored(probe_client: TestClient, q: str) -> None:
     response = probe_client.get("/api/v1/test/payees", params={"q": q})
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(["Apple", "banana", "cherry", "Damson", "Elder"]),
+        expected_records(PAYEE_NAMES),
         total_items=5,
         total_pages=1,
     )
@@ -438,7 +450,7 @@ def test_order_desc_lists_names_in_reverse(probe_client: TestClient) -> None:
     )
     assert response.status_code == 200
     assert response.json() == expected_page(
-        expected_records(["Elder", "Damson", "cherry", "banana", "Apple"]),
+        expected_records(PAYEE_NAMES[::-1]),
         total_items=5,
         total_pages=1,
     )

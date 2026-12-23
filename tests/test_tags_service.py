@@ -23,12 +23,13 @@ from app.services.tags import (
 
 
 def test_create_tag_raises_name_conflict_naming_the_tag_with_the_name(
+    fake_database: FakeDatabase,
     fake_tag_repo: FakeTagRepository,
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_tag_repo.create(USER_ID, "Dairy")
+    existing = fake_database.add_tag("Dairy")
     with pytest.raises(TagNameConflictError) as raised:
         create_tag(fake_tag_repo, USER_ID, "dairy")
     assert raised.value.existing == existing
@@ -61,13 +62,14 @@ def test_update_tag_raises_not_found_for_an_unknown_id(
 
 
 def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
+    fake_database: FakeDatabase,
     fake_tag_repo: FakeTagRepository,
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_tag_repo.create(USER_ID, "Organic")
-    tag = fake_tag_repo.create(USER_ID, "Dairy")
+    existing = fake_database.add_tag("Organic")
+    tag = fake_database.add_tag("Dairy")
     with pytest.raises(TagNameConflictError) as raised:
         update_tag(fake_tag_repo, USER_ID, tag.id, "organic")
     assert raised.value.existing == existing
@@ -82,7 +84,7 @@ def test_delete_tag_removes_the_users_tag(
     fake_database: FakeDatabase, fake_tag_repo: FakeTagRepository
 ) -> None:
     """DESIGN.md Archiving and Deleting: tags are deleted rather than archived."""
-    tag = fake_tag_repo.create(USER_ID, "Dairy")
+    tag = fake_database.add_tag("Dairy")
     delete_tag(fake_tag_repo, USER_ID, tag.id)
     assert fake_database.tags == {}
 

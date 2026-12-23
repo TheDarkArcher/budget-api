@@ -1,8 +1,8 @@
 """Helpers that insert, archive or read back records, for tests that use rows directly.
 
 The reads cover a category's links, as `link_categories` and `archive_category_link`
-set them, an item's sizes, and a record's archive time, id or count from the table a
-test names.
+set them, an item's sizes and a size's id, and a record's archive time, id or count
+from the table a test names. `record_id` looks up the id a parametrized case names.
 """
 
 from dataclasses import dataclass
@@ -55,6 +55,15 @@ def make_world(connection: Connection, name: str) -> World:
     item_size = add_size(connection, item, "2", "L")
     tag_item(connection, item, tag)
     return World(user, transaction_category, item_category, payee, tag, item, item_size)
+
+
+def record_id(record: str, world: World) -> UUID:
+    """Return the id a parametrized case names by its attribute in a world.
+
+    The world may be a subclass of ``World`` that adds records to it.
+    """
+    found: UUID = getattr(world, record)
+    return found
 
 
 def delete_world(connection: Connection, world: World) -> None:
@@ -410,6 +419,21 @@ def item_size_rows(connection: Connection, item: UUID) -> set[tuple[Any, ...]]:
         connection,
         tstring(t"SELECT id, archived_at FROM item_sizes WHERE item_id = {item}"),
     )
+
+
+def size_id_of(connection: Connection, item: UUID, value: str, unit: str) -> UUID:
+    """Return the id of an item's size with the value and unit given."""
+    size: UUID = one(
+        connection,
+        tstring(t"""
+            SELECT id
+            FROM item_sizes
+            WHERE item_id = {item}
+                AND size_value = {Decimal(value)}
+                AND size_unit = {SizeUnit(unit)}
+        """),
+    )
+    return size
 
 
 def add_transaction(

@@ -31,14 +31,13 @@ from app.services.transaction_categories import (
 
 
 def test_create_transaction_category_raises_name_conflict_naming_the_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.EXPENSE
-    )
+    existing = fake_database.add_transaction_category("Gifts")
     with pytest.raises(TransactionCategoryNameConflictError) as raised:
         create_transaction_category(
             fake_transaction_category_repo, USER_ID, "gifts", CategoryType.INCOME
@@ -81,10 +80,8 @@ def test_update_transaction_category_raises_archived_even_if_the_name_is_used(
     """DESIGN.md Errors: editing an archived record comes before name conflicts in the
     error order.
     """
-    fake_transaction_category_repo.create(USER_ID, "Salary", CategoryType.INCOME)
-    category = fake_database.archive_transaction_category(
-        fake_transaction_category_repo.create(USER_ID, "Gifts", CategoryType.EXPENSE),
-    )
+    fake_database.add_transaction_category("Salary")
+    category = fake_database.add_transaction_category("Gifts", archived=True)
     with pytest.raises(ArchivedError):
         update_transaction_category(
             fake_transaction_category_repo, USER_ID, category.id, "Salary"
@@ -92,17 +89,14 @@ def test_update_transaction_category_raises_archived_even_if_the_name_is_used(
 
 
 def test_update_transaction_category_raises_name_conflict_naming_the_category(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_transaction_category_repo.create(
-        USER_ID, "Salary", CategoryType.INCOME
-    )
-    category = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.EXPENSE
-    )
+    existing = fake_database.add_transaction_category("Salary")
+    category = fake_database.add_transaction_category("Gifts")
     with pytest.raises(TransactionCategoryNameConflictError) as raised:
         update_transaction_category(
             fake_transaction_category_repo, USER_ID, category.id, "salary"
@@ -135,9 +129,7 @@ def test_archive_transaction_category_archives_the_users_category(
     """DESIGN.md Archiving and Deleting: transaction categories can be archived and
     unarchived.
     """
-    category = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.EXPENSE
-    )
+    category = fake_database.add_transaction_category("Gifts")
     archive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
     expected = replace(category, archived_at=fake_database.now)
     assert fake_database.transaction_categories == {
@@ -150,9 +142,7 @@ def test_archive_transaction_category_leaves_an_archived_category_unchanged(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
-    category = fake_database.archive_transaction_category(
-        fake_transaction_category_repo.create(USER_ID, "Gifts", CategoryType.EXPENSE),
-    )
+    category = fake_database.add_transaction_category("Gifts", archived=True)
     archive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
     assert fake_database.transaction_categories == {
         category.id: Owned(USER_ID, category)
@@ -164,9 +154,7 @@ def test_archive_transaction_category_returns_an_archived_category_unchanged(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     """DESIGN.md Lookup Resources: archiving returns the record."""
-    category = fake_database.archive_transaction_category(
-        fake_transaction_category_repo.create(USER_ID, "Gifts", CategoryType.EXPENSE),
-    )
+    category = fake_database.add_transaction_category("Gifts", archived=True)
     assert (
         archive_transaction_category(
             fake_transaction_category_repo, USER_ID, category.id
@@ -192,9 +180,7 @@ def test_unarchive_transaction_category_unarchives_the_users_category(
     """DESIGN.md Archiving and Deleting: transaction categories can be archived and
     unarchived.
     """
-    category = fake_database.archive_transaction_category(
-        fake_transaction_category_repo.create(USER_ID, "Gifts", CategoryType.EXPENSE),
-    )
+    category = fake_database.add_transaction_category("Gifts", archived=True)
     unarchive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
     expected = replace(category, archived_at=None)
     assert fake_database.transaction_categories == {
@@ -207,9 +193,7 @@ def test_unarchive_transaction_category_leaves_an_active_category_unchanged(
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
-    category = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.EXPENSE
-    )
+    category = fake_database.add_transaction_category("Gifts")
     unarchive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
     assert fake_database.transaction_categories == {
         category.id: Owned(USER_ID, category)
@@ -217,12 +201,11 @@ def test_unarchive_transaction_category_leaves_an_active_category_unchanged(
 
 
 def test_unarchive_transaction_category_returns_an_active_category_unchanged(
+    fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving returns the record."""
-    category = fake_transaction_category_repo.create(
-        USER_ID, "Gifts", CategoryType.EXPENSE
-    )
+    category = fake_database.add_transaction_category("Gifts")
     assert (
         unarchive_transaction_category(
             fake_transaction_category_repo, USER_ID, category.id

@@ -1,6 +1,5 @@
 """Tests for repeating create requests safely with an ``Idempotency-Key``."""
 
-import time
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
@@ -12,17 +11,19 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from common_database_writes import DELETE_USER
+from constants import IDEMPOTENCY_KEY
 from fastapi import APIRouter, FastAPI, Response
 from fastapi.testclient import TestClient
 from problems import (
-    VALIDATION_PROBLEM,
     assert_problem,
+    expected_parameter_sent_twice_problem,
     expected_parameter_validation_problem,
     without_error_details,
 )
 from pydantic import Field
 from records import PAYEES, add_payee, add_user, table_rows_count
-from sql import one, one_row, run
+from sql import bound_tstring, one_row, run, wait_until_blocked
 from sqlalchemy import Connection, Engine, tstring
 
 from app.api.dependencies import ConnectionDep, CurrentUserDep, IdempotentCreateDep
@@ -38,9 +39,8 @@ from app.schemas.fields import DecimalString, Name
 # =====================
 
 
-KEY = "8e03978e-40d5-43e8-bc93-6894a57f9324"
 PATH = "/api/v1/payees"
-# How long a repeat has to start waiting, or to finish once it can.
+# How long a repeat has to finish once it can.
 DEADLINE_SECONDS = 10
 
 
@@ -62,7 +62,7 @@ OTHER_BODY = PayeeBody(name="Corner Store")
 def idempotent_create(
     connection: Connection,
     user: UUID | None,
-    key: str | None = KEY,
+    key: str | None = IDEMPOTENCY_KEY,
     method: str = "POST",
     path: str = PATH,
 ) -> IdempotentCreate:
@@ -82,7 +82,10 @@ def payee_creator(connection: Connection, owner: UUID) -> Callable[[], NewRecord
 
 
 def create_payee(
-    connection: Connection, user: UUID, body: PayeeBody = BODY, key: str | None = KEY
+    connection: Connection,
+    user: UUID,
+    body: PayeeBody = BODY,
+    key: str | None = IDEMPOTENCY_KEY,
 ) -> Response:
     # In a transaction, as get_connection gives every endpoint.
     with connection.begin_nested():
@@ -108,7 +111,7 @@ def post_probe_payee(
 def post_payee(client: TestClient, keys: list[str]) -> httpx2.Response:
     return client.post(
         "/api/v1/test/payees",
-        json={"name": "Milk Shop"},
+        json={"name": BODY.name},
         headers=[("Idempotency-Key", key) for key in keys],
     )
 
@@ -124,7 +127,7 @@ def expected_created_response(
         201,
         f'{{"payeeId":"{payee}","name":"{name}"}}'.encode(),
         "application/json",
-        f"/api/v1/payees/{payee}",
+        f"{PATH}/{payee}",
     )
 
 
@@ -146,19 +149,9 @@ def age_key(connection: Connection, age: timedelta) -> None:
         tstring(t"""
             UPDATE idempotency_keys
             SET created_at = now() - {age}::interval
-            WHERE key = {KEY}
+            WHERE key = {IDEMPOTENCY_KEY}
         """),
     )
-
-
-def wait_until_blocked(engine: Engine, waiting: int, blocking: int) -> None:
-    deadline = time.monotonic() + DEADLINE_SECONDS
-    with engine.connect() as connection:
-        while blocking not in one(
-            connection, tstring(t"SELECT pg_blocking_pids({waiting})")
-        ):
-            assert time.monotonic() < deadline, "the repeat never waited"
-            time.sleep(0.01)
 
 
 @contextmanager
@@ -178,13 +171,11 @@ def waiting_repeat(
         engine.connect() as second,
         ThreadPoolExecutor(max_workers=1) as executor,
         engine.connect() as first,
+        engine.connect() as watcher,
     ):
         response = create_payee(first, user)
-        first_pid = one(first, tstring(t"SELECT pg_backend_pid()"))
-        second_pid = one(second, tstring(t"SELECT pg_backend_pid()"))
-        second.rollback()
         future = executor.submit(repeat)
-        wait_until_blocked(engine, waiting=second_pid, blocking=first_pid)
+        wait_until_blocked(watcher, "%INSERT INTO idempotency_keys%")
         yield first, response, future
 
 
@@ -226,7 +217,7 @@ def committed_user(engine: Engine) -> Iterator[UUID]:
     yield user
     with engine.begin() as connection:
         run(connection, tstring(t"DELETE FROM payees WHERE user_id = {user}"))
-        run(connection, tstring(t"DELETE FROM users WHERE id = {user}"))
+        run(connection, bound_tstring(DELETE_USER, id=user))
 
 
 # ==============================
@@ -267,15 +258,7 @@ def test_idempotency_key_sent_twice_returns_validation_problem(
     """DESIGN.md Conventions: the Idempotency-Key header may be sent only once."""
     response = post_payee(probe_client, ["a", "b"])
     problem_body = assert_problem(response, 422)
-    assert problem_body == {
-        **VALIDATION_PROBLEM,
-        "errors": [
-            {
-                "detail": "Send this parameter only once.",
-                "parameter": "Idempotency-Key",
-            }
-        ],
-    }
+    assert problem_body == expected_parameter_sent_twice_problem("Idempotency-Key")
 
 
 def test_idempotency_key_is_documented_with_its_lifetime(

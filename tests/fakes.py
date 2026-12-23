@@ -39,8 +39,10 @@ from app.repositories.payees import PayeeRepository
 from app.repositories.tags import TagRepository
 from app.repositories.transaction_categories import TransactionCategoryRepository
 
-# The user the service tests act for, and an id that no record has.
+# The user the service tests act for.
 USER_ID = UUID("0192f0c4-0000-7000-8000-000000000001")
+
+# An id that no record in the fake database has.
 UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
 
 # The time the fake repositories archive records at.
@@ -98,6 +100,21 @@ class FakeDatabase:
     sizes: dict[UUID, OwnedByItem[ItemSize]] = field(default_factory=dict)
     item_tag_links: set[ItemTagLink] = field(default_factory=set)
     now: datetime = NOW
+
+    def add_payee(
+        self, name: str, user_id: UUID = USER_ID, *, archived: bool = False
+    ) -> Payee:
+        """Add a payee, archived at ``ARCHIVED_AT`` if asked.
+
+        Refuses a name the user already has, ignoring case, as the database does.
+        """
+        if self.find_by_name(self.payees, user_id, name) is not None:
+            raise NameConflictError
+        payee = Payee(
+            id=uuid4(), name=name, archived_at=ARCHIVED_AT if archived else None
+        )
+        self.payees[payee.id] = Owned(user_id, payee)
+        return payee
 
     def add_transaction_category(
         self, name: str, user_id: UUID = USER_ID, *, archived: bool = False
@@ -183,19 +200,12 @@ class FakeDatabase:
         """Give an item a tag."""
         self.item_tag_links.add(ItemTagLink(item.id, tag.id))
 
-    def archive_payee(self, payee: Payee) -> Payee:
-        """Archive a stored payee at ``ARCHIVED_AT``."""
-        return self._archive(self.payees, payee)
-
-    def archive_transaction_category(
-        self, category: TransactionCategory
-    ) -> TransactionCategory:
-        """Archive a stored transaction category at ``ARCHIVED_AT``."""
-        return self._archive(self.transaction_categories, category)
-
     def archive_item_category(self, category: ItemCategory) -> ItemCategory:
         """Archive a stored item category at ``ARCHIVED_AT``."""
-        return self._archive(self.item_categories, category)
+        archived = replace(category, archived_at=ARCHIVED_AT)
+        owned = self.item_categories[category.id]
+        self.item_categories[category.id] = owned._replace(record=archived)
+        return archived
 
     @staticmethod
     def find_by_name[RecordT: (Payee, Tag, TransactionCategory, ItemCategory, Item)](
@@ -211,24 +221,15 @@ class FakeDatabase:
             None,
         )
 
-    @staticmethod
-    def _archive[RecordT: (Payee, TransactionCategory, ItemCategory)](
-        table: dict[UUID, Owned[RecordT]], record: RecordT
-    ) -> RecordT:
-        archived = replace(record, archived_at=ARCHIVED_AT)
-        table[record.id] = table[record.id]._replace(record=archived)
-        return archived
+    def stored_sizes(self) -> set[tuple[UUID, Size, datetime | None]]:
+        """Return every stored size as its item's id, value and unit, and archive time.
 
-
-def stored_sizes(database: FakeDatabase) -> set[tuple[UUID, Size, datetime | None]]:
-    """Return every stored size as its item's id, value and unit, and archive time.
-
-    Each size's id is left out, as the fake repository generates it.
-    """
-    return {
-        (item_id, Size(size.value, size.unit), size.archived_at)
-        for item_id, size in database.sizes.values()
-    }
+        Each size's id is left out, as the fake repository generates it.
+        """
+        return {
+            (item_id, Size(size.value, size.unit), size.archived_at)
+            for item_id, size in self.sizes.values()
+        }
 
 
 class FakePayeeRepository(PayeeRepository):

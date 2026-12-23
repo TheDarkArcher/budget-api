@@ -6,12 +6,17 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from constants import (
+    EXPECTED_DEFAULT_CATEGORY_LINKS,
+    EXPECTED_DEFAULT_ITEM_CATEGORIES,
+    EXPECTED_DEFAULT_TRANSACTION_CATEGORIES,
+)
 from sql import rows
 from sqlalchemy import Connection, tstring
 from sqlalchemy.exc import SQLAlchemyError
 
 import seed
-from app.core.dummy_user import DUMMY_USER_ID
+from app.core.dummy_user import DUMMY_USER_ID, DUMMY_USER_NAME
 from app.repositories.item_categories import SQLItemCategoryRepository
 from app.repositories.transaction_categories import SQLTransactionCategoryRepository
 from app.repositories.users import SQLUserRepository
@@ -19,29 +24,6 @@ from app.repositories.users import SQLUserRepository
 # ============================
 # |   Helpers and fixtures   |
 # ============================
-
-
-EXPECTED_TRANSACTION_CATEGORIES = {
-    ("Salary", "income"),
-    ("Groceries", "expense"),
-    ("Rent", "expense"),
-    ("Bills", "expense"),
-}
-EXPECTED_ITEM_CATEGORIES = {
-    ("Food & Drink",),
-    ("Household",),
-    ("Personal Care",),
-    ("General / Other",),
-}
-EXPECTED_LINKS = {
-    ("Salary", "General / Other"),
-    ("Groceries", "Food & Drink"),
-    ("Groceries", "Household"),
-    ("Groceries", "Personal Care"),
-    ("Rent", "General / Other"),
-    ("Bills", "Household"),
-    ("Bills", "General / Other"),
-}
 
 
 @dataclass
@@ -124,10 +106,10 @@ def test_seeds_the_dummy_user_with_the_default_data(connection: Connection) -> N
     """
     seed_on(connection)
     assert dummy_user_data(connection) == {
-        "user": {("Dummy user",)},
-        "transaction categories": EXPECTED_TRANSACTION_CATEGORIES,
-        "item categories": EXPECTED_ITEM_CATEGORIES,
-        "links": EXPECTED_LINKS,
+        "user": {(DUMMY_USER_NAME,)},
+        "transaction categories": EXPECTED_DEFAULT_TRANSACTION_CATEGORIES,
+        "item categories": {(name,) for name in EXPECTED_DEFAULT_ITEM_CATEGORIES},
+        "links": EXPECTED_DEFAULT_CATEGORY_LINKS,
     }
 
 
@@ -152,7 +134,7 @@ def test_main_creates_the_dummy_user(connection: Connection) -> None:
     user.
     """
     seed.main()
-    assert dummy_user_data(connection)["user"] == {("Dummy user",)}
+    assert dummy_user_data(connection)["user"] == {(DUMMY_USER_NAME,)}
 
 
 @pytest.mark.usefixtures("savepoint_engine")

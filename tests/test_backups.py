@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, TString, create_engine, make_url, tstring
+from sql import one, run
+from sqlalchemy import Engine, TString, create_engine, tstring
 from sqlalchemy.pool import NullPool
 from testcontainers.community.postgres import PostgresContainer
 
@@ -37,13 +38,19 @@ TIMESTAMP = "20261111T143000"
 NEW_ASIDE = f"{DATABASE}_before_restore_{TIMESTAMP}"
 # Every scratch database these tests create starts with DATABASE.
 SCRATCH_DATABASES = r"backup\_scratch%"
+# What the error names when putting the original database back fails.
+SET_ASIDE_MESSAGE = f'safe in the database "{NEW_ASIDE}"'
+# A command the script can't start, as one of the ways a step can fail.
+OS_ERROR = pytest.param(PermissionError("can't start the command"), id="os error")
 CLEAN_UP_ERRORS = [
     pytest.param(DatabaseCommandError("drop failed"), id="database error"),
-    pytest.param(PermissionError("can't start the command"), id="os error"),
+    OS_ERROR,
 ]
+# A restore command, for tests that interrupt main.
+RESTORE_COMMAND = ["restore", "backups/any.dump"]
 INTERRUPTED_COMMANDS = [
     pytest.param(["backup"], id="backup"),
-    pytest.param(["restore", "backups/any.dump"], id="restore"),
+    pytest.param(RESTORE_COMMAND, id="restore"),
 ]
 
 
@@ -63,7 +70,7 @@ def notes(engine: Engine) -> list[str]:
 
 def add_note(engine: Engine, name: str) -> None:
     with engine.begin() as connection:
-        connection.execute(tstring(t"INSERT INTO notes (name) VALUES ({name})"))
+        run(connection, tstring(t"INSERT INTO notes (name) VALUES ({name})"))
 
 
 def scratch_databases(admin: Engine) -> list[str]:
@@ -120,7 +127,7 @@ def fail_psql(
 
 def drop_scratch(admin: Engine) -> None:
     with admin.connect() as connection:
-        connection.execute(tstring(t"DROP DATABASE backup_scratch"))
+        run(connection, tstring(t"DROP DATABASE backup_scratch"))
 
 
 def make_restores_fail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,32 +160,39 @@ def interrupted_after_restore(real_run: Callable[..., str]) -> Callable[..., str
     return run
 
 
-def record_psql(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    # Runs psql for real and records each statement, so a test can see
-    # whether the existing database was renamed aside or dropped.
-    statements: list[str] = []
+def record_psql(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, str]]]:
+    # Runs psql for real and records each statement with its variables, so a
+    # test can see whether the existing database was renamed aside or dropped,
+    # and under what name.
+    calls: list[tuple[str, dict[str, str]]] = []
     real_psql = backups._psql
 
     def recording_psql(sql: str, **variables: str) -> str:
-        statements.append(sql)
+        calls.append((sql, variables))
         return real_psql(sql, **variables)
 
     monkeypatch.setattr(backups, "_psql", recording_psql)
-    return statements
+    return calls
+
+
+def restore_argv(dump: Path, *, force: bool = False) -> list[str]:
+    """Return main's arguments for restoring the dump, with ``--force`` if asked."""
+    return ["restore", str(dump), *(["--force"] if force else [])]
 
 
 def make_empty(scratch: Engine) -> None:
     # Leaves the scratch database as empty as a newly created one.
     with scratch.begin() as connection:
-        connection.execute(tstring(t"DROP TABLE notes"))
+        run(connection, tstring(t"DROP TABLE notes"))
 
 
 def database_oid(admin: Engine) -> int:
     # Changes whenever the scratch database is dropped and created again.
     with admin.connect() as connection:
-        oid: int = connection.execute(
-            tstring(t"SELECT oid FROM pg_database WHERE datname = {DATABASE}")
-        ).scalar_one()
+        oid: int = one(
+            connection,
+            tstring(t"SELECT oid FROM pg_database WHERE datname = {DATABASE}"),
+        )
     return oid
 
 
@@ -193,24 +207,19 @@ def use_test_container(
 
 
 @pytest.fixture
-def admin(postgres: PostgresContainer) -> Iterator[Engine]:
-    url = make_url(postgres.get_connection_url()).set(drivername="postgresql+psycopg")
-    engine = create_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
-    yield engine
-    engine.dispose()
+def missing_dump(tmp_path: Path) -> Path:
+    """A dump path that holds no file."""
+    return tmp_path / "missing.dump"
 
 
 @pytest.fixture
-def scratch(postgres: PostgresContainer, admin: Engine) -> Iterator[Engine]:
-    url = make_url(postgres.get_connection_url()).set(
-        drivername="postgresql+psycopg", database=DATABASE
-    )
-    engine = create_engine(url, poolclass=NullPool)
+def scratch(admin: Engine) -> Iterator[Engine]:
+    engine = create_engine(admin.url.set(database=DATABASE), poolclass=NullPool)
     try:
         with admin.connect() as connection:
-            connection.execute(tstring(t"CREATE DATABASE backup_scratch"))
+            run(connection, tstring(t"CREATE DATABASE backup_scratch"))
         with engine.begin() as connection:
-            connection.execute(tstring(t"CREATE TABLE notes (name text NOT NULL)"))
+            run(connection, tstring(t"CREATE TABLE notes (name text NOT NULL)"))
         add_note(engine, "original")
         yield engine
     finally:
@@ -369,10 +378,11 @@ def test_drops_an_empty_database_rather_than_setting_it_aside(
     aside.
     """
     make_empty(scratch)
-    statements = record_psql(monkeypatch)
+    calls = record_psql(monkeypatch)
     restore(dump)
-    assert not any("RENAME" in statement for statement in statements)
-    assert 'DROP DATABASE :"database";' in statements
+    expected_call = ('DROP DATABASE :"database";', {"database": DATABASE})
+    assert not any("RENAME" in sql for sql, _ in calls)
+    assert expected_call in calls
 
 
 def test_a_failed_restore_over_an_empty_database_leaves_it_empty(
@@ -498,7 +508,7 @@ def test_any_object_counts_as_not_empty(scratch: Engine, sql: TString) -> None:
     """
     make_empty(scratch)
     with scratch.begin() as connection:
-        connection.execute(sql)
+        run(connection, sql)
     assert not backups._is_empty(DATABASE)
 
 
@@ -571,17 +581,13 @@ def test_sets_the_database_aside_under_a_timestamped_name(
     <name>_before_restore_<timestamp>.
     """
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
-    set_aside: list[str] = []
-    real_psql = backups._psql
-
-    def recording_psql(sql: str, **variables: str) -> str:
-        if "aside" in variables:
-            set_aside.append(variables["aside"])
-        return real_psql(sql, **variables)
-
-    monkeypatch.setattr(backups, "_psql", recording_psql)
+    calls = record_psql(monkeypatch)
     restore(dump, force=True)
-    assert set(set_aside) == {NEW_ASIDE}
+    expected_call = (
+        'ALTER DATABASE :"database" RENAME TO :"aside";',
+        {"database": DATABASE, "aside": NEW_ASIDE},
+    )
+    assert expected_call in calls
 
 
 @pytest.mark.usefixtures("scratch")
@@ -592,9 +598,12 @@ def test_a_copy_left_by_an_earlier_restore_is_left_alone(
     later restore and is left unchanged.
     """
     with admin.connect() as connection:
-        connection.execute(
-            tstring(t'CREATE DATABASE "backup_scratch_before_restore_20000101T000000"')
+        # A database name can't be a bound parameter, so PostgreSQL builds the
+        # statement.
+        create = one(
+            connection, tstring(t"SELECT format('CREATE DATABASE %I', {OLD_ASIDE})")
         )
+        connection.exec_driver_sql(create)
     restore(dump, force=True)
     assert scratch_databases(admin) == [DATABASE, OLD_ASIDE]
 
@@ -615,7 +624,7 @@ def test_a_failed_restore_keeps_the_original_database(
     "error",
     [
         pytest.param(DatabaseCommandError("rename failed"), id="database error"),
-        pytest.param(PermissionError("can't start the command"), id="os error"),
+        OS_ERROR,
     ],
 )
 def test_a_failed_undo_says_where_the_original_data_is(
@@ -630,7 +639,7 @@ def test_a_failed_undo_says_where_the_original_data_is(
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     fail_psql(monkeypatch, 'ALTER DATABASE :"aside"', error)
     make_restores_fail(monkeypatch)
-    with pytest.raises(RestoreError, match=f'safe in the database "{NEW_ASIDE}"'):
+    with pytest.raises(RestoreError, match=SET_ASIDE_MESSAGE):
         restore(dump, force=True)
     assert scratch_databases(admin) == [NEW_ASIDE]
 
@@ -686,7 +695,7 @@ def test_an_interrupted_restore_reports_a_failed_undo(
     )
     with pytest.raises(KeyboardInterrupt):
         restore(dump, force=True)
-    assert f'safe in the database "{NEW_ASIDE}"' in caplog.text
+    assert SET_ASIDE_MESSAGE in caplog.text
     assert scratch_databases(admin) == [NEW_ASIDE]
 
 
@@ -744,14 +753,14 @@ def test_a_failed_clean_up_is_logged(
 
 
 def test_a_dump_that_cant_be_opened_changes_nothing(
-    scratch: Engine, admin: Engine, tmp_path: Path
+    scratch: Engine, admin: Engine, missing_dump: Path
 ) -> None:
     """DESIGN.md Backups: a file that can't be opened is refused without changing
     anything.
     """
     add_note(scratch, "changed")
     with pytest.raises(RestoreError, match=r"Couldn't open .*nothing was changed"):
-        restore(tmp_path / "missing.dump", force=True)
+        restore(missing_dump, force=True)
     assert notes(scratch) == ["changed", "original"]
     assert scratch_databases(admin) == [DATABASE]
 
@@ -786,7 +795,7 @@ def test_main_restores_a_chosen_dump(dump: Path, scratch: Engine) -> None:
     the database.
     """
     add_note(scratch, "changed")
-    main(["restore", str(dump), "--force"])
+    main(restore_argv(dump, force=True))
     assert notes(scratch) == ["original"]
 
 
@@ -795,22 +804,22 @@ def test_main_exits_with_success_after_backing_up_and_restoring() -> None:
     """DESIGN.md Backups: backup and restore exit with 0 on success."""
     backup_exit = main(["backup"])
     (dump,) = backups.BACKUPS_DIR.glob("db_backup_*.dump")
-    restore_exit = main(["restore", str(dump), "--force"])
+    restore_exit = main(restore_argv(dump, force=True))
     assert (backup_exit, restore_exit) == (0, 0)
 
 
 def test_main_reports_a_missing_file(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    missing_dump: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """DESIGN.md Backups: a file that can't be opened is refused."""
     caplog.set_level(logging.ERROR)
-    main(["restore", str(tmp_path / "missing.dump")])
+    main(restore_argv(missing_dump))
     assert "missing.dump" in caplog.text
 
 
-def test_main_exits_with_failure_for_a_missing_file(tmp_path: Path) -> None:
+def test_main_exits_with_failure_for_a_missing_file(missing_dump: Path) -> None:
     """DESIGN.md Backups: backup and restore exit with 1 on failure."""
-    assert main(["restore", str(tmp_path / "missing.dump")]) == 1
+    assert main(restore_argv(missing_dump)) == 1
 
 
 @pytest.mark.parametrize("argv", INTERRUPTED_COMMANDS)
@@ -842,7 +851,7 @@ def test_main_reports_an_interruption_quietly(
     ("argv", "restore_hint"),
     [
         pytest.param(["backup"], False, id="backup"),
-        pytest.param(["restore", "backups/any.dump"], True, id="restore"),
+        pytest.param(RESTORE_COMMAND, True, id="restore"),
     ],
 )
 def test_main_names_the_set_aside_copy_only_for_an_interrupted_restore(

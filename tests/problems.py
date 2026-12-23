@@ -3,10 +3,22 @@
 from typing import Any
 
 import pytest
+from api_calls import with_parsed_archive_time
 from httpx2 import Response
-from responses import with_parsed_archive_time
 
 PROBLEM_JSON = "application/problem+json"
+# What starts each reference to a schema in ``openapi.json``.
+SCHEMA_REF_PREFIX = "#/components/schemas/"
+# The API's problem types.
+VALIDATION_TYPE = "/problems/validation"
+INVALID_REFERENCE_TYPE = "/problems/invalid-reference"
+NAME_CONFLICT_TYPE = "/problems/name-conflict"
+ARCHIVED_TYPE = "/problems/archived"
+PARENT_ARCHIVED_ITEM_CATEGORY_TYPE = "/problems/parent-archived/item-category"
+IN_USE_TRANSACTION_TYPE = "/problems/in-use/transaction"
+IN_USE_ITEM_TYPE = "/problems/in-use/item"
+IN_USE_ITEM_CATEGORY_TYPE = "/problems/in-use/item-category"
+IDEMPOTENCY_KEY_MISMATCH_TYPE = "/problems/idempotency-key-mismatch"
 # The body of every 404, whether the path is unknown or names no record.
 NOT_FOUND_PROBLEM = {
     "type": "about:blank",
@@ -30,14 +42,14 @@ INTERNAL_ERROR_PROBLEM = {
 }
 # The body of every 409 for changing an archived record, whatever the resource.
 ARCHIVED_PROBLEM = {
-    "type": "/problems/archived",
+    "type": ARCHIVED_TYPE,
     "title": "Record archived",
     "status": 409,
     "detail": "The record is archived; unarchive it before changing it.",
 }
 # The body of every 409 for deleting a record a transaction uses.
 IN_USE_TRANSACTION_PROBLEM = {
-    "type": "/problems/in-use/transaction",
+    "type": IN_USE_TRANSACTION_TYPE,
     "title": "In use by a transaction",
     "status": 409,
     "detail": "A transaction uses the record, so it can't be deleted;"
@@ -45,7 +57,7 @@ IN_USE_TRANSACTION_PROBLEM = {
 }
 # The body of every 409 for deleting an item category an item uses.
 IN_USE_ITEM_PROBLEM = {
-    "type": "/problems/in-use/item",
+    "type": IN_USE_ITEM_TYPE,
     "title": "In use by an item",
     "status": 409,
     "detail": "An item uses the record, so it can't be deleted; archive it instead.",
@@ -53,7 +65,7 @@ IN_USE_ITEM_PROBLEM = {
 # The body of every 409 for deleting an active transaction category linked to an
 # active item category.
 IN_USE_ITEM_CATEGORY_PROBLEM = {
-    "type": "/problems/in-use/item-category",
+    "type": IN_USE_ITEM_CATEGORY_TYPE,
     "title": "Linked to an active item category",
     "status": 409,
     "detail": "The record is linked to an active item category, so it can't be"
@@ -61,14 +73,14 @@ IN_USE_ITEM_CATEGORY_PROBLEM = {
 }
 # The body of every validation problem, apart from its errors entries.
 VALIDATION_PROBLEM = {
-    "type": "/problems/validation",
+    "type": VALIDATION_TYPE,
     "title": "Validation failed",
     "status": 422,
     "detail": "The request isn't valid; see errors for each problem.",
 }
 # The body of every invalid reference problem, apart from its errors entries.
 INVALID_REFERENCE_PROBLEM = {
-    "type": "/problems/invalid-reference",
+    "type": INVALID_REFERENCE_TYPE,
     "title": "Invalid reference",
     "status": 422,
     "detail": "The request refers to records that don't exist or are archived;"
@@ -90,6 +102,28 @@ def assert_exception_logged(caplog: pytest.LogCaptureFixture, text: str) -> None
         record.exc_info is not None and text in str(record.exc_info[1])
         for record in caplog.records
     )
+
+
+def assert_documents_problem_schema(
+    document: dict[str, Any],
+    path: str,
+    method: str,
+    problem_type: str,
+    schema_name: str,
+    references: dict[str, str],
+) -> None:
+    """Check an operation's 409 documents a problem type's schema for its resource.
+
+    ``references`` maps each extension member to the name of the schema it
+    references.
+    """
+    content = documented_problem_content(document, path, method, "409")
+    assert content == expected_problem_content((problem_type, schema_name))
+    properties = document["components"]["schemas"][schema_name]["properties"]
+    assert properties["type"]["const"] == problem_type
+    assert {member: properties[member]["$ref"] for member in references} == {
+        member: f"{SCHEMA_REF_PREFIX}{schema}" for member, schema in references.items()
+    }
 
 
 def without_error_details(problem_body: dict[str, Any]) -> dict[str, Any]:
@@ -120,6 +154,16 @@ def expected_parameter_validation_problem(*parameters: str) -> dict[str, Any]:
     }
 
 
+def expected_parameter_sent_twice_problem(parameter: str) -> dict[str, Any]:
+    """The validation problem for a parameter sent more than once, with its detail."""
+    return {
+        **VALIDATION_PROBLEM,
+        "errors": [
+            {"detail": "Send this parameter only once.", "parameter": parameter}
+        ],
+    }
+
+
 def expected_name_conflict_problem(
     resource: str, existing: dict[str, Any]
 ) -> dict[str, Any]:
@@ -129,7 +173,7 @@ def expected_name_conflict_problem(
     """
     article = "An" if resource[0] in "aeiou" else "A"
     return {
-        "type": "/problems/name-conflict",
+        "type": NAME_CONFLICT_TYPE,
         "title": "Name already in use",
         "status": 409,
         "detail": f"{article} {resource} named '{existing['name']}' already exists.",
@@ -170,7 +214,7 @@ def expected_problem_content(*schemas: tuple[str, str]) -> dict[str, Any]:
     discriminator on ``type``.
     """
     refs = {
-        problem_type: f"#/components/schemas/{name}" for problem_type, name in schemas
+        problem_type: f"{SCHEMA_REF_PREFIX}{name}" for problem_type, name in schemas
     }
     if len(refs) == 1:
         [ref] = refs.values()
@@ -181,3 +225,12 @@ def expected_problem_content(*schemas: tuple[str, str]) -> dict[str, Any]:
             "discriminator": {"propertyName": "type", "mapping": refs},
         }
     return {PROBLEM_JSON: {"schema": schema}}
+
+
+def documented_problem_content(
+    document: dict[str, Any], path: str, method: str, status: str
+) -> dict[str, Any]:
+    """Return the content ``openapi.json`` documents for an operation's response."""
+    response = document["paths"][path][method]["responses"][status]
+    content: dict[str, Any] = response["content"]
+    return content

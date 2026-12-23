@@ -1,12 +1,13 @@
 """Tests for the shared field types and reference base in ``app.schemas.fields``."""
 
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 import pytest
+from api_calls import expected_reference, with_parsed_archive_time
+from constants import ARCHIVED_AT
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from problems import (
@@ -33,7 +34,6 @@ from app.schemas.fields import (
 
 ACTIVE_ID = UUID("00000000-0000-7000-8000-00000000000a")
 ARCHIVED_ID = UUID("00000000-0000-7000-8000-00000000000b")
-REFERENCE_ARCHIVED_AT = datetime(2026, 11, 24, 9, 30, tzinfo=UTC)
 VALID_BODY = {"name": "Corner Store", "value": "500"}
 VALID_TRANSACTION_LINE = {"quantity": "1", "lineTotal": "1.00"}
 
@@ -83,9 +83,7 @@ def get_money(value: str) -> ProbeMoney:
 def list_references() -> list[ProbeReference]:
     return [
         ProbeReference(id=ACTIVE_ID, name="Corner Store", archived_at=None),
-        ProbeReference(
-            id=ARCHIVED_ID, name="Old Market", archived_at=REFERENCE_ARCHIVED_AT
-        ),
+        ProbeReference(id=ARCHIVED_ID, name="Old Market", archived_at=ARCHIVED_AT),
     ]
 
 
@@ -433,12 +431,8 @@ def test_quantity_is_returned_without_trailing_zeros(
     """DESIGN.md Conventions: responses drop trailing zeros from decimal numbers other
     than money, such as quantities.
     """
-    response = probe_client.post(
-        "/api/v1/test/transaction-lines",
-        json={**VALID_TRANSACTION_LINE, "quantity": sent},
-    )
-    assert response.status_code == 200
-    assert response.json() == {**VALID_TRANSACTION_LINE, "quantity": expected}
+    body = accepted_line_body(probe_client, "quantity", sent)
+    assert body == {**VALID_TRANSACTION_LINE, "quantity": expected}
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -520,12 +514,8 @@ def test_line_total_is_returned_with_two_decimal_places(
     """DESIGN.md Conventions: responses always format money, such as a line total, with
     2 decimal places.
     """
-    response = probe_client.post(
-        "/api/v1/test/transaction-lines",
-        json={**VALID_TRANSACTION_LINE, "lineTotal": sent},
-    )
-    assert response.status_code == 200
-    assert response.json() == {**VALID_TRANSACTION_LINE, "lineTotal": expected}
+    body = accepted_line_body(probe_client, "lineTotal", sent)
+    assert body == {**VALID_TRANSACTION_LINE, "lineTotal": expected}
 
 
 @pytest.mark.usefixtures("dummy_user")
@@ -585,11 +575,8 @@ def test_reference_carries_id_name_and_archive_time(probe_client: TestClient) ->
     """
     response = probe_client.get("/api/v1/test/references")
     assert response.status_code == 200
-    assert response.json() == [
-        {"id": str(ACTIVE_ID), "name": "Corner Store", "archivedAt": None},
-        {
-            "id": str(ARCHIVED_ID),
-            "name": "Old Market",
-            "archivedAt": "2026-11-24T09:30:00Z",
-        },
+    active, archived = response.json()
+    assert [active, with_parsed_archive_time(archived)] == [
+        expected_reference(ACTIVE_ID, "Corner Store"),
+        expected_reference(ARCHIVED_ID, "Old Market", ARCHIVED_AT),
     ]
