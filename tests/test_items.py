@@ -160,7 +160,7 @@ def expected_parent_archived_problem(item_category: dict[str, Any]) -> dict[str,
     }
 
 
-def unknown_tag_error(index: int) -> dict[str, str]:
+def expected_unknown_tag_error(index: int) -> dict[str, str]:
     return {"detail": UNKNOWN_TAG_DETAIL, "pointer": f"/tagIds/{index}"}
 
 
@@ -291,20 +291,20 @@ def test_list_accepts_a_sort_by_item_category(
     case-insensitively by item category name, then item name.
     """
     pantry = add_item_category(connection, dummy_user, "Pantry")
-    dairy = add_item_category(connection, dummy_user, "dairy")
+    bakery = add_item_category(connection, dummy_user, "bakery")
     zest = add_item(connection, dummy_user, pantry, "Zest")
     apple = add_item(connection, dummy_user, pantry, "apple")
-    milk = add_item(connection, dummy_user, dairy, "Milk")
+    bread = add_item(connection, dummy_user, bakery, "Bread")
     response = client.get(PATH, params={"sort": "itemCategory"})
     assert response.status_code == 200
-    dairy_reference = expected_reference(dairy, "dairy")
-    pantry_reference = expected_reference(pantry, "Pantry")
+    expected_bakery_reference = expected_reference(bakery, "bakery")
+    expected_pantry_reference = expected_reference(pantry, "Pantry")
     # Sorted by name alone, apple would come first.
     assert response.json() == expected_page(
         [
-            expected_item_list_row(milk, "Milk", dairy_reference),
-            expected_item_list_row(apple, "apple", pantry_reference),
-            expected_item_list_row(zest, "Zest", pantry_reference),
+            expected_item_list_row(bread, "Bread", expected_bakery_reference),
+            expected_item_list_row(apple, "apple", expected_pantry_reference),
+            expected_item_list_row(zest, "Zest", expected_pantry_reference),
         ],
         total_items=3,
         total_pages=1,
@@ -351,12 +351,12 @@ def test_list_returns_only_items_with_any_one_of_the_tags_asked_for(
     tag_item(connection, milk, basics)
     response = client.get(PATH, params=[("tagId", str(dairy)), ("tagId", str(basics))])
     assert response.status_code == 200
-    drinks_reference = expected_reference(drinks, "Drinks")
+    expected_drinks_reference = expected_reference(drinks, "Drinks")
     assert response.json() == expected_page(
         [
-            expected_item_list_row(juice, "Juice", drinks_reference),
-            expected_item_list_row(kefir, "Kefir", drinks_reference),
-            expected_item_list_row(milk, "Milk", drinks_reference),
+            expected_item_list_row(juice, "Juice", expected_drinks_reference),
+            expected_item_list_row(kefir, "Kefir", expected_drinks_reference),
+            expected_item_list_row(milk, "Milk", expected_drinks_reference),
         ],
         total_items=3,
         total_pages=1,
@@ -618,9 +618,9 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     the original response.
     """
     body = item_body("Milk", drinks, sizes=SIZES)
-    first = post_item(client, body, IDEMPOTENCY_KEY)
+    original = post_item(client, body, IDEMPOTENCY_KEY)
     repeat = post_item(client, body, IDEMPOTENCY_KEY)
-    assert response_parts(repeat) == response_parts(first)
+    assert response_parts(repeat) == response_parts(original)
 
 
 def test_create_repeated_with_the_same_idempotency_key_creates_one_item(
@@ -799,18 +799,22 @@ def test_create_returns_invalid_reference_problem_for_a_tag(
         item_body("Milk", drinks, sizes=SIZES, tagIds=[str(dairy), str(tag_id)]),
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == expected_invalid_reference_problem(unknown_tag_error(1))
+    assert problem_body == expected_invalid_reference_problem(
+        expected_unknown_tag_error(1)
+    )
 
 
 @pytest.mark.parametrize(
-    ("references", "error"),
+    ("references", "expected_error"),
     [
         pytest.param(
             {"itemCategoryId": str(uuid4())},
             UNKNOWN_CATEGORY_ERROR,
             id="itemCategoryId",
         ),
-        pytest.param({"tagIds": [str(uuid4())]}, unknown_tag_error(0), id="tagIds"),
+        pytest.param(
+            {"tagIds": [str(uuid4())]}, expected_unknown_tag_error(0), id="tagIds"
+        ),
     ],
 )
 def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
@@ -818,7 +822,7 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     connection: Connection,
     drinks: UUID,
     references: dict[str, Any],
-    error: dict[str, str],
+    expected_error: dict[str, str],
     dummy_user: UUID,
 ) -> None:
     """DESIGN.md Errors: references come before name conflicts in the error order."""
@@ -828,7 +832,7 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
         item_body("Juice", drinks, sizes=SIZES, **references),
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == expected_invalid_reference_problem(error)
+    assert problem_body == expected_invalid_reference_problem(expected_error)
 
 
 def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
@@ -1175,18 +1179,22 @@ def test_update_returns_invalid_reference_problem_for_a_tag(
         item_body("Milk", drinks, sizes=SIZES, tagIds=[str(dairy), str(tag_id)]),
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == expected_invalid_reference_problem(unknown_tag_error(1))
+    assert problem_body == expected_invalid_reference_problem(
+        expected_unknown_tag_error(1)
+    )
 
 
 @pytest.mark.parametrize(
-    ("references", "error"),
+    ("references", "expected_error"),
     [
         pytest.param(
             {"itemCategoryId": str(uuid4())},
             UNKNOWN_CATEGORY_ERROR,
             id="itemCategoryId",
         ),
-        pytest.param({"tagIds": [str(uuid4())]}, unknown_tag_error(0), id="tagIds"),
+        pytest.param(
+            {"tagIds": [str(uuid4())]}, expected_unknown_tag_error(0), id="tagIds"
+        ),
     ],
 )
 def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
@@ -1195,7 +1203,7 @@ def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     drinks: UUID,
     milk_with_size: UUID,
     references: dict[str, Any],
-    error: dict[str, str],
+    expected_error: dict[str, str],
     dummy_user: UUID,
 ) -> None:
     """DESIGN.md Errors: references come before name conflicts in the error order."""
@@ -1206,7 +1214,7 @@ def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
         item_body("Juice", drinks, sizes=SIZES, **references),
     )
     problem_body = assert_problem(response, 422)
-    assert problem_body == expected_invalid_reference_problem(error)
+    assert problem_body == expected_invalid_reference_problem(expected_error)
 
 
 def test_update_returns_name_conflict_problem_for_another_items_name(
@@ -1527,7 +1535,7 @@ def test_unarchive_documents_its_parent_archived_problem(
 
 
 @pytest.mark.parametrize(
-    ("params", "listed_states"),
+    ("params", "expected_states"),
     [
         pytest.param({}, ["active"], id="default"),
         pytest.param({"archived": "false"}, ["active"], id="false"),
@@ -1540,12 +1548,12 @@ def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
     connection: Connection,
     milk_with_size: UUID,
     params: dict[str, str],
-    listed_states: list[str],
+    expected_states: list[str],
 ) -> None:
     """DESIGN.md Lookup Resources: GET /items/{itemId}/sizes lists an item's sizes under
     data, taking ?archived=false|true|all.
     """
-    size_by_state = {
+    expected_sizes_by_state = {
         "active": expected_size(
             size_id_of(connection, milk_with_size, "2", "L"), "2", "L"
         ),
@@ -1556,7 +1564,7 @@ def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
             ARCHIVED_AT,
         ),
     }
-    expected = {"data": [size_by_state[state] for state in listed_states]}
+    expected = {"data": [expected_sizes_by_state[state] for state in expected_states]}
     response = client.get(f"{PATH}/{milk_with_size}/sizes", params=params)
     assert response.status_code == 200
     assert with_parsed_page_archive_times(response.json()) == expected

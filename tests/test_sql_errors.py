@@ -140,13 +140,13 @@ def test_duplicate_name_is_a_name_conflict(
     assert type(error) is NameConflictError
 
 
-@pytest.mark.parametrize(("raw_sql", "record", "blocker"), DELETES_IN_USE)
+@pytest.mark.parametrize(("raw_sql", "record", "expected_blocker"), DELETES_IN_USE)
 def test_refused_delete_is_in_use_by_what_blocks_it(
     connection: Connection,
     refusals: Refusals,
     raw_sql: str,
     record: str,
-    blocker: Blocker,
+    expected_blocker: Blocker,
 ) -> None:
     """DESIGN.md Architecture: a write the database refuses is translated into a domain
     error, such as a name conflict, from the constraint or trigger that refused it.
@@ -154,7 +154,7 @@ def test_refused_delete_is_in_use_by_what_blocks_it(
     sql = bound_tstring(raw_sql, id=record_id(record, refusals))
     error = translated_error(connection, sql)
     assert isinstance(error, InUseError)
-    assert error.blocked_by is blocker
+    assert error.blocked_by is expected_blocker
 
 
 def test_changed_transaction_category_type_is_a_type_change(

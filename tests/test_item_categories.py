@@ -102,7 +102,7 @@ def expected_item_category_list_row(
     return {"id": str(category_id), "name": name, "archivedAt": archived_at}
 
 
-def unknown_reference_error(index: int) -> dict[str, str]:
+def expected_unknown_reference_error(index: int) -> dict[str, str]:
     return {"detail": UNKNOWN_DETAIL, "pointer": f"/transactionCategoryIds/{index}"}
 
 
@@ -300,25 +300,26 @@ def test_create_returns_the_new_category_with_its_transaction_categories(
 
 
 def test_create_lists_its_transaction_categories_by_name_ignoring_case(
-    client: TestClient, connection: Connection, groceries: UUID, dummy_user: UUID
+    client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
     """DESIGN.md Lookup Resources: nested lists are ordered case-insensitively by name,
     then id.
     """
+    rent = add_transaction_category(connection, dummy_user, "Rent")
     bills = add_transaction_category(connection, dummy_user, "bills")
     response = post_category(
         client,
-        category_body("Snacks", groceries, bills),
+        category_body("Snacks", rent, bills),
     )
     category_id = category_id_named(connection, "Snacks", dummy_user)
     assert response.status_code == 201
-    # Sorted with case, "Groceries" would come before "bills".
+    # Sorted with case, "Rent" would come before "bills".
     assert response.json() == expected_category(
         category_id,
         "Snacks",
         [
             expected_reference(bills, "bills"),
-            expected_reference(groceries, "Groceries"),
+            expected_reference(rent, "Rent"),
         ],
     )
 
@@ -330,9 +331,9 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     the original response.
     """
     body = category_body("Snacks", groceries)
-    first = post_category(client, body, IDEMPOTENCY_KEY)
+    original = post_category(client, body, IDEMPOTENCY_KEY)
     repeat = post_category(client, body, IDEMPOTENCY_KEY)
-    assert response_parts(repeat) == response_parts(first)
+    assert response_parts(repeat) == response_parts(original)
 
 
 def test_create_repeated_with_the_same_idempotency_key_creates_one_category(
@@ -405,7 +406,7 @@ def test_create_returns_invalid_reference_problem_for_a_transaction_category(
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(
-        unknown_reference_error(1)
+        expected_unknown_reference_error(1)
     )
 
 
@@ -417,7 +418,7 @@ def test_create_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     response = post_category(client, category_body("Treats", uuid4()))
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(
-        unknown_reference_error(0)
+        expected_unknown_reference_error(0)
     )
 
 
@@ -744,7 +745,7 @@ def test_update_returns_invalid_reference_problem_for_a_transaction_category(
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(
-        unknown_reference_error(1)
+        expected_unknown_reference_error(1)
     )
 
 
@@ -760,7 +761,7 @@ def test_update_returns_invalid_reference_problem_even_if_the_name_is_in_use(
     )
     problem_body = assert_problem(response, 422)
     assert problem_body == expected_invalid_reference_problem(
-        unknown_reference_error(0)
+        expected_unknown_reference_error(0)
     )
 
 

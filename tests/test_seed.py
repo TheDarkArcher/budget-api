@@ -118,9 +118,9 @@ def test_seeding_again_changes_nothing(connection: Connection) -> None:
     nothing.
     """
     seed_on(connection)
-    before = dummy_user_data(connection)
+    expected = dummy_user_data(connection)
     seed_on(connection)
-    assert dummy_user_data(connection) == before
+    assert dummy_user_data(connection) == expected
 
 
 # ====================

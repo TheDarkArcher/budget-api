@@ -34,10 +34,10 @@ def test_create_payee_raises_name_conflict_naming_the_payee_with_the_name(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_payee("Corner Store")
+    expected_existing = fake_database.add_payee("Corner Store")
     with pytest.raises(PayeeNameConflictError) as raised:
         create_payee(fake_payee_repo, USER_ID, "corner store")
-    assert raised.value.existing == existing
+    assert raised.value.existing == expected_existing
 
 
 # ===========
@@ -73,10 +73,10 @@ def test_update_payee_raises_archived_for_an_archived_payee_even_if_the_name_is_
     """DESIGN.md Errors: editing an archived record comes before name conflicts in the
     error order.
     """
-    fake_database.add_payee("Supermarket")
+    fake_database.add_payee("Bakery")
     payee = fake_database.add_payee("Corner Store", archived=True)
     with pytest.raises(ArchivedError):
-        update_payee(fake_payee_repo, USER_ID, payee.id, "Supermarket")
+        update_payee(fake_payee_repo, USER_ID, payee.id, "Bakery")
 
 
 def test_update_payee_raises_name_conflict_naming_the_payee_with_the_name(
@@ -86,11 +86,11 @@ def test_update_payee_raises_name_conflict_naming_the_payee_with_the_name(
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
     """
-    existing = fake_database.add_payee("Supermarket")
+    expected_existing = fake_database.add_payee("Bakery")
     payee = fake_database.add_payee("Corner Store")
     with pytest.raises(PayeeNameConflictError) as raised:
-        update_payee(fake_payee_repo, USER_ID, payee.id, "supermarket")
-    assert raised.value.existing == existing
+        update_payee(fake_payee_repo, USER_ID, payee.id, "bakery")
+    assert raised.value.existing == expected_existing
 
 
 # ==============

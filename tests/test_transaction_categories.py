@@ -214,9 +214,9 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     the original response.
     """
     body = category_body("Gifts", "expense")
-    first = post_category(client, body, IDEMPOTENCY_KEY)
+    original = post_category(client, body, IDEMPOTENCY_KEY)
     repeat = post_category(client, body, IDEMPOTENCY_KEY)
-    assert response_parts(repeat) == response_parts(first)
+    assert response_parts(repeat) == response_parts(original)
 
 
 def test_create_repeated_with_the_same_idempotency_key_creates_one_category(

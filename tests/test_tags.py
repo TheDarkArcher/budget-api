@@ -133,9 +133,9 @@ def test_create_repeated_with_the_same_idempotency_key_replays_it(
     """DESIGN.md Conventions: a repeat with the same Idempotency-Key and request returns
     the original response.
     """
-    first = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
+    original = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
     repeat = post_tag(client, "Dairy", IDEMPOTENCY_KEY)
-    assert response_parts(repeat) == response_parts(first)
+    assert response_parts(repeat) == response_parts(original)
 
 
 def test_create_repeated_with_the_same_idempotency_key_creates_one_tag(
@@ -155,11 +155,11 @@ def test_create_returns_name_conflict_problem_for_a_name_in_use_ignoring_case(
     """DESIGN.md Archiving and Deleting: tag names are unique per user, ignoring
     case.
     """
-    tag_id = add_tag(connection, dummy_user, "Dairy")
-    response = post_tag(client, "DAIRY")
+    tag_id = add_tag(connection, dummy_user, "Vegan")
+    response = post_tag(client, "VEGAN")
     problem_body = assert_problem(response, 409)
     assert problem_body == expected_name_conflict_problem(
-        "tag", expected_tag(tag_id, "Dairy")
+        "tag", expected_tag(tag_id, "Vegan")
     )
 
 
@@ -240,14 +240,14 @@ def test_update_returns_the_renamed_tag(
     assert response.json() == expected_tag(tag_id, "Dairy Free")
 
 
-@pytest.mark.parametrize("name", ["Dairy", "DAIRY"])
+@pytest.mark.parametrize("name", ["Vegan", "VEGAN"])
 def test_update_accepts_the_tags_own_name_in_any_case(
     client: TestClient, connection: Connection, name: str, dummy_user: UUID
 ) -> None:
     """DESIGN.md Archiving and Deleting: names are unique per user, ignoring case, so a
     record may keep its own name in any case.
     """
-    tag_id = add_tag(connection, dummy_user, "Dairy")
+    tag_id = add_tag(connection, dummy_user, "Vegan")
     response = put_tag(client, tag_id, {"name": name})
     assert response.status_code == 200
     assert response.json() == expected_tag(tag_id, name)

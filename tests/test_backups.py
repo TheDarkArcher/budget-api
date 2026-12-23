@@ -305,10 +305,10 @@ def test_a_second_backup_in_the_same_second_keeps_the_first(
     """DESIGN.md Backups: a backup never overwrites an existing dump."""
     monkeypatch.setattr(backups, "_timestamp", lambda: TIMESTAMP)
     first = backup()
-    size = first.stat().st_size
+    expected_size = first.stat().st_size
     with pytest.raises(FileExistsError):
         backup()
-    assert first.stat().st_size == size > 0
+    assert first.stat().st_size == expected_size > 0
 
 
 # =========================================
@@ -390,13 +390,13 @@ def test_a_failed_restore_over_an_empty_database_leaves_it_empty(
 ) -> None:
     """DESIGN.md Backups: an empty database is recreated empty if the restore fails."""
     make_empty(scratch)
-    oid = database_oid(admin)
+    earlier_oid = database_oid(admin)
     make_restores_fail(monkeypatch)
     with pytest.raises(RestoreError, match="nothing was changed"):
         restore(dump)
     assert scratch_databases(admin) == [DATABASE]
     # Dropped and created again, empty.
-    assert database_oid(admin) != oid
+    assert database_oid(admin) != earlier_oid
     assert backups._is_empty(DATABASE)
 
 
@@ -410,13 +410,13 @@ def test_a_failed_drop_of_an_empty_database_changes_nothing(
     changing anything.
     """
     make_empty(scratch)
-    oid = database_oid(admin)
+    expected_oid = database_oid(admin)
     fail_psql(
         monkeypatch, 'DROP DATABASE :"database";', DatabaseCommandError("drop failed")
     )
     with pytest.raises(RestoreError, match="Couldn't replace the empty database"):
         restore(dump)
-    assert database_oid(admin) == oid
+    assert database_oid(admin) == expected_oid
 
 
 def test_a_failed_recreate_says_no_data_was_lost(
@@ -446,12 +446,12 @@ def test_an_interrupted_restore_over_an_empty_database_leaves_it_empty(
     one.
     """
     make_empty(scratch)
-    oid = database_oid(admin)
+    earlier_oid = database_oid(admin)
     monkeypatch.setattr(backups, "_run", interrupted_after_restore(backups._run))
     with pytest.raises(KeyboardInterrupt):
         restore(dump)
     assert scratch_databases(admin) == [DATABASE]
-    assert database_oid(admin) != oid
+    assert database_oid(admin) != earlier_oid
     assert backups._is_empty(DATABASE)
 
 
@@ -848,7 +848,7 @@ def test_main_reports_an_interruption_quietly(
 
 
 @pytest.mark.parametrize(
-    ("argv", "restore_hint"),
+    ("argv", "expected_restore_hint"),
     [
         pytest.param(["backup"], False, id="backup"),
         pytest.param(RESTORE_COMMAND, True, id="restore"),
@@ -858,7 +858,7 @@ def test_main_names_the_set_aside_copy_only_for_an_interrupted_restore(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     argv: list[str],
-    restore_hint: bool,
+    expected_restore_hint: bool,
 ) -> None:
     """DESIGN.md Backups: an interrupted restore's message says where to find the
     original data.
@@ -867,4 +867,4 @@ def test_main_names_the_set_aside_copy_only_for_an_interrupted_restore(
     caplog.set_level(logging.ERROR)
     main(argv)
     # Only a restore can leave the original under its set-aside name.
-    assert ("_before_restore_" in caplog.text) is restore_hint
+    assert ("_before_restore_" in caplog.text) is expected_restore_hint

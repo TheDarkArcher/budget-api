@@ -325,7 +325,7 @@ def test_repeat_returns_the_original_response(
 
 
 @pytest.mark.parametrize(
-    ("original", "repeat"),
+    ("original_body", "repeat_body"),
     [
         pytest.param(
             '{"name": "Milk Shop", "creditLimit": "5"}',
@@ -351,14 +351,18 @@ def test_repeat_returns_the_original_response(
     ],
 )
 def test_requests_are_the_same_if_their_bodies_match_after_validation(
-    connection: Connection, user: UUID, original: str, repeat: str
+    connection: Connection, user: UUID, original_body: str, repeat_body: str
 ) -> None:
     """DESIGN.md Conventions: two requests are the same when they have the same method,
     path and body after validation.
     """
-    first = create_payee(connection, user, PayeeBody.model_validate_json(original))
-    second = create_payee(connection, user, PayeeBody.model_validate_json(repeat))
-    assert sent_parts(second) == sent_parts(first)
+    original = create_payee(
+        connection, user, PayeeBody.model_validate_json(original_body)
+    )
+    replayed = create_payee(
+        connection, user, PayeeBody.model_validate_json(repeat_body)
+    )
+    assert sent_parts(replayed) == sent_parts(original)
 
 
 @pytest.mark.parametrize(
@@ -471,8 +475,8 @@ def test_repeat_waits_for_the_first_request_and_creates_if_it_fails(
     engine: Engine, connection: Connection, committed_user: UUID
 ) -> None:
     """DESIGN.md Conventions: only successful creates are stored."""
-    with waiting_repeat(engine, committed_user) as (first, original, repeat):
+    with waiting_repeat(engine, committed_user) as (first, failed_response, repeat):
         first.rollback()
         created = repeat.result(DEADLINE_SECONDS)
     assert sent_parts(created) == expected_created_response(connection, committed_user)
-    assert sent_parts(created) != sent_parts(original)
+    assert sent_parts(created) != sent_parts(failed_response)
