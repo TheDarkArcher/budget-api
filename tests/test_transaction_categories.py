@@ -131,20 +131,29 @@ def test_list_leaves_out_another_users_categories(
     )
 
 
-@pytest.mark.parametrize("category_type", ["income", "expense"])
+@pytest.mark.parametrize(
+    ("category_type", "expected_name"),
+    [
+        pytest.param("income", "Salary", id="income"),
+        pytest.param("expense", "Rent", id="expense"),
+    ],
+)
 def test_list_returns_only_categories_of_the_type_asked_for(
-    client: TestClient, connection: Connection, category_type: str, dummy_user: UUID
+    client: TestClient,
+    connection: Connection,
+    category_type: str,
+    expected_name: str,
+    dummy_user: UUID,
 ) -> None:
     """DESIGN.md Lookup Resources: transaction categories take the filter ?type=."""
-    salary = add_transaction_category(connection, dummy_user, "Salary", "income")
-    rent = add_transaction_category(connection, dummy_user, "Rent", "expense")
-    name, category_id = (
-        ("Salary", salary) if category_type == "income" else ("Rent", rent)
-    )
+    category_ids = {
+        "Salary": add_transaction_category(connection, dummy_user, "Salary", "income"),
+        "Rent": add_transaction_category(connection, dummy_user, "Rent", "expense"),
+    }
     response = client.get(PATH, params={"type": category_type})
     assert response.status_code == 200
     assert response.json() == expected_page(
-        [expected_category(category_id, name, category_type)],
+        [expected_category(category_ids[expected_name], expected_name, category_type)],
         total_items=1,
         total_pages=1,
     )

@@ -528,7 +528,7 @@ def test_order_reverses_every_key_of_a_sort(
     ("parameter", "value"),
     [
         pytest.param("q", "x" * 101, id="q too long"),
-        pytest.param("q", "nul\x00", id="q with a nul"),
+        pytest.param("q", "nul\x00", id="q with a NUL"),
         pytest.param("archived", "maybe", id="archived not a choice"),
         pytest.param("archived", "", id="archived empty"),
         pytest.param("sort", "archivedAt", id="sort key not offered"),

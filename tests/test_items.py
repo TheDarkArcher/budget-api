@@ -199,6 +199,35 @@ def with_parsed_item_list_row_archive_times(row: dict[str, Any]) -> dict[str, An
     return {**with_parsed_archive_time(row), "itemCategory": item_category}
 
 
+def filter_params(
+    parameters: list[str], item_category: UUID, tag: UUID, transaction_category: UUID
+) -> dict[str, str]:
+    """Return the query a list filter case sends, for the filters it names."""
+    ids = {
+        "itemCategoryId": item_category,
+        "tagId": tag,
+        "transactionCategoryId": transaction_category,
+    }
+    return {parameter: str(ids[parameter]) for parameter in parameters}
+
+
+def expected_listed_sizes(
+    connection: Connection, item: UUID, states: list[str]
+) -> dict[str, Any]:
+    """Return the body a list sizes case expects, listing the sizes in its states.
+
+    The active state is the item's 2 L size; the archived state is the 1 L size the
+    test adds.
+    """
+    sizes = {
+        "active": expected_size(size_id_of(connection, item, "2", "L"), "2", "L"),
+        "archived": expected_size(
+            size_id_of(connection, item, "1", "L"), "1", "L", ARCHIVED_AT
+        ),
+    }
+    return {"data": [sizes[state] for state in states]}
+
+
 def unknown_filter_id(alice: World, parameter: str, reference: str) -> UUID:
     match (parameter, reference):
         case ("itemCategoryId", "another user's"):
@@ -479,13 +508,8 @@ def test_list_returns_only_items_that_match_every_filter_given(
     tag_item(connection, crisps, salty)
     # In pairs, as an item category's items all match a transaction category or
     # none do, so no one request can show all three filters leaving items out.
-    filter_ids = {
-        "itemCategoryId": str(household),
-        "tagId": str(salty),
-        "transactionCategoryId": str(groceries),
-    }
     response = client.get(
-        PATH, params={parameter: filter_ids[parameter] for parameter in parameters}
+        PATH, params=filter_params(parameters, household, salty, groceries)
     )
     assert response.status_code == 200
     expected_rows_by_name = {
@@ -691,7 +715,10 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
 
 @pytest.mark.parametrize(
     "value",
-    [pytest.param("0", id="zero"), pytest.param("0.00", id="zero with decimals")],
+    [
+        pytest.param("0", id="zero"),
+        pytest.param("0.00", id="zero with decimal places"),
+    ],
 )
 @pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive(
@@ -1553,21 +1580,12 @@ def test_list_sizes_returns_the_sizes_the_archived_filter_chooses(
     """DESIGN.md Lookup Resources: GET /items/{itemId}/sizes lists an item's sizes under
     data, taking ?archived=false|true|all.
     """
-    expected_sizes_by_state = {
-        "active": expected_size(
-            size_id_of(connection, milk_with_size, "2", "L"), "2", "L"
-        ),
-        "archived": expected_size(
-            add_size(connection, milk_with_size, "1", "L", archived=True),
-            "1",
-            "L",
-            ARCHIVED_AT,
-        ),
-    }
-    expected = {"data": [expected_sizes_by_state[state] for state in expected_states]}
+    add_size(connection, milk_with_size, "1", "L", archived=True)
     response = client.get(f"{PATH}/{milk_with_size}/sizes", params=params)
     assert response.status_code == 200
-    assert with_parsed_page_archive_times(response.json()) == expected
+    assert with_parsed_page_archive_times(response.json()) == expected_listed_sizes(
+        connection, milk_with_size, expected_states
+    )
 
 
 def test_list_sizes_returns_validation_problem_for_an_unknown_archived_filter(

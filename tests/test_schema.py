@@ -8,6 +8,7 @@ savepoint, so the failure doesn't abort the rest of the test.
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -171,6 +172,13 @@ CHANGE_CATEGORY_LINK = [
         id="delete",
     ),
 ]
+
+
+@dataclass
+class TransactionWorld(World):
+    """A world with a transaction that uses its records."""
+
+    transaction: UUID
 
 
 def assert_refused_by(
@@ -401,8 +409,24 @@ def test_rejects_line_in_another_users_transaction(
         add_line(connection, transaction, alice.item_size, "1")
 
 
+@pytest.mark.parametrize(
+    ("sql", "other"),
+    [
+        pytest.param(
+            "UPDATE transactions SET payee_id = :other WHERE id = :transaction",
+            "payee",
+            id="transaction's payee",
+        ),
+        pytest.param(
+            "UPDATE transaction_lines SET item_size_id = :other"
+            " WHERE transaction_id = :transaction",
+            "item_size",
+            id="line's item size",
+        ),
+    ],
+)
 def test_rejects_changing_a_reference_to_another_users_data(
-    connection: Connection, alice: World, bob: World
+    connection: Connection, alice: World, bob: World, sql: str, other: str
 ) -> None:
     """DESIGN.md Decisions: composite foreign keys and triggers check that linked
     user-owned rows belong to the same user.
@@ -411,20 +435,7 @@ def test_rejects_changing_a_reference_to_another_users_data(
     assert_fails(
         connection,
         errors.ForeignKeyViolation,
-        tstring(t"""
-            UPDATE transactions
-            SET payee_id = {bob.payee}
-            WHERE id = {transaction}
-        """),
-    )
-    assert_fails(
-        connection,
-        errors.ForeignKeyViolation,
-        tstring(t"""
-            UPDATE transaction_lines
-            SET item_size_id = {bob.item_size}
-            WHERE transaction_id = {transaction}
-        """),
+        bound_tstring(sql, transaction=transaction, other=record_id(other, bob)),
     )
 
 
@@ -506,13 +517,13 @@ def test_user_ids_cannot_change(
     connection: Connection, alice: World, bob: World, sql: str, attribute: str
 ) -> None:
     """DESIGN.md Decisions: user ids in user-owned tables are immutable."""
-    ids = vars(alice) | {
-        "transaction": add_world_transaction(connection, alice, "1.00")
-    }
+    world = TransactionWorld(
+        **vars(alice), transaction=add_world_transaction(connection, alice, "1.00")
+    )
     assert_fails(
         connection,
         errors.IntegrityConstraintViolation,
-        bound_tstring(sql, user=bob.user, id=ids[attribute]),
+        bound_tstring(sql, user=bob.user, id=record_id(attribute, world)),
     )
 
 
@@ -836,7 +847,14 @@ def test_cannot_delete_a_user_who_owns_data(
 
 
 @pytest.mark.parametrize("statements", ARCHIVABLE_RECORDS)
-@pytest.mark.parametrize("change", ["edit", "archive", "unarchive_and_edit"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param("edit", id="edit"),
+        pytest.param("archive", id="archive"),
+        pytest.param("unarchive_and_edit", id="unarchive and edit"),
+    ],
+)
 def test_archived_records_can_only_be_unarchived(
     connection: Connection, alice: World, statements: dict[str, Any], change: str
 ) -> None:
