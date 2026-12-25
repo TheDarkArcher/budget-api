@@ -16,6 +16,10 @@ from problems import (
 from app.api.openapi import documented_problem
 from app.schemas.base import ApiModel
 
+# ====================
+# |   Probe routes   |
+# ====================
+
 
 class ProbeBody(ApiModel):
     page_size: int
@@ -31,6 +35,11 @@ def get_thing(thing_id: UUID) -> dict[str, bool]:
 
 def replace_thing(thing_id: UUID, body: ProbeBody) -> dict[str, bool]:
     return {"ok": True}
+
+
+# ============================
+# |   Helpers and fixtures   |
+# ============================
 
 
 @pytest.fixture
@@ -53,6 +62,11 @@ def probe_document(
     with TestClient(make_app()) as client:
         document: dict[str, Any] = client.get("/openapi.json").json()
     return document
+
+
+# =========================
+# |   Problem responses   |
+# =========================
 
 
 def test_declared_problem_response_is_documented_as_problem_json(
@@ -111,6 +125,11 @@ def test_validation_failure_leaves_out_the_default_validation_schemas(
     schemas = probe_document["components"]["schemas"]
     assert "HTTPValidationError" not in schemas
     assert "ValidationError" not in schemas
+
+
+# =======================
+# |   Problem schemas   |
+# =======================
 
 
 def test_problem_schema_documents_members_as_sent(

@@ -506,9 +506,9 @@ def test_list_sizes_are_ordered_by_unit_then_value(
     )
 
 
-# =================
+# ===================
 # |   Linked tags   |
-# =================
+# ===================
 
 
 def test_linked_tags_are_ordered_by_name_ignoring_case(
@@ -527,9 +527,9 @@ def test_linked_tags_are_ordered_by_name_ignoring_case(
     )
 
 
-# ==========
+# ============
 # |   List   |
-# ==========
+# ============
 
 
 def test_list_sorted_by_item_category_orders_by_category_then_item_name_ignoring_case(

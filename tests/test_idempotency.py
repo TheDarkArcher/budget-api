@@ -59,6 +59,20 @@ BODY = PayeeBody(name="Milk Shop")
 OTHER_BODY = PayeeBody(name="Corner Store")
 
 
+def post_probe_payee(
+    body: PayeeBody,
+    creation: IdempotentCreateDep,
+    connection: ConnectionDep,
+    user: CurrentUserDep,
+) -> Response:
+    return creation.run(body, payee_creator(connection, user.id))
+
+
+# ============================
+# |   Helpers and fixtures   |
+# ============================
+
+
 def idempotent_create(
     connection: Connection,
     user: UUID | None,
@@ -92,20 +106,6 @@ def create_payee(
         return idempotent_create(connection, user, key).run(
             body, payee_creator(connection, user)
         )
-
-
-def post_probe_payee(
-    body: PayeeBody,
-    creation: IdempotentCreateDep,
-    connection: ConnectionDep,
-    user: CurrentUserDep,
-) -> Response:
-    return creation.run(body, payee_creator(connection, user.id))
-
-
-# ============================
-# |   Helpers and fixtures   |
-# ============================
 
 
 def post_payee(client: TestClient, keys: list[str]) -> httpx2.Response:
