@@ -85,7 +85,10 @@ DOMAIN_ERRORS: dict[str, Callable[[], DomainError]] = {
     "type-change": TypeChangeError,
 }
 # What a create can raise once it runs, in the error order.
-CREATE_ERRORS = ("invalid-reference", "name-conflict")
+CREATE_ERRORS = [
+    pytest.param("invalid-reference", id="invalid reference"),
+    pytest.param("name-conflict", id="name conflict"),
+]
 
 
 class ProbeSize(ApiModel):
