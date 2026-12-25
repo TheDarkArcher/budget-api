@@ -402,15 +402,6 @@ def test_update_documents_its_conflict_problems(
 # ==============
 
 
-def test_delete_removes_the_payee(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    """DESIGN.md Lookup Resources: DELETE /{resource}/{id} deletes the record."""
-    payee_id = add_payee(connection, dummy_user, "Corner Store")
-    client.delete(f"{PATH}/{payee_id}")
-    assert payees_count(connection, dummy_user) == 0
-
-
 def test_delete_returns_no_content(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
@@ -419,6 +410,15 @@ def test_delete_returns_no_content(
     response = client.delete(f"{PATH}/{payee_id}")
     assert response.status_code == 204
     assert response.content == b""
+
+
+def test_delete_removes_the_payee(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    """DESIGN.md Lookup Resources: DELETE /{resource}/{id} deletes the record."""
+    payee_id = add_payee(connection, dummy_user, "Corner Store")
+    client.delete(f"{PATH}/{payee_id}")
+    assert payees_count(connection, dummy_user) == 0
 
 
 def test_delete_returns_in_use_transaction_problem_for_a_payee_a_transaction_uses(

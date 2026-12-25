@@ -322,15 +322,6 @@ def test_update_documents_its_name_conflict_problem(
 # ==============
 
 
-def test_delete_removes_the_tag(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    """DESIGN.md Archiving and Deleting: tags are deleted rather than archived."""
-    tag_id = add_tag(connection, dummy_user, "Dairy")
-    client.delete(f"{PATH}/{tag_id}")
-    assert tags_count(connection, dummy_user) == 0
-
-
 def test_delete_returns_no_content(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
@@ -339,6 +330,15 @@ def test_delete_returns_no_content(
     response = client.delete(f"{PATH}/{tag_id}")
     assert response.status_code == 204
     assert response.content == b""
+
+
+def test_delete_removes_the_tag(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    """DESIGN.md Archiving and Deleting: tags are deleted rather than archived."""
+    tag_id = add_tag(connection, dummy_user, "Dairy")
+    client.delete(f"{PATH}/{tag_id}")
+    assert tags_count(connection, dummy_user) == 0
 
 
 @pytest.mark.usefixtures("dummy_user")

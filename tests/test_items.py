@@ -1365,19 +1365,19 @@ def test_update_documents_its_conflict_problems(
 # ==============
 
 
+def test_delete_returns_no_content(client: TestClient, milk_with_size: UUID) -> None:
+    """DESIGN.md Status Codes: 204 for a successful delete."""
+    response = client.delete(f"{PATH}/{milk_with_size}")
+    assert response.status_code == 204
+    assert response.content == b""
+
+
 def test_delete_removes_the_item(
     client: TestClient, connection: Connection, milk_with_size: UUID, dummy_user: UUID
 ) -> None:
     """DESIGN.md Lookup Resources: DELETE /{resource}/{id} deletes the record."""
     client.delete(f"{PATH}/{milk_with_size}")
     assert items_count(connection, dummy_user) == 0
-
-
-def test_delete_returns_no_content(client: TestClient, milk_with_size: UUID) -> None:
-    """DESIGN.md Status Codes: 204 for a successful delete."""
-    response = client.delete(f"{PATH}/{milk_with_size}")
-    assert response.status_code == 204
-    assert response.content == b""
 
 
 @pytest.mark.parametrize(

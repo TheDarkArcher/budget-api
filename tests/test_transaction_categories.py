@@ -519,15 +519,6 @@ def test_update_documents_its_conflict_problems(
 # ==============
 
 
-def test_delete_removes_the_category(
-    client: TestClient, connection: Connection, dummy_user: UUID
-) -> None:
-    """DESIGN.md Lookup Resources: DELETE /{resource}/{id} deletes the record."""
-    category_id = add_transaction_category(connection, dummy_user, "Gifts")
-    client.delete(f"{PATH}/{category_id}")
-    assert categories_count(connection, dummy_user) == 0
-
-
 def test_delete_returns_no_content(
     client: TestClient, connection: Connection, dummy_user: UUID
 ) -> None:
@@ -536,6 +527,15 @@ def test_delete_returns_no_content(
     response = client.delete(f"{PATH}/{category_id}")
     assert response.status_code == 204
     assert response.content == b""
+
+
+def test_delete_removes_the_category(
+    client: TestClient, connection: Connection, dummy_user: UUID
+) -> None:
+    """DESIGN.md Lookup Resources: DELETE /{resource}/{id} deletes the record."""
+    category_id = add_transaction_category(connection, dummy_user, "Gifts")
+    client.delete(f"{PATH}/{category_id}")
+    assert categories_count(connection, dummy_user) == 0
 
 
 def test_delete_returns_in_use_transaction_problem_for_a_category_a_transaction_uses(

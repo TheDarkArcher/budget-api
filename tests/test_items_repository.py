@@ -637,6 +637,23 @@ def test_unarchive_sizes_leaves_another_users_item_unchanged(
     assert item_size_rows(connection, alice.item) == {(alice.item_size, ARCHIVED_AT)}
 
 
+def test_unarchive_returns_none_for_an_item_whose_item_category_is_archived(
+    connection: Connection,
+    item_repo: SQLItemRepository,
+    drinks: UUID,
+    milk: UUID,
+    two_litres_of_milk: UUID,
+    dummy_user: UUID,
+) -> None:
+    """DESIGN.md Archiving and Deleting: an item can't be unarchived while its item
+    category is archived.
+    """
+    archive_size(connection, two_litres_of_milk)
+    archive_item(connection, milk)
+    archive_item_category(connection, drinks)
+    assert item_repo.unarchive(dummy_user, milk) is None
+
+
 def test_unarchive_leaves_an_item_archived_while_its_item_category_is_archived(
     connection: Connection,
     item_repo: SQLItemRepository,
@@ -653,23 +670,6 @@ def test_unarchive_leaves_an_item_archived_while_its_item_category_is_archived(
     archive_item_category(connection, drinks)
     item_repo.unarchive(dummy_user, milk)
     assert table_archive_time(ITEMS, connection, milk) == ARCHIVED_AT
-
-
-def test_unarchive_returns_none_for_an_item_whose_item_category_is_archived(
-    connection: Connection,
-    item_repo: SQLItemRepository,
-    drinks: UUID,
-    milk: UUID,
-    two_litres_of_milk: UUID,
-    dummy_user: UUID,
-) -> None:
-    """DESIGN.md Archiving and Deleting: an item can't be unarchived while its item
-    category is archived.
-    """
-    archive_size(connection, two_litres_of_milk)
-    archive_item(connection, milk)
-    archive_item_category(connection, drinks)
-    assert item_repo.unarchive(dummy_user, milk) is None
 
 
 def test_unarchive_leaves_an_item_archived_if_its_category_is_archived_concurrently(

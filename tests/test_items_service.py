@@ -583,25 +583,6 @@ def test_delete_item_raises_not_found_for_an_unknown_id(
 # =============================
 
 
-def test_archive_item_archives_its_sizes_at_its_archive_time(
-    fake_database: FakeDatabase,
-    fake_item_repo: FakeItemRepository,
-    fake_item_category_repo: FakeItemCategoryRepository,
-    smoothie: Item,
-) -> None:
-    """DESIGN.md Archiving and Deleting: archiving cascades from items to item sizes, at
-    the archive time of the record that started it.
-    """
-    (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
-    archive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
-    assert fake_database.items == {
-        smoothie.id: Owned(USER_ID, replace(smoothie, archived_at=NOW))
-    }
-    assert fake_database.stored_sizes() == {
-        (smoothie.id, Size(size.value, size.unit), NOW)
-    }
-
-
 def test_archive_item_returns_it_with_the_sizes_archived_with_it(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
@@ -623,19 +604,23 @@ def test_archive_item_returns_it_with_the_sizes_archived_with_it(
     )
 
 
-def test_archive_item_leaves_an_archived_item_unchanged(
+def test_archive_item_archives_its_sizes_at_its_archive_time(
     fake_database: FakeDatabase,
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
-    archived_smoothie: Item,
+    smoothie: Item,
 ) -> None:
-    """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
-    expected_sizes = dict(fake_database.sizes)
-    archive_item(fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id)
+    """DESIGN.md Archiving and Deleting: archiving cascades from items to item sizes, at
+    the archive time of the record that started it.
+    """
+    (size,) = fake_item_repo.current_sizes(USER_ID, smoothie.id)
+    archive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
     assert fake_database.items == {
-        archived_smoothie.id: Owned(USER_ID, archived_smoothie)
+        smoothie.id: Owned(USER_ID, replace(smoothie, archived_at=NOW))
     }
-    assert fake_database.sizes == expected_sizes
+    assert fake_database.stored_sizes() == {
+        (smoothie.id, Size(size.value, size.unit), NOW)
+    }
 
 
 def test_archive_item_returns_an_archived_item_unchanged(
@@ -654,6 +639,21 @@ def test_archive_item_returns_an_archived_item_unchanged(
     assert archived == ItemWithDetails(
         archived_smoothie, expected_record_reference(beverages), (expected_size,), ()
     )
+
+
+def test_archive_item_leaves_an_archived_item_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    archived_smoothie: Item,
+) -> None:
+    """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
+    expected_sizes = dict(fake_database.sizes)
+    archive_item(fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id)
+    assert fake_database.items == {
+        archived_smoothie.id: Owned(USER_ID, archived_smoothie)
+    }
+    assert fake_database.sizes == expected_sizes
 
 
 def test_archive_item_raises_not_found_for_an_unknown_id(
@@ -685,19 +685,6 @@ def test_unarchive_item_restores_the_sizes_archived_with_it(
     assert fake_database.stored_sizes() == {(archived_smoothie.id, TWO_LITRES, None)}
 
 
-def test_unarchive_item_leaves_an_active_item_unchanged(
-    fake_database: FakeDatabase,
-    fake_item_repo: FakeItemRepository,
-    fake_item_category_repo: FakeItemCategoryRepository,
-    smoothie: Item,
-) -> None:
-    """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
-    expected_sizes = dict(fake_database.sizes)
-    unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
-    assert fake_database.items == {smoothie.id: Owned(USER_ID, smoothie)}
-    assert fake_database.sizes == expected_sizes
-
-
 def test_unarchive_item_returns_an_active_item_unchanged(
     fake_item_repo: FakeItemRepository,
     fake_item_category_repo: FakeItemCategoryRepository,
@@ -712,6 +699,19 @@ def test_unarchive_item_returns_an_active_item_unchanged(
     assert unarchived == ItemWithDetails(
         smoothie, expected_record_reference(beverages), (expected_size,), ()
     )
+
+
+def test_unarchive_item_leaves_an_active_item_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_repo: FakeItemRepository,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    smoothie: Item,
+) -> None:
+    """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
+    expected_sizes = dict(fake_database.sizes)
+    unarchive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
+    assert fake_database.items == {smoothie.id: Owned(USER_ID, smoothie)}
+    assert fake_database.sizes == expected_sizes
 
 
 def test_unarchive_item_raises_parent_archived_naming_its_item_category(
