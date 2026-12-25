@@ -887,19 +887,19 @@ def test_update_documents_its_conflict_problems(
 # ==============
 
 
+def test_delete_returns_no_content(client: TestClient, snacks: UUID) -> None:
+    """DESIGN.md Status Codes: 204 for a successful delete."""
+    response = client.delete(f"{PATH}/{snacks}")
+    assert response.status_code == 204
+    assert response.content == b""
+
+
 def test_delete_removes_the_category(
     client: TestClient, connection: Connection, snacks: UUID, dummy_user: UUID
 ) -> None:
     """DESIGN.md Lookup Resources: DELETE /{resource}/{id} deletes the record."""
     client.delete(f"{PATH}/{snacks}")
     assert categories_count(connection, dummy_user) == 0
-
-
-def test_delete_returns_no_content(client: TestClient, snacks: UUID) -> None:
-    """DESIGN.md Status Codes: 204 for a successful delete."""
-    response = client.delete(f"{PATH}/{snacks}")
-    assert response.status_code == 204
-    assert response.content == b""
 
 
 @pytest.mark.parametrize(

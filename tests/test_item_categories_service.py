@@ -411,6 +411,19 @@ def test_archive_item_category_archives_active_items_and_sizes_at_its_archive_ti
     }
 
 
+def test_archive_item_category_returns_an_archived_category_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    """DESIGN.md Lookup Resources: archiving returns the record."""
+    category = fake_database.add_item_category("Snacks", archived=True)
+    archived = archive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    assert archived == ItemCategoryWithLinks(category, ())
+
+
 def test_archive_item_category_leaves_an_archived_category_and_its_items_unchanged(
     fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
@@ -426,19 +439,6 @@ def test_archive_item_category_leaves_an_archived_category_and_its_items_unchang
     assert fake_item_category_repo.get(USER_ID, category.id) == category
     assert fake_database.items == {item.id: Owned(USER_ID, item)}
     assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
-
-
-def test_archive_item_category_returns_an_archived_category_unchanged(
-    fake_database: FakeDatabase,
-    fake_item_category_repo: FakeItemCategoryRepository,
-    fake_item_repo: FakeItemRepository,
-) -> None:
-    """DESIGN.md Lookup Resources: archiving returns the record."""
-    category = fake_database.add_item_category("Snacks", archived=True)
-    archived = archive_item_category(
-        fake_item_category_repo, fake_item_repo, USER_ID, category.id
-    )
-    assert archived == ItemCategoryWithLinks(category, ())
 
 
 def test_archive_item_category_raises_not_found_for_an_unknown_id(
@@ -515,6 +515,19 @@ def test_unarchive_item_category_restores_the_items_and_sizes_archived_with_it(
     }
 
 
+def test_unarchive_item_category_returns_an_active_category_unchanged(
+    fake_database: FakeDatabase,
+    fake_item_category_repo: FakeItemCategoryRepository,
+    fake_item_repo: FakeItemRepository,
+) -> None:
+    """DESIGN.md Lookup Resources: unarchiving returns the record."""
+    category = fake_database.add_item_category("Snacks")
+    unarchived = unarchive_item_category(
+        fake_item_category_repo, fake_item_repo, USER_ID, category.id
+    )
+    assert unarchived == ItemCategoryWithLinks(category, ())
+
+
 def test_unarchive_item_category_leaves_an_active_category_unchanged(
     fake_database: FakeDatabase,
     fake_item_category_repo: FakeItemCategoryRepository,
@@ -530,19 +543,6 @@ def test_unarchive_item_category_leaves_an_active_category_unchanged(
     assert fake_item_category_repo.get(USER_ID, category.id) == category
     assert fake_database.items == {item.id: Owned(USER_ID, item)}
     assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
-
-
-def test_unarchive_item_category_returns_an_active_category_unchanged(
-    fake_database: FakeDatabase,
-    fake_item_category_repo: FakeItemCategoryRepository,
-    fake_item_repo: FakeItemRepository,
-) -> None:
-    """DESIGN.md Lookup Resources: unarchiving returns the record."""
-    category = fake_database.add_item_category("Snacks")
-    unarchived = unarchive_item_category(
-        fake_item_category_repo, fake_item_repo, USER_ID, category.id
-    )
-    assert unarchived == ItemCategoryWithLinks(category, ())
 
 
 def test_unarchive_item_category_raises_not_found_for_an_unknown_id(

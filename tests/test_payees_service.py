@@ -122,6 +122,15 @@ def test_archive_payee_archives_the_users_payee(
     assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
+def test_archive_payee_returns_an_archived_payee_unchanged(
+    fake_database: FakeDatabase,
+    fake_payee_repo: FakePayeeRepository,
+) -> None:
+    """DESIGN.md Lookup Resources: archiving returns the record."""
+    payee = fake_database.add_payee("Corner Store", archived=True)
+    assert archive_payee(fake_payee_repo, USER_ID, payee.id) == payee
+
+
 def test_archive_payee_leaves_an_archived_payee_unchanged(
     fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
@@ -130,15 +139,6 @@ def test_archive_payee_leaves_an_archived_payee_unchanged(
     payee = fake_database.add_payee("Corner Store", archived=True)
     archive_payee(fake_payee_repo, USER_ID, payee.id)
     assert fake_database.payees == {payee.id: Owned(USER_ID, payee)}
-
-
-def test_archive_payee_returns_an_archived_payee_unchanged(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    """DESIGN.md Lookup Resources: archiving returns the record."""
-    payee = fake_database.add_payee("Corner Store", archived=True)
-    assert archive_payee(fake_payee_repo, USER_ID, payee.id) == payee
 
 
 def test_archive_payee_raises_not_found_for_an_unknown_id(
@@ -160,6 +160,15 @@ def test_unarchive_payee_unarchives_the_users_payee(
     assert fake_database.payees == {payee.id: Owned(USER_ID, expected)}
 
 
+def test_unarchive_payee_returns_an_active_payee_unchanged(
+    fake_database: FakeDatabase,
+    fake_payee_repo: FakePayeeRepository,
+) -> None:
+    """DESIGN.md Lookup Resources: unarchiving returns the record."""
+    payee = fake_database.add_payee("Corner Store")
+    assert unarchive_payee(fake_payee_repo, USER_ID, payee.id) == payee
+
+
 def test_unarchive_payee_leaves_an_active_payee_unchanged(
     fake_database: FakeDatabase,
     fake_payee_repo: FakePayeeRepository,
@@ -168,15 +177,6 @@ def test_unarchive_payee_leaves_an_active_payee_unchanged(
     payee = fake_database.add_payee("Corner Store")
     unarchive_payee(fake_payee_repo, USER_ID, payee.id)
     assert fake_database.payees == {payee.id: Owned(USER_ID, payee)}
-
-
-def test_unarchive_payee_returns_an_active_payee_unchanged(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
-) -> None:
-    """DESIGN.md Lookup Resources: unarchiving returns the record."""
-    payee = fake_database.add_payee("Corner Store")
-    assert unarchive_payee(fake_payee_repo, USER_ID, payee.id) == payee
 
 
 def test_unarchive_payee_raises_not_found_for_an_unknown_id(

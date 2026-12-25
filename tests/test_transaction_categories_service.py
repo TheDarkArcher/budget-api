@@ -137,18 +137,6 @@ def test_archive_transaction_category_archives_the_users_category(
     }
 
 
-def test_archive_transaction_category_leaves_an_archived_category_unchanged(
-    fake_database: FakeDatabase,
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> None:
-    """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
-    category = fake_database.add_transaction_category("Gifts", archived=True)
-    archive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
-    assert fake_database.transaction_categories == {
-        category.id: Owned(USER_ID, category)
-    }
-
-
 def test_archive_transaction_category_returns_an_archived_category_unchanged(
     fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
@@ -161,6 +149,18 @@ def test_archive_transaction_category_returns_an_archived_category_unchanged(
         )
         == category
     )
+
+
+def test_archive_transaction_category_leaves_an_archived_category_unchanged(
+    fake_database: FakeDatabase,
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> None:
+    """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
+    category = fake_database.add_transaction_category("Gifts", archived=True)
+    archive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(USER_ID, category)
+    }
 
 
 def test_archive_transaction_category_raises_not_found_for_an_unknown_id(
@@ -188,18 +188,6 @@ def test_unarchive_transaction_category_unarchives_the_users_category(
     }
 
 
-def test_unarchive_transaction_category_leaves_an_active_category_unchanged(
-    fake_database: FakeDatabase,
-    fake_transaction_category_repo: FakeTransactionCategoryRepository,
-) -> None:
-    """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
-    category = fake_database.add_transaction_category("Gifts")
-    unarchive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
-    assert fake_database.transaction_categories == {
-        category.id: Owned(USER_ID, category)
-    }
-
-
 def test_unarchive_transaction_category_returns_an_active_category_unchanged(
     fake_database: FakeDatabase,
     fake_transaction_category_repo: FakeTransactionCategoryRepository,
@@ -212,6 +200,18 @@ def test_unarchive_transaction_category_returns_an_active_category_unchanged(
         )
         == category
     )
+
+
+def test_unarchive_transaction_category_leaves_an_active_category_unchanged(
+    fake_database: FakeDatabase,
+    fake_transaction_category_repo: FakeTransactionCategoryRepository,
+) -> None:
+    """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
+    category = fake_database.add_transaction_category("Gifts")
+    unarchive_transaction_category(fake_transaction_category_repo, USER_ID, category.id)
+    assert fake_database.transaction_categories == {
+        category.id: Owned(USER_ID, category)
+    }
 
 
 def test_unarchive_transaction_category_raises_not_found_for_an_unknown_id(
