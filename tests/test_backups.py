@@ -311,6 +311,64 @@ def test_a_second_backup_in_the_same_second_keeps_the_first(
     assert first.stat().st_size == expected_size > 0
 
 
+# =======================
+# |   Emptiness check   |
+# =======================
+
+
+def test_a_new_database_counts_as_empty(scratch: Engine) -> None:
+    """DESIGN.md Backups: a database counts as empty when it has no schemas besides
+    public and PostgreSQL's built-in ones, nothing in public and no large objects.
+    """
+    make_empty(scratch)
+    assert backups._is_empty(DATABASE)
+
+
+# Each case leaves one object in the otherwise empty scratch database.
+@pytest.mark.parametrize(
+    "sql",
+    [
+        pytest.param(tstring(t"CREATE TABLE things (id int)"), id="table"),
+        pytest.param(tstring(t"CREATE VIEW one AS SELECT 1 AS one"), id="view"),
+        pytest.param(tstring(t"CREATE SEQUENCE counter"), id="sequence"),
+        pytest.param(
+            tstring(t"CREATE FUNCTION one() RETURNS int LANGUAGE sql AS 'SELECT 1'"),
+            id="function",
+        ),
+        pytest.param(tstring(t"CREATE TYPE mood AS ENUM ('happy')"), id="type"),
+        pytest.param(tstring(t"CREATE SCHEMA extra"), id="schema"),
+        pytest.param(tstring(t"CREATE EXTENSION pg_trgm"), id="extension"),
+        pytest.param(tstring(t"SELECT lo_create(0)"), id="large object"),
+    ],
+)
+def test_any_object_counts_as_not_empty(scratch: Engine, sql: TString) -> None:
+    """DESIGN.md Backups: a database counts as empty when it has no schemas besides
+    public and PostgreSQL's built-in ones, nothing in public and no large objects.
+    """
+    make_empty(scratch)
+    with scratch.begin() as connection:
+        run(connection, sql)
+    assert not backups._is_empty(DATABASE)
+
+
+def test_a_database_that_cant_be_checked_counts_as_not_empty() -> None:
+    """DESIGN.md Backups: a database whose emptiness can't be checked counts as not
+    empty.
+    """
+    assert not backups._is_empty("no_such_database")
+
+
+def test_a_database_that_cant_be_checked_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """DESIGN.md Backups: a warning is logged when a database's emptiness can't be
+    checked.
+    """
+    with caplog.at_level(logging.WARNING):
+        backups._is_empty("no_such_database")
+    assert 'Couldn\'t check whether "no_such_database" is empty' in caplog.text
+
+
 # =========================================
 # |   Restoring into a missing database   |
 # =========================================
@@ -470,64 +528,6 @@ def test_an_empty_database_with_a_long_name_isnt_refused(
     restore(dump)
     assert notes(scratch) == ["original"]
     assert scratch_databases(admin) == [DATABASE]
-
-
-# =======================
-# |   Emptiness check   |
-# =======================
-
-
-def test_a_new_database_counts_as_empty(scratch: Engine) -> None:
-    """DESIGN.md Backups: a database counts as empty when it has no schemas besides
-    public and PostgreSQL's built-in ones, nothing in public and no large objects.
-    """
-    make_empty(scratch)
-    assert backups._is_empty(DATABASE)
-
-
-# Each case leaves one object in the otherwise empty scratch database.
-@pytest.mark.parametrize(
-    "sql",
-    [
-        pytest.param(tstring(t"CREATE TABLE things (id int)"), id="table"),
-        pytest.param(tstring(t"CREATE VIEW one AS SELECT 1 AS one"), id="view"),
-        pytest.param(tstring(t"CREATE SEQUENCE counter"), id="sequence"),
-        pytest.param(
-            tstring(t"CREATE FUNCTION one() RETURNS int LANGUAGE sql AS 'SELECT 1'"),
-            id="function",
-        ),
-        pytest.param(tstring(t"CREATE TYPE mood AS ENUM ('happy')"), id="type"),
-        pytest.param(tstring(t"CREATE SCHEMA extra"), id="schema"),
-        pytest.param(tstring(t"CREATE EXTENSION pg_trgm"), id="extension"),
-        pytest.param(tstring(t"SELECT lo_create(0)"), id="large object"),
-    ],
-)
-def test_any_object_counts_as_not_empty(scratch: Engine, sql: TString) -> None:
-    """DESIGN.md Backups: a database counts as empty when it has no schemas besides
-    public and PostgreSQL's built-in ones, nothing in public and no large objects.
-    """
-    make_empty(scratch)
-    with scratch.begin() as connection:
-        run(connection, sql)
-    assert not backups._is_empty(DATABASE)
-
-
-def test_a_database_that_cant_be_checked_counts_as_not_empty() -> None:
-    """DESIGN.md Backups: a database whose emptiness can't be checked counts as not
-    empty.
-    """
-    assert not backups._is_empty("no_such_database")
-
-
-def test_a_database_that_cant_be_checked_is_logged(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """DESIGN.md Backups: a warning is logged when a database's emptiness can't be
-    checked.
-    """
-    with caplog.at_level(logging.WARNING):
-        backups._is_empty("no_such_database")
-    assert 'Couldn\'t check whether "no_such_database" is empty' in caplog.text
 
 
 # ===========================================
