@@ -839,7 +839,6 @@ def test_update_returns_validation_problem_even_if_the_category_is_archived(
     )
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_not_found_problem_for_another_users_category(
     client: TestClient, alice: World, groceries: UUID
 ) -> None:
@@ -853,7 +852,6 @@ def test_update_returns_not_found_problem_for_another_users_category(
     assert problem_body == NOT_FOUND_PROBLEM
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_update_returns_not_found_problem_for_a_malformed_id(
     client: TestClient, groceries: UUID
 ) -> None:

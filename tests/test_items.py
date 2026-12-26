@@ -663,7 +663,6 @@ def test_create_repeated_with_the_same_idempotency_key_creates_one_item(
     "body",
     [pytest.param({"sizes": []}, id="empty"), pytest.param({}, id="missing")],
 )
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_without_a_size(
     client: TestClient, drinks: UUID, body: dict[str, Any]
 ) -> None:
@@ -678,7 +677,6 @@ def test_create_returns_validation_problem_without_a_size(
 
 
 @pytest.mark.parametrize("repeat", REPEATED_SIZES)
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_pointing_at_a_repeated_size(
     client: TestClient, drinks: UUID, repeat: dict[str, str]
 ) -> None:
@@ -720,7 +718,6 @@ def test_create_returns_validation_problem_pointing_at_a_repeated_tag_id(
         pytest.param("0.00", id="zero with decimal places"),
     ],
 )
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive(
     client: TestClient, drinks: UUID, value: str
 ) -> None:
@@ -731,7 +728,6 @@ def test_create_returns_validation_problem_for_a_size_value_that_is_not_positive
     assert problem_body == expected_body_validation_problem("/sizes/1/value")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_value_with_three_decimal_places(
     client: TestClient, drinks: UUID
 ) -> None:
@@ -742,7 +738,6 @@ def test_create_returns_validation_problem_for_a_size_value_with_three_decimal_p
     assert problem_body == expected_body_validation_problem("/sizes/1/value")
 
 
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_value_over_twelve_digits(
     client: TestClient, drinks: UUID
 ) -> None:
@@ -754,7 +749,6 @@ def test_create_returns_validation_problem_for_a_size_value_over_twelve_digits(
 
 
 @pytest.mark.parametrize("unit", ["lb", "ml", "Each"])
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
     client: TestClient, drinks: UUID, unit: str
 ) -> None:
@@ -774,7 +768,6 @@ def test_create_returns_validation_problem_for_a_unit_outside_the_fixed_list(
         pytest.param({"archivedAt": None}, id="archivedAt"),
     ],
 )
-@pytest.mark.usefixtures("dummy_user")
 def test_create_returns_validation_problem_for_a_size_field_it_does_not_take(
     client: TestClient, drinks: UUID, field: dict[str, Any]
 ) -> None:
