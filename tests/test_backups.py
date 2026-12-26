@@ -786,7 +786,7 @@ def test_main_backs_up_the_database() -> None:
     timestamped file.
     """
     main(["backup"])
-    (dump,) = backups.BACKUPS_DIR.glob("db_backup_*.dump")
+    [dump] = backups.BACKUPS_DIR.glob("db_backup_*.dump")
     assert dump_database_name(dump) == DATABASE
 
 
@@ -803,7 +803,7 @@ def test_main_restores_a_chosen_dump(dump: Path, scratch: Engine) -> None:
 def test_main_exits_with_success_after_backing_up_and_restoring() -> None:
     """DESIGN.md Backups: backup and restore exit with 0 on success."""
     backup_exit = main(["backup"])
-    (dump,) = backups.BACKUPS_DIR.glob("db_backup_*.dump")
+    [dump] = backups.BACKUPS_DIR.glob("db_backup_*.dump")
     restore_exit = main(restore_argv(dump, force=True))
     assert (backup_exit, restore_exit) == (0, 0)
 
