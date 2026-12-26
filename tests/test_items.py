@@ -572,7 +572,7 @@ def test_list_documents_its_tag_filter_as_an_array(
     such as ?tagId= being repeatable.
     """
     operation = openapi_document["paths"][PATH]["get"]
-    (parameter,) = [
+    [parameter] = [
         parameter
         for parameter in operation["parameters"]
         if parameter["name"] == "tagId"
@@ -777,7 +777,7 @@ def test_create_returns_validation_problem_for_a_size_field_it_does_not_take(
     sizes = [{**TWO_LITRES_BODY, **field}]
     response = post_item(client, item_body("Milk", drinks, sizes=sizes))
     problem_body = assert_problem(response, 422)
-    (name,) = field
+    [name] = field
     assert without_error_details(problem_body) == expected_body_validation_problem(
         f"/sizes/0/{name}"
     )

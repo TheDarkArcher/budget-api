@@ -51,7 +51,7 @@ def documented_problem(
     """
     model: Any = Problem
     if len(models) == 1:
-        (model,) = models
+        [model] = models
     elif models:
         model = Annotated[reduce(operator.or_, models), Field(discriminator="type")]
     return {

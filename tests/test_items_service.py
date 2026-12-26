@@ -334,7 +334,7 @@ def test_update_item_returns_the_item_with_its_new_values(
         [Size(Decimal(500), SizeUnit.G)],
         [treats.id],
     )
-    (expected_size_id,) = [
+    [expected_size_id] = [
         size_id
         for size_id, (_, size) in fake_database.sizes.items()
         if size.unit == SizeUnit.G
@@ -592,7 +592,7 @@ def test_archive_item_returns_it_with_the_sizes_archived_with_it(
     """DESIGN.md Lookup Resources: items return, for an archived item, the sizes
     archived with it.
     """
-    (size,) = fake_database.sizes_of(smoothie)
+    [size] = fake_database.sizes_of(smoothie)
     archived = archive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
     )
@@ -613,7 +613,7 @@ def test_archive_item_archives_its_sizes_at_its_archive_time(
     """DESIGN.md Archiving and Deleting: archiving cascades from items to item sizes, at
     the archive time of the record that started it.
     """
-    (size,) = fake_database.sizes_of(smoothie)
+    [size] = fake_database.sizes_of(smoothie)
     archive_item(fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id)
     assert fake_database.items == {
         smoothie.id: Owned(USER_ID, replace(smoothie, archived_at=NOW))
@@ -631,7 +631,7 @@ def test_archive_item_returns_an_archived_item_unchanged(
     archived_smoothie: Item,
 ) -> None:
     """DESIGN.md Lookup Resources: archiving returns the record."""
-    (expected_size,) = fake_database.sizes_of(archived_smoothie)
+    [expected_size] = fake_database.sizes_of(archived_smoothie)
     archived = archive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, archived_smoothie.id
     )
@@ -692,7 +692,7 @@ def test_unarchive_item_returns_an_active_item_unchanged(
     smoothie: Item,
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving returns the record."""
-    (expected_size,) = fake_database.sizes_of(smoothie)
+    [expected_size] = fake_database.sizes_of(smoothie)
     unarchived = unarchive_item(
         fake_item_repo, fake_item_category_repo, USER_ID, smoothie.id
     )

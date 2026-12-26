@@ -202,7 +202,7 @@ def drop_null_branch(schema: dict[str, Any]) -> None:
     Args:
         schema: The field's JSON schema, changed in place.
     """
-    (value_schema,) = [
+    [value_schema] = [
         branch for branch in schema.pop("anyOf") if branch != {"type": "null"}
     ]
     # The field's own keys, such as its description, win over the branch's.
