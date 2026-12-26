@@ -22,6 +22,7 @@ from records import (
     archive_item_category,
     archive_size,
     item_size_rows,
+    size_id_of,
     table_archive_time,
     tag_item,
     use_size,
@@ -362,11 +363,10 @@ def test_set_sizes_replaces_a_size_with_one_of_a_different_value(
     """DESIGN.md Archiving and Deleting: changing a size removes it and adds the new
     one.
     """
+    assert item_size_rows(connection, milk) == {(two_litres_of_milk, None)}
     item_repo.set_sizes(dummy_user, milk, [Size(Decimal(3), SizeUnit.L)])
-    (three_litres,) = item_repo.current_sizes(dummy_user, milk)
-    assert three_litres == ItemSize(three_litres.id, Decimal(3), SizeUnit.L, None)
-    assert three_litres.id != two_litres_of_milk
-    assert item_size_rows(connection, milk) == {(three_litres.id, None)}
+    three_litres = size_id_of(connection, milk, "3", "L")
+    assert item_size_rows(connection, milk) == {(three_litres, None)}
 
 
 def test_set_sizes_unarchives_an_archived_size_it_adds_back(

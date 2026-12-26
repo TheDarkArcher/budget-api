@@ -77,6 +77,7 @@ def test_set_transaction_categories_adds_links_to_new_transaction_categories(
     """DESIGN.md Lookup Resources: a PUT updates the entire record, including the links
     it owns.
     """
+    assert item_category_link_rows(connection, linked_snacks) == {(groceries, None)}
     item_category_repo.set_transaction_categories(
         dummy_user, linked_snacks, [groceries, bills]
     )
