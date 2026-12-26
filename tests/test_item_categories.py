@@ -977,13 +977,15 @@ def test_archive_returns_the_archived_category_with_its_transaction_categories(
 
 
 def test_archive_returns_an_archived_category_unchanged(
-    client: TestClient, archived_snacks: UUID
+    client: TestClient, connection: Connection, groceries: UUID, snacks: UUID
 ) -> None:
     """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
-    response = client.post(f"{PATH}/{archived_snacks}/archive")
+    link_categories(connection, groceries, snacks)
+    archive_item_category(connection, snacks)
+    response = client.post(f"{PATH}/{snacks}/archive")
     assert response.status_code == 200
     assert with_parsed_archive_time(response.json()) == expected_category(
-        archived_snacks, "Snacks", [], ARCHIVED_AT
+        snacks, "Snacks", [expected_reference(groceries, "Groceries")], ARCHIVED_AT
     )
 
 
@@ -1003,12 +1005,15 @@ def test_unarchive_returns_the_active_category_with_its_transaction_categories(
 
 
 def test_unarchive_returns_an_active_category_unchanged(
-    client: TestClient, snacks: UUID
+    client: TestClient, connection: Connection, groceries: UUID, snacks: UUID
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
+    link_categories(connection, groceries, snacks)
     response = client.post(f"{PATH}/{snacks}/unarchive")
     assert response.status_code == 200
-    assert response.json() == expected_category(snacks, "Snacks", [])
+    assert response.json() == expected_category(
+        snacks, "Snacks", [expected_reference(groceries, "Groceries")]
+    )
 
 
 def test_unarchive_accepts_a_category_with_no_active_links(
