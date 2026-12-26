@@ -123,7 +123,8 @@ def test_archive_payee_returns_an_archived_payee_unchanged(
 ) -> None:
     """DESIGN.md Lookup Resources: archiving returns the record."""
     payee = fake_database.add_payee("Corner Store", archived=True)
-    assert archive_payee(fake_payee_repo, USER_ID, payee.id) == payee
+    archived = archive_payee(fake_payee_repo, USER_ID, payee.id)
+    assert archived == payee
 
 
 def test_archive_payee_leaves_an_archived_payee_unchanged(
@@ -158,7 +159,8 @@ def test_unarchive_payee_returns_an_active_payee_unchanged(
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving returns the record."""
     payee = fake_database.add_payee("Corner Store")
-    assert unarchive_payee(fake_payee_repo, USER_ID, payee.id) == payee
+    unarchived = unarchive_payee(fake_payee_repo, USER_ID, payee.id)
+    assert unarchived == payee
 
 
 def test_unarchive_payee_leaves_an_active_payee_unchanged(

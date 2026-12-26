@@ -286,9 +286,8 @@ def test_get_item_returns_the_users_item_with_its_category_sizes_and_tags(
     size = fake_database.add_size(item, Decimal(2), SizeUnit.L)
     dairy = fake_database.add_tag("Dairy")
     fake_database.tag_item(item, dairy)
-    assert get_item(
-        fake_item_repo, fake_item_category_repo, USER_ID, item.id
-    ) == ItemWithDetails(
+    fetched = get_item(fake_item_repo, fake_item_category_repo, USER_ID, item.id)
+    assert fetched == ItemWithDetails(
         item,
         expected_record_reference(beverages),
         (ItemSize(id=size.id, value=Decimal(2), unit=SizeUnit.L, archived_at=None),),

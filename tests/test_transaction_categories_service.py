@@ -143,12 +143,10 @@ def test_archive_transaction_category_returns_an_archived_category_unchanged(
 ) -> None:
     """DESIGN.md Lookup Resources: archiving returns the record."""
     category = fake_database.add_transaction_category("Gifts", archived=True)
-    assert (
-        archive_transaction_category(
-            fake_transaction_category_repo, USER_ID, category.id
-        )
-        == category
+    archived = archive_transaction_category(
+        fake_transaction_category_repo, USER_ID, category.id
     )
+    assert archived == category
 
 
 def test_archive_transaction_category_leaves_an_archived_category_unchanged(
@@ -194,12 +192,10 @@ def test_unarchive_transaction_category_returns_an_active_category_unchanged(
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving returns the record."""
     category = fake_database.add_transaction_category("Gifts")
-    assert (
-        unarchive_transaction_category(
-            fake_transaction_category_repo, USER_ID, category.id
-        )
-        == category
+    unarchived = unarchive_transaction_category(
+        fake_transaction_category_repo, USER_ID, category.id
     )
+    assert unarchived == category
 
 
 def test_unarchive_transaction_category_leaves_an_active_category_unchanged(
