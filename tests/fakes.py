@@ -85,8 +85,8 @@ class FakeDatabase:
     share a connection, so any of them can read the records the others keep.
     Also holds each category link's archive time, keyed by its pair of category
     ids, the links between items and tags, and ``now``, the time the fake
-    repositories archive records at. Its ``add_*``, ``archive_*`` and
-    ``tag_item`` methods set up records for tests directly.
+    repositories archive records at. Its ``add_*``, ``archive_*``,
+    ``link_categories`` and ``tag_item`` methods set up records for tests directly.
     """
 
     payees: dict[UUID, Owned[Payee]] = field(default_factory=dict)
@@ -196,6 +196,13 @@ class FakeDatabase:
         self.tags[tag.id] = Owned(user_id, tag)
         return tag
 
+    def link_categories(
+        self, transaction_category: TransactionCategory, item_category: ItemCategory
+    ) -> None:
+        """Link an item category to a transaction category."""
+        link = CategoryLink(item_category.id, transaction_category.id)
+        self.category_links[link] = None
+
     def tag_item(self, item: Item, tag: Tag) -> None:
         """Give an item a tag."""
         self.item_tag_links.add(ItemTagLink(item.id, tag.id))
@@ -220,6 +227,12 @@ class FakeDatabase:
             ),
             None,
         )
+
+    def sizes_of(self, item: Item) -> list[ItemSize]:
+        """Return the sizes stored for an item, archived or not."""
+        return [
+            owned.record for owned in self.sizes.values() if owned.item_id == item.id
+        ]
 
     def stored_sizes(self) -> set[tuple[UUID, Size, datetime | None]]:
         """Return every stored size as its item's id, value and unit, and archive time.

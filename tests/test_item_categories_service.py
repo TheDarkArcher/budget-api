@@ -144,9 +144,7 @@ def test_get_item_category_returns_the_users_category(
     transactionCategories.
     """
     category = fake_database.add_item_category("Snacks")
-    fake_item_category_repo.set_transaction_categories(
-        USER_ID, category.id, [shopping.id]
-    )
+    fake_database.link_categories(shopping, category)
     expected = ItemCategoryWithLinks(category, (expected_record_reference(shopping),))
     assert get_item_category(fake_item_category_repo, USER_ID, category.id) == expected
 
@@ -175,9 +173,7 @@ def test_update_item_category_returns_the_category_with_its_new_values(
     """
     bills = fake_database.add_transaction_category("Bills")
     category = fake_database.add_item_category("Sweets")
-    fake_item_category_repo.set_transaction_categories(
-        USER_ID, category.id, [shopping.id]
-    )
+    fake_database.link_categories(shopping, category)
     updated = update_item_category(
         fake_item_category_repo,
         fake_transaction_category_repo,
@@ -364,9 +360,7 @@ def test_archive_item_category_returns_it_with_its_transaction_categories(
     linked transactionCategories.
     """
     category = fake_database.add_item_category("Snacks")
-    fake_item_category_repo.set_transaction_categories(
-        USER_ID, category.id, [shopping.id]
-    )
+    fake_database.link_categories(shopping, category)
     archived = archive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
     )
@@ -387,7 +381,7 @@ def test_archive_item_category_archives_the_users_category(
     category = fake_database.add_item_category("Snacks")
     archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
     expected = replace(category, archived_at=fake_database.now)
-    assert fake_item_category_repo.get(USER_ID, category.id) == expected
+    assert fake_database.item_categories == {category.id: Owned(USER_ID, expected)}
 
 
 def test_archive_item_category_archives_active_items_and_sizes_at_its_archive_time(
@@ -436,7 +430,7 @@ def test_archive_item_category_leaves_an_archived_category_and_its_items_unchang
         item, Decimal(150), SizeUnit.G, archived_at=ARCHIVED_AT
     )
     archive_item_category(fake_item_category_repo, fake_item_repo, USER_ID, category.id)
-    assert fake_item_category_repo.get(USER_ID, category.id) == category
+    assert fake_database.item_categories == {category.id: Owned(USER_ID, category)}
     assert fake_database.items == {item.id: Owned(USER_ID, item)}
     assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
 
@@ -462,9 +456,7 @@ def test_unarchive_item_category_returns_it_with_its_transaction_categories(
     linked transactionCategories.
     """
     category = fake_database.add_item_category("Snacks")
-    fake_item_category_repo.set_transaction_categories(
-        USER_ID, category.id, [shopping.id]
-    )
+    fake_database.link_categories(shopping, category)
     category = fake_database.archive_item_category(category)
     unarchived = unarchive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
@@ -488,7 +480,7 @@ def test_unarchive_item_category_unarchives_the_users_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
     )
     expected = replace(category, archived_at=None)
-    assert fake_item_category_repo.get(USER_ID, category.id) == expected
+    assert fake_database.item_categories == {category.id: Owned(USER_ID, expected)}
 
 
 def test_unarchive_item_category_restores_the_items_and_sizes_archived_with_it(
@@ -540,7 +532,7 @@ def test_unarchive_item_category_leaves_an_active_category_unchanged(
     unarchive_item_category(
         fake_item_category_repo, fake_item_repo, USER_ID, category.id
     )
-    assert fake_item_category_repo.get(USER_ID, category.id) == category
+    assert fake_database.item_categories == {category.id: Owned(USER_ID, category)}
     assert fake_database.items == {item.id: Owned(USER_ID, item)}
     assert fake_database.sizes == {size.id: OwnedByItem(item.id, size)}
 
