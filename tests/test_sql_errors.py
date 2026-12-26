@@ -153,8 +153,8 @@ def test_refused_delete_is_in_use_by_what_blocks_it(
     """
     sql = bound_tstring(raw_sql, id=record_id(record, refusals))
     error = translated_error(connection, sql)
-    assert isinstance(error, InUseError)
-    assert error.blocked_by is expected_blocker
+    blocked_by = getattr(error, "blocked_by", None)
+    assert (type(error), blocked_by) == (InUseError, expected_blocker)
 
 
 def test_changed_transaction_category_type_is_a_type_change(
