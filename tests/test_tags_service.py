@@ -23,8 +23,7 @@ from app.services.tags import (
 
 
 def test_create_tag_raises_name_conflict_naming_the_tag_with_the_name(
-    fake_database: FakeDatabase,
-    fake_tag_repo: FakeTagRepository,
+    fake_database: FakeDatabase, fake_tag_repo: FakeTagRepository
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
@@ -62,8 +61,7 @@ def test_update_tag_raises_not_found_for_an_unknown_id(
 
 
 def test_update_tag_raises_name_conflict_naming_the_tag_with_the_name(
-    fake_database: FakeDatabase,
-    fake_tag_repo: FakeTagRepository,
+    fake_database: FakeDatabase, fake_tag_repo: FakeTagRepository
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
