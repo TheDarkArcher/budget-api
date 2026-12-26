@@ -146,7 +146,8 @@ def test_get_item_category_returns_the_users_category(
     category = fake_database.add_item_category("Snacks")
     fake_database.link_categories(shopping, category)
     expected = ItemCategoryWithLinks(category, (expected_record_reference(shopping),))
-    assert get_item_category(fake_item_category_repo, USER_ID, category.id) == expected
+    fetched = get_item_category(fake_item_category_repo, USER_ID, category.id)
+    assert fetched == expected
 
 
 def test_get_item_category_raises_not_found_for_an_unknown_id(
