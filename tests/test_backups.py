@@ -42,12 +42,14 @@ SCRATCH_DATABASES = r"backup\_scratch%"
 SET_ASIDE_MESSAGE = f'safe in the database "{NEW_ASIDE}"'
 # A command the script can't start, as one of the ways a step can fail.
 OS_ERROR = pytest.param(PermissionError("can't start the command"), id="os error")
+# Ways dropping the set-aside copy can fail.
 CLEAN_UP_ERRORS = [
     pytest.param(DatabaseCommandError("drop failed"), id="database error"),
     OS_ERROR,
 ]
 # A restore command, for tests that interrupt main.
 RESTORE_COMMAND = ["restore", "backups/any.dump"]
+# The commands main runs, for tests of interrupting them.
 INTERRUPTED_COMMANDS = [
     pytest.param(["backup"], id="backup"),
     pytest.param(RESTORE_COMMAND, id="restore"),

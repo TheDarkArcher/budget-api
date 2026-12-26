@@ -85,8 +85,6 @@ def test_only_operations_that_can_fail_validation_document_it(
     """DESIGN.md OpenAPI: an operation whose only input is its path doesn't document a
     422 response, since a malformed path id returns 404.
     """
-    # A malformed path id returns 404, so an operation whose only input is
-    # its path can't return 422.
     thing = probe_document["paths"]["/api/v1/test/things/{thing_id}"]
     assert "422" not in thing["get"]["responses"]
     assert "422" in thing["put"]["responses"]
