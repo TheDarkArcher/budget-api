@@ -400,9 +400,7 @@ def test_a_failed_restore_into_a_missing_database_leaves_nothing(
 
 
 def test_an_interrupted_restore_into_a_missing_database_leaves_nothing(
-    dump: Path,
-    admin: Engine,
-    monkeypatch: pytest.MonkeyPatch,
+    dump: Path, admin: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """DESIGN.md Backups: nothing is left behind if a restore into a missing database is
     interrupted.

@@ -156,8 +156,7 @@ def test_main_exits_with_success_after_finding_an_existing_dummy_user() -> None:
 
 @pytest.mark.usefixtures("savepoint_engine")
 def test_a_failed_seed_leaves_nothing_behind(
-    connection: Connection,
-    monkeypatch: pytest.MonkeyPatch,
+    connection: Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """DESIGN.md Architecture: all the implementations used for one unit of work share a
     single connection, so the work runs in one database transaction.

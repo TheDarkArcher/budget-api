@@ -172,10 +172,7 @@ def test_changed_transaction_category_type_is_a_type_change(
 
 @pytest.mark.parametrize(("raw_sql", "record"), ARCHIVED_CHANGES)
 def test_refused_change_while_archived_is_archived(
-    connection: Connection,
-    refusals: Refusals,
-    raw_sql: str,
-    record: str,
+    connection: Connection, refusals: Refusals, raw_sql: str, record: str
 ) -> None:
     """DESIGN.md Architecture: a write the database refuses is translated into a domain
     error, such as a name conflict, from the constraint or trigger that refused it.

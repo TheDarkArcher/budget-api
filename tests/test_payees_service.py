@@ -28,8 +28,7 @@ from app.services.payees import (
 
 
 def test_create_payee_raises_name_conflict_naming_the_payee_with_the_name(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
@@ -67,8 +66,7 @@ def test_update_payee_raises_not_found_for_an_unknown_id(
 
 
 def test_update_payee_raises_archived_for_an_archived_payee_even_if_the_name_is_used(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Errors: editing an archived record comes before name conflicts in the
     error order.
@@ -80,8 +78,7 @@ def test_update_payee_raises_archived_for_an_archived_payee_even_if_the_name_is_
 
 
 def test_update_payee_raises_name_conflict_naming_the_payee_with_the_name(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Errors: /problems/name-conflict carries existing, the clashing
     record.
@@ -112,8 +109,7 @@ def test_delete_payee_raises_not_found_for_an_unknown_id(
 
 
 def test_archive_payee_archives_the_users_payee(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Archiving and Deleting: payees can be archived and unarchived."""
     payee = fake_database.add_payee("Corner Store")
@@ -123,8 +119,7 @@ def test_archive_payee_archives_the_users_payee(
 
 
 def test_archive_payee_returns_an_archived_payee_unchanged(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Lookup Resources: archiving returns the record."""
     payee = fake_database.add_payee("Corner Store", archived=True)
@@ -132,8 +127,7 @@ def test_archive_payee_returns_an_archived_payee_unchanged(
 
 
 def test_archive_payee_leaves_an_archived_payee_unchanged(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Lookup Resources: archiving an archived record changes nothing."""
     payee = fake_database.add_payee("Corner Store", archived=True)
@@ -150,8 +144,7 @@ def test_archive_payee_raises_not_found_for_an_unknown_id(
 
 
 def test_unarchive_payee_unarchives_the_users_payee(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Archiving and Deleting: payees can be archived and unarchived."""
     payee = fake_database.add_payee("Corner Store", archived=True)
@@ -161,8 +154,7 @@ def test_unarchive_payee_unarchives_the_users_payee(
 
 
 def test_unarchive_payee_returns_an_active_payee_unchanged(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving returns the record."""
     payee = fake_database.add_payee("Corner Store")
@@ -170,8 +162,7 @@ def test_unarchive_payee_returns_an_active_payee_unchanged(
 
 
 def test_unarchive_payee_leaves_an_active_payee_unchanged(
-    fake_database: FakeDatabase,
-    fake_payee_repo: FakePayeeRepository,
+    fake_database: FakeDatabase, fake_payee_repo: FakePayeeRepository
 ) -> None:
     """DESIGN.md Lookup Resources: unarchiving an active record changes nothing."""
     payee = fake_database.add_payee("Corner Store")
