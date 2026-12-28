@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 from constants import ARCHIVED_AT, EARLIER, HALF_LITRE, TWO_LITRES
 from records import (
+    ITEM_CATEGORIES,
     ITEM_SIZES,
     ITEMS,
     World,
@@ -27,7 +28,7 @@ from records import (
     tag_item,
     use_size,
 )
-from sql import rows, transaction_time, wait_until_blocked
+from sql import rows, run, transaction_time, wait_until_blocked
 from sqlalchemy import Connection, Engine, tstring
 
 from app.core.errors import InvalidReferenceError
@@ -53,11 +54,21 @@ from app.services import item_categories, items
 
 
 def set_sizes(engine: Engine, user: UUID, item: UUID, sizes: Iterable[Size]) -> None:
+    """Set an item's sizes with the repository, in its own database transaction.
+
+    For the concurrency tests, which run it in another thread while a second
+    connection holds locks. To set up a record, use the helpers in ``records``.
+    """
     with engine.begin() as connection:
         SQLItemRepository(connection).set_sizes(user, item, sizes)
 
 
 def create_item(engine: Engine, user: UUID, item_category: UUID) -> None:
+    """Create an item with the repository, in its own database transaction.
+
+    For the concurrency tests, which run it in another thread while a second
+    connection holds locks. To set up a record, use the helpers in ``records``.
+    """
     with engine.begin() as connection:
         SQLItemRepository(connection).create(user, "Juice", item_category)
 
@@ -65,6 +76,13 @@ def create_item(engine: Engine, user: UUID, item_category: UUID) -> None:
 def archive_item_category_and_its_items(
     engine: Engine, user: UUID, item_category: UUID
 ) -> None:
+    """Archive an item category with the service, in its own database transaction.
+
+    For the concurrency tests, which run it in another thread while a second
+    connection holds locks, or call it to set up an item category archived
+    together with its items and their sizes. For other setup, use the helpers
+    in ``records``.
+    """
     with engine.begin() as connection:
         item_categories.archive_item_category(
             SQLItemCategoryRepository(connection),
@@ -74,12 +92,44 @@ def archive_item_category_and_its_items(
         )
 
 
+def unarchive_item_category_and_its_items(
+    engine: Engine, user: UUID, item_category: UUID
+) -> None:
+    """Unarchive an item category with the service, in its own database transaction.
+
+    For the concurrency tests, which run it in another thread while a second
+    connection holds locks. To set up a record, use the helpers in ``records``.
+    """
+    with engine.begin() as connection:
+        item_categories.unarchive_item_category(
+            SQLItemCategoryRepository(connection),
+            SQLItemRepository(connection),
+            user,
+            item_category,
+        )
+
+
+def lock_item_as_a_delete_does(connection: Connection, item: UUID) -> None:
+    """Lock an item as deleting it does before the delete cascades to its sizes."""
+    run(connection, tstring(t"SELECT FROM items WHERE id = {item} FOR UPDATE"))
+
+
 def move_item(engine: Engine, user: UUID, item: UUID, item_category: UUID) -> None:
+    """Move an item with the repository, in its own database transaction.
+
+    For the concurrency tests, which run it in another thread while a second
+    connection holds locks. To set up a record, use the helpers in ``records``.
+    """
     with engine.begin() as connection:
         SQLItemRepository(connection).update(user, item, "Milk", item_category)
 
 
 def unarchive_item(engine: Engine, user: UUID, item: UUID) -> None:
+    """Unarchive an item with the repository, in its own database transaction.
+
+    For the concurrency tests, which run it in another thread while a second
+    connection holds locks. To set up a record, use the helpers in ``records``.
+    """
     with engine.begin() as connection:
         SQLItemRepository(connection).unarchive(user, item)
 
@@ -776,6 +826,81 @@ def test_archive_keeps_its_archive_time_if_its_item_category_is_archived_concurr
         assert item_size_rows(watcher, carol.item) == {
             (carol.item_size, expected_archived_at)
         }
+
+
+def test_archiving_an_item_category_locks_its_items_before_their_sizes(
+    engine: Engine, carol: World
+) -> None:
+    """DESIGN.md Decisions: a database transaction locks items before item sizes."""
+    # The item category is archived between the delete's locks on the item and on
+    # its sizes. The archive must wait for the item before it locks any sizes, or
+    # the two would deadlock when the delete reaches them.
+    with engine.begin() as setup:
+        juice = add_item(setup, carol.user, carol.item_category, "Juice")
+        add_size(setup, juice, "1", "L")
+    # The executor comes first so that, on a failure, the connections close
+    # and release the delete's locks before the executor waits for the archive.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as deleter,
+        engine.connect() as watcher,
+    ):
+        lock_item_as_a_delete_does(deleter, juice)
+        archiving = executor.submit(
+            archive_item_category_and_its_items,
+            engine,
+            carol.user,
+            carol.item_category,
+        )
+        wait_until_blocked(watcher, "%UPDATE items%")
+        items.delete_item(SQLItemRepository(deleter), carol.user, juice)
+        deleter.commit()
+        archiving.result(timeout=10)
+        expected_archived_at = table_archive_time(
+            ITEM_CATEGORIES, watcher, carol.item_category
+        )
+        assert expected_archived_at is not None
+        assert table_archive_time(ITEMS, watcher, carol.item) == expected_archived_at
+        assert item_size_rows(watcher, carol.item) == {
+            (carol.item_size, expected_archived_at)
+        }
+
+
+def test_unarchiving_an_item_category_locks_its_items_before_their_sizes(
+    engine: Engine, carol: World
+) -> None:
+    """DESIGN.md Decisions: a database transaction locks items before item sizes."""
+    # The item category is unarchived between the delete's locks on the item and
+    # on its sizes, which must not deadlock, as above.
+    with engine.begin() as setup:
+        juice = add_item(setup, carol.user, carol.item_category, "Juice")
+        add_size(setup, juice, "1", "L")
+    archive_item_category_and_its_items(engine, carol.user, carol.item_category)
+    # The executor comes first so that, on a failure, the connections close
+    # and release the delete's locks before the executor waits for the unarchive.
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        engine.connect() as deleter,
+        engine.connect() as watcher,
+    ):
+        expected_archived_at = table_archive_time(ITEMS, watcher, carol.item)
+        assert expected_archived_at is not None
+        assert item_size_rows(watcher, carol.item) == {
+            (carol.item_size, expected_archived_at)
+        }
+        lock_item_as_a_delete_does(deleter, juice)
+        unarchiving = executor.submit(
+            unarchive_item_category_and_its_items,
+            engine,
+            carol.user,
+            carol.item_category,
+        )
+        wait_until_blocked(watcher, "%UPDATE items%")
+        items.delete_item(SQLItemRepository(deleter), carol.user, juice)
+        deleter.commit()
+        unarchiving.result(timeout=10)
+        assert table_archive_time(ITEMS, watcher, carol.item) is None
+        assert item_size_rows(watcher, carol.item) == {(carol.item_size, None)}
 
 
 def test_archive_in_category_archives_the_active_items_and_sizes_at_the_time_given(

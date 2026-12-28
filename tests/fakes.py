@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import IntEnum, auto
 from typing import NamedTuple
 from uuid import UUID, uuid4
 
@@ -49,6 +50,17 @@ UNKNOWN_ID = UUID("0192f0c4-0000-7000-8000-0000000000ff")
 NOW = datetime(2026, 11, 2, tzinfo=UTC)
 
 
+class LockKind(IntEnum):
+    """The kinds of record in DESIGN.md's lock order, in that order."""
+
+    TRANSACTION_CATEGORY = auto()
+    PAYEE = auto()
+    ITEM_CATEGORY = auto()
+    ITEM = auto()
+    ITEM_SIZE = auto()
+    CATEGORY_LINK = auto()
+
+
 class Owned[RecordT](NamedTuple):
     """A record kept with the id of the user who owns it."""
 
@@ -87,6 +99,11 @@ class FakeDatabase:
     ids, the links between items and tags, and ``now``, the time the fake
     repositories archive records at. Its ``add_*``, ``archive_*``,
     ``link_categories`` and ``tag_item`` methods set up records for tests directly.
+
+    ``locked`` holds the kinds of record locked so far. Each fake repository method
+    locks the kinds its SQL version does, so a service that calls the methods in the
+    wrong order fails its test. ``create`` methods don't lock the record they
+    create. Locks are never released, so a database serves one unit of work.
     """
 
     payees: dict[UUID, Owned[Payee]] = field(default_factory=dict)
@@ -100,6 +117,19 @@ class FakeDatabase:
     sizes: dict[UUID, OwnedByItem[ItemSize]] = field(default_factory=dict)
     item_tag_links: set[ItemTagLink] = field(default_factory=set)
     now: datetime = NOW
+    locked: set[LockKind] = field(default_factory=set)
+
+    def lock(self, kind: LockKind) -> None:
+        """Lock a kind of record, refusing one that breaks the lock order.
+
+        Locking a kind that is already locked does nothing.
+        """
+        if kind in self.locked:
+            return
+        latest = max(self.locked, default=kind)
+        if kind < latest:
+            raise AssertionError(f"{kind.name} locked after {latest.name}")
+        self.locked.add(kind)
 
     def add_payee(
         self, name: str, user_id: UUID = USER_ID, *, archived: bool = False
@@ -274,6 +304,7 @@ class FakePayeeRepository(PayeeRepository):
             return None
         if payee.archived_at is not None:
             raise ArchivedError
+        self.database.lock(LockKind.PAYEE)
         clash = self.get_by_name(user_id, name)
         if clash is not None and clash.id != payee_id:
             raise NameConflictError
@@ -285,6 +316,7 @@ class FakePayeeRepository(PayeeRepository):
         payee = self.get(user_id, payee_id)
         if payee is None or payee.archived_at is not None:
             return None
+        self.database.lock(LockKind.PAYEE)
         archived = replace(payee, archived_at=self.database.now)
         self.database.payees[payee_id] = Owned(user_id, archived)
         return archived
@@ -293,6 +325,7 @@ class FakePayeeRepository(PayeeRepository):
         payee = self.get(user_id, payee_id)
         if payee is None or payee.archived_at is None:
             return None
+        self.database.lock(LockKind.PAYEE)
         unarchived = replace(payee, archived_at=None)
         self.database.payees[payee_id] = Owned(user_id, unarchived)
         return unarchived
@@ -300,6 +333,7 @@ class FakePayeeRepository(PayeeRepository):
     def delete(self, user_id: UUID, payee_id: UUID) -> bool:
         if self.get(user_id, payee_id) is None:
             return False
+        self.database.lock(LockKind.PAYEE)
         del self.database.payees[payee_id]
         return True
 
@@ -396,6 +430,7 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         category = self.get(user_id, category_id)
         if category is None or category.archived_at is not None:
             return None
+        self.database.lock(LockKind.TRANSACTION_CATEGORY)
         archived = replace(category, archived_at=self.database.now)
         self.database.transaction_categories[category_id] = Owned(user_id, archived)
         return archived
@@ -404,6 +439,7 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
         category = self.get(user_id, category_id)
         if category is None or category.archived_at is None:
             return None
+        self.database.lock(LockKind.TRANSACTION_CATEGORY)
         unarchived = replace(category, archived_at=None)
         self.database.transaction_categories[category_id] = Owned(user_id, unarchived)
         return unarchived
@@ -411,6 +447,8 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
     def delete(self, user_id: UUID, category_id: UUID) -> bool:
         if self.get(user_id, category_id) is None:
             return False
+        self.database.lock(LockKind.TRANSACTION_CATEGORY)
+        self.database.lock(LockKind.CATEGORY_LINK)
         del self.database.transaction_categories[category_id]
         return True
 
@@ -440,6 +478,9 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
             or category.archived_at is not None
         )
 
+    def lock_all(self, user_id: UUID) -> None:
+        self.database.lock(LockKind.TRANSACTION_CATEGORY)
+
     def update(
         self, user_id: UUID, category_id: UUID, name: str
     ) -> TransactionCategory | None:
@@ -448,6 +489,7 @@ class FakeTransactionCategoryRepository(TransactionCategoryRepository):
             return None
         if category.archived_at is not None:
             raise ArchivedError
+        self.database.lock(LockKind.TRANSACTION_CATEGORY)
         clash = self.get_by_name(user_id, name)
         if clash is not None and clash.id != category_id:
             raise NameConflictError
@@ -499,6 +541,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
             return None
         if category.archived_at is not None:
             raise ArchivedError
+        self.database.lock(LockKind.ITEM_CATEGORY)
         clash = self.get_by_name(user_id, name)
         if clash is not None and clash.id != item_category_id:
             raise NameConflictError
@@ -514,6 +557,10 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     ) -> None:
         if self.get(user_id, item_category_id) is None:
             return
+        # A link's trigger locks both of its categories.
+        self.database.lock(LockKind.TRANSACTION_CATEGORY)
+        self.database.lock(LockKind.ITEM_CATEGORY)
+        self.database.lock(LockKind.CATEGORY_LINK)
         wanted = set(transaction_category_ids)
         categories = self.database.transaction_categories
         links = self.database.category_links
@@ -534,6 +581,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         category = self.get(user_id, item_category_id)
         if category is None or category.archived_at is not None:
             return None
+        self.database.lock(LockKind.ITEM_CATEGORY)
         archived = replace(category, archived_at=self.database.now)
         self.database.item_categories[item_category_id] = Owned(user_id, archived)
         return archived, self.database.now
@@ -544,6 +592,7 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
         category = self.get(user_id, item_category_id)
         if category is None or category.archived_at is None:
             return None
+        self.database.lock(LockKind.ITEM_CATEGORY)
         unarchived = replace(category, archived_at=None)
         self.database.item_categories[item_category_id] = Owned(user_id, unarchived)
         return unarchived, category.archived_at
@@ -551,6 +600,8 @@ class FakeItemCategoryRepository(ItemCategoryRepository):
     def delete(self, user_id: UUID, item_category_id: UUID) -> bool:
         if self.get(user_id, item_category_id) is None:
             return False
+        self.database.lock(LockKind.ITEM_CATEGORY)
+        self.database.lock(LockKind.CATEGORY_LINK)
         del self.database.item_categories[item_category_id]
         return True
 
@@ -629,6 +680,7 @@ class FakeItemRepository(ItemRepository):
             return None
         if item.archived_at is not None:
             raise ArchivedError
+        self.database.lock(LockKind.ITEM)
         clash = self.get_by_name(user_id, name)
         if clash is not None and clash.id != item_id:
             raise NameConflictError
@@ -639,6 +691,8 @@ class FakeItemRepository(ItemRepository):
     def set_sizes(self, user_id: UUID, item_id: UUID, sizes: Iterable[Size]) -> None:
         if self.get(user_id, item_id) is None:
             return
+        self.database.lock(LockKind.ITEM)
+        self.database.lock(LockKind.ITEM_SIZE)
         wanted = set(sizes)
         stored = {
             Size(size.value, size.unit): size
@@ -657,6 +711,7 @@ class FakeItemRepository(ItemRepository):
     def set_tags(self, user_id: UUID, item_id: UUID, tag_ids: Iterable[UUID]) -> None:
         if self.get(user_id, item_id) is None:
             return
+        self.database.lock(LockKind.ITEM)
         other_items_links = {
             link for link in self.database.item_tag_links if link.item_id != item_id
         }
@@ -718,19 +773,27 @@ class FakeItemRepository(ItemRepository):
 
     def archive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
         item = self.get(user_id, item_id)
-        if item is None or item.archived_at is not None:
+        if item is None:
             return None
+        self.database.lock(LockKind.ITEM_CATEGORY)
+        if item.archived_at is not None:
+            return None
+        self.database.lock(LockKind.ITEM)
         archived = replace(item, archived_at=self.database.now)
         self.database.items[item_id] = Owned(user_id, archived)
         return archived, self.database.now
 
     def unarchive(self, user_id: UUID, item_id: UUID) -> tuple[Item, datetime] | None:
         item = self.get(user_id, item_id)
-        if item is None or item.archived_at is None:
+        if item is None:
+            return None
+        self.database.lock(LockKind.ITEM_CATEGORY)
+        if item.archived_at is None:
             return None
         category = self.database.item_categories[item.item_category_id].record
         if category.archived_at is not None:
             return None
+        self.database.lock(LockKind.ITEM)
         unarchived = replace(item, archived_at=None)
         self.database.items[item_id] = Owned(user_id, unarchived)
         return unarchived, item.archived_at
@@ -748,6 +811,8 @@ class FakeItemRepository(ItemRepository):
     def delete(self, user_id: UUID, item_id: UUID) -> bool:
         if self.get(user_id, item_id) is None:
             return False
+        self.database.lock(LockKind.ITEM)
+        self.database.lock(LockKind.ITEM_SIZE)
         del self.database.items[item_id]
         self.database.sizes = {
             size_id: size
@@ -775,6 +840,7 @@ class FakeItemRepository(ItemRepository):
         )
         if owner != user_id or category is None or category.archived_at is not None:
             raise InvalidReferenceError(frozenset({item_category_id}))
+        self.database.lock(LockKind.ITEM_CATEGORY)
 
     @staticmethod
     def _sorted_sizes(sizes: Iterable[ItemSize]) -> tuple[ItemSize, ...]:
@@ -792,6 +858,7 @@ class FakeItemRepository(ItemRepository):
     ) -> None:
         if self.get(user_id, item_id) is None:
             return
+        self.database.lock(LockKind.ITEM_SIZE)
         sizes = self.database.sizes
         for owner, size in list(sizes.values()):
             if owner == item_id and size.archived_at == old:
@@ -804,6 +871,8 @@ class FakeItemRepository(ItemRepository):
         old: datetime | None,
         new: datetime | None,
     ) -> None:
+        self.database.lock(LockKind.ITEM)
+        self.database.lock(LockKind.ITEM_SIZE)
         items = self.database.items
         sizes = self.database.sizes
         item_ids = {

@@ -85,6 +85,20 @@ class TransactionCategoryRepository(ABC):
         """
 
     @abstractmethod
+    def lock_all(self, user_id: UUID) -> None:
+        """Lock all of a user's transaction categories, archived or not.
+
+        The locks are held until the unit of work ends. Call it before creating or
+        updating an item category, so the transaction categories are locked before
+        the item category and its links. An update needs all of them locked, because
+        a concurrent update could link the item category to any of them. A create
+        needs only the ones it links to, but locks them all to share this method.
+
+        Args:
+            user_id: The id of the user who owns the categories.
+        """
+
+    @abstractmethod
     def update(
         self, user_id: UUID, category_id: UUID, name: str
     ) -> TransactionCategory | None:
@@ -274,6 +288,28 @@ class SQLTransactionCategoryRepository(TransactionCategoryRepository):
             """)
         ).scalars()
         return frozenset(invalid)
+
+    def lock_all(self, user_id: UUID) -> None:
+        """Lock all of a user's transaction categories, archived or not.
+
+        The locks are held until the unit of work ends. Call it before creating or
+        updating an item category, so the transaction categories are locked before
+        the item category and its links. An update needs all of them locked, because
+        a concurrent update could link the item category to any of them. A create
+        needs only the ones it links to, but locks them all to share this method.
+
+        Args:
+            user_id: The id of the user who owns the categories.
+        """
+        self._connection.execute(
+            tstring(t"""
+                SELECT id
+                FROM transaction_categories
+                WHERE user_id = {user_id}
+                ORDER BY id
+                FOR SHARE
+            """)
+        )
 
     def update(
         self, user_id: UUID, category_id: UUID, name: str
