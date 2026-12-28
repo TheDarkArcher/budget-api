@@ -1,2 +1,3 @@
 - [Skill vs rules narrowing](recurring-skill-vs-rules-narrowing.md) — skills must not narrow or copy AGENTS.md/DESIGN.md rules; check helper claims against tests/
 - [DESIGN vs checklist drift](recurring-design-checklist-drift.md) — check new DESIGN rules reach local checklists, the status table and absolute claims
+- [Lock order claims](recurring-lock-order-claims.md) — check FK, trigger, idempotency and create paths, not just FOR clauses

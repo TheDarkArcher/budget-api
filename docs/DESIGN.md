@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Version 1 Design |
-| **Last updated** | 2026-12-21 |
+| **Last updated** | 2026-12-28 |
 
 ---
 
@@ -285,6 +285,19 @@ erDiagram
 - **At least one line per transaction:** enforced in the service layer, inside one database transaction. A deferred trigger can be added later (see [Deferred Decisions](#111-deferred-decisions)).
 - **Item-category link rule:** every line's item category must be linked to the transaction's category. This is enforced in the service layer, in the same database transaction as the at-least-one-line rule. When it is checked is defined in [Categories](#44-categories). A trigger can be added later (see [Deferred Decisions](#111-deferred-decisions)).
 - **Archiving:** uses a nullable `archived_at` timestamp.
+- **Lock order:**
+  - A database transaction that locks more than one of these kinds of record locks them in this order:
+    1. Transaction categories.
+    2. Payees.
+    3. Item categories.
+    4. Items.
+    5. Item sizes.
+    6. Category links.
+  - When two database transactions need conflicting locks on the same records, one waits for the other rather than the two deadlocking.
+  - Kinds of record the database transaction doesn't need to lock are skipped, such as item categories when an item is deleted.
+  - Records of one kind are locked in `id` order, unless a lock already held on their parent makes any other database transaction that locks several of them wait first, such as an item's sizes when the item is archived.
+  - The order covers locks on existing records, including those that updates, deletes and triggers take. A record the database transaction has just created is left out, since no other database transaction can lock it yet.
+  - The order is enforced in the services and data-access layers.
 - **Category link history:**
   - An edit to an item category archives a link it removes, rather than deleting it, and unarchives the link if a later edit adds it back, so earlier links are kept.
   - Archiving and unarchiving links during an edit is enforced in the data-access layer.
@@ -589,7 +602,7 @@ The 201 response holds the full transaction, as `GET /transactions/{transactionI
 ## 9. Engineering Practice
 
 ### 9.1 Testing (pytest)
-- **Service tests:** unit tests of the business rules in the service layer, with fake implementations of the data-access interfaces so no database is needed. The rules they cover are defined in [Domain Rules](#4-domain-rules).
+- **Service tests:** unit tests of the business rules in the service layer, with fake implementations of the data-access interfaces so no database is needed. The rules they cover are defined in [Domain Rules](#4-domain-rules) and [Decisions](#72-decisions).
 - **API and integration tests:** run against a **real PostgreSQL 18** started by testcontainers, with Alembic migrations applied. API tests send requests through FastAPI's test client; integration tests call the part under test directly on the test's connection. Each test runs in an outer transaction that is rolled back. Service transactions run as savepoints inside it, so their commits are rolled back too.
 - **Data-access tests:** cover the rules the data-access layer enforces, as marked in [Domain Rules](#4-domain-rules) and [Decisions](#72-decisions), and its own work, such as paging, sorting and translating refused writes into domain errors, against the same database in the rolled-back transaction.
 - **Database-constraint tests:** cover the rules the database itself enforces, as listed in [Decisions](#72-decisions).
