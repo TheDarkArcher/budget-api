@@ -812,24 +812,25 @@ class SQLItemRepository(ItemRepository):
             item_category_id: The id of the items' item category.
             archived_at: The time to archive them at.
         """
+        # Updating the items before their sizes locks them in the same order as
+        # a delete of an item, so the two can't deadlock.
+        item_ids = list(
+            self._connection.execute(
+                tstring(t"""
+                    UPDATE items
+                    SET archived_at = {archived_at}
+                    WHERE user_id = {user_id}
+                        AND item_category_id = {item_category_id}
+                        AND archived_at IS NULL
+                    RETURNING id
+                """)
+            ).scalars()
+        )
         self._connection.execute(
             tstring(t"""
                 UPDATE item_sizes
                 SET archived_at = {archived_at}
-                FROM items
-                WHERE item_sizes.item_id = items.id
-                    AND items.user_id = {user_id}
-                    AND items.item_category_id = {item_category_id}
-                    AND items.archived_at IS NULL
-                    AND item_sizes.archived_at IS NULL
-            """)
-        )
-        self._connection.execute(
-            tstring(t"""
-                UPDATE items
-                SET archived_at = {archived_at}
-                WHERE user_id = {user_id}
-                    AND item_category_id = {item_category_id}
+                WHERE item_id = ANY({item_ids}::uuid[])
                     AND archived_at IS NULL
             """)
         )
@@ -848,24 +849,25 @@ class SQLItemRepository(ItemRepository):
             item_category_id: The id of the items' item category.
             archived_at: The time the items and sizes were archived at.
         """
+        # The items come before their sizes for the same reason as in
+        # archive_in_category.
+        item_ids = list(
+            self._connection.execute(
+                tstring(t"""
+                    UPDATE items
+                    SET archived_at = NULL
+                    WHERE user_id = {user_id}
+                        AND item_category_id = {item_category_id}
+                        AND archived_at = {archived_at}
+                    RETURNING id
+                """)
+            ).scalars()
+        )
         self._connection.execute(
             tstring(t"""
                 UPDATE item_sizes
                 SET archived_at = NULL
-                FROM items
-                WHERE item_sizes.item_id = items.id
-                    AND items.user_id = {user_id}
-                    AND items.item_category_id = {item_category_id}
-                    AND items.archived_at = {archived_at}
-                    AND item_sizes.archived_at = {archived_at}
-            """)
-        )
-        self._connection.execute(
-            tstring(t"""
-                UPDATE items
-                SET archived_at = NULL
-                WHERE user_id = {user_id}
-                    AND item_category_id = {item_category_id}
+                WHERE item_id = ANY({item_ids}::uuid[])
                     AND archived_at = {archived_at}
             """)
         )

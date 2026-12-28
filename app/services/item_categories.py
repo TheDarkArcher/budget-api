@@ -85,7 +85,7 @@ def create_item_category(
         ItemCategoryNameConflictError: If the user has another item category
             with the name, ignoring case, archived or not.
     """
-    _check_transaction_categories(
+    _lock_and_check_transaction_categories(
         transaction_category_repo, user_id, transaction_category_ids
     )
     try:
@@ -164,7 +164,7 @@ def update_item_category(
         raise NotFoundError
     if category.archived_at is not None:
         raise ArchivedError
-    _check_transaction_categories(
+    _lock_and_check_transaction_categories(
         transaction_category_repo, user_id, transaction_category_ids
     )
     try:
@@ -288,18 +288,22 @@ def _with_links(
     )
 
 
-def _check_transaction_categories(
+def _lock_and_check_transaction_categories(
     transaction_category_repo: TransactionCategoryRepository,
     user_id: UUID,
     transaction_category_ids: Sequence[UUID],
 ) -> None:
-    """Check an item category can be linked to the transaction categories.
+    """Lock a user's transaction categories, and check the ones to be linked.
+
+    They're locked first so that none can be archived or deleted between the check
+    and the links being stored. Call it before writing the item category, which
+    comes after them in the lock order.
 
     Args:
-        transaction_category_repo: The repository to check the transaction
-            categories in.
+        transaction_category_repo: The repository to lock and check the
+            transaction categories in.
         user_id: The id of the user who owns the categories.
-        transaction_category_ids: The ids of the transaction categories.
+        transaction_category_ids: The ids of the transaction categories to link.
 
     Raises:
         NoLinkedCategoryError: If no transaction category is given.
@@ -308,6 +312,7 @@ def _check_transaction_categories(
     """
     if not transaction_category_ids:
         raise NoLinkedCategoryError
+    transaction_category_repo.lock_all(user_id)
     invalid = transaction_category_repo.invalid_ids(user_id, transaction_category_ids)
     if invalid:
         raise InvalidReferenceError(invalid)
